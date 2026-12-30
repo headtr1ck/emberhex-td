@@ -45,16 +45,19 @@ def pivot(name, at=(0, 0, 0), parent=None):
     return o
 
 
-def add(bm, material, parent=None, bevel=0.0, smooth=False, matrix=None):
+def add(bm, material, parent=None, bevel=0.0, smooth=False, matrix=None, segments=1):
     if matrix is not None:
         bm.transform(matrix)
     if bevel:
         sharp = [e for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle() > 0.5]
-        bmesh.ops.bevel(bm, geom=sharp, offset=bevel, segments=3, profile=0.7, affect="EDGES")
+        bmesh.ops.bevel(bm, geom=sharp, offset=bevel, segments=segments, profile=0.7, affect="EDGES")
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     mesh = bpy.data.meshes.new(material)
     for f in bm.faces:
-        f.smooth = smooth
+        f.smooth = bool(smooth)
+    if smooth == "round":
+        for e in bm.edges:
+            e.smooth = len(e.link_faces) == 2 and e.calc_face_angle() < 0.6
     bm.to_mesh(mesh)
     bm.free()
     mesh.materials.append(bpy.data.materials[material])
@@ -110,7 +113,88 @@ def dome(size, at, cut=-0.15, detail=(48, 28)):
     return bm
 
 
+def profile(points, width, taper=None):
+    """A side view, as (y, z) points, given a width. `taper(y, z)` narrows it from place to place."""
+    bm = bmesh.new()
+    sides = [
+        [bm.verts.new((x * width / 2 * (taper(y, z) if taper else 1), y, z)) for y, z in points]
+        for x in (-1, 1)
+    ]
+    n = len(points)
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new((sides[0][i], sides[0][j], sides[1][j], sides[1][i]))
+    bm.faces.new(reversed(sides[0]))
+    bm.faces.new(sides[1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return bm
+
+
+def panels(bm, wanted, gap=0.012, groove=0.008):
+    """Cuts a groove round the faces for which `wanted(face)` holds, so each reads as a fitted plate."""
+    faces = [f for f in bm.faces if wanted(f)]
+    bmesh.ops.inset_individual(bm, faces=faces, thickness=gap, depth=0)
+    bmesh.ops.inset_individual(bm, faces=faces, thickness=gap * 0.4, depth=-groove)
+    bmesh.ops.inset_individual(bm, faces=faces, thickness=gap * 0.4, depth=groove)
+    return bm
+
+
+def lathe(sections, sides=32):
+    """Like `rings`, but lying along +y, for barrels and cells."""
+    bm = rings(sections, sides)
+    bm.transform(Matrix.Rotation(-math.pi / 2, 4, "X"))
+    return bm
+
+
+def cable(points, radius, sides=10, steps=8):
+    """A tube on a smooth curve through the points."""
+    p = [Vector(q) for q in points]
+    p = [2 * p[0] - p[1], *p, 2 * p[-1] - p[-2]]
+    way = []
+    for a, b, c, d in zip(p, p[1:], p[2:], p[3:]):
+        for i in range(steps):
+            t = i / steps
+            way.append(0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t**2 + (3 * b - a - 3 * c + d) * t**3))
+    way.append(p[-2])
+    bm = bmesh.new()
+    loops = []
+    side = None
+    for i, at in enumerate(way):
+        along = (way[min(i + 1, len(way) - 1)] - way[max(i - 1, 0)]).normalized()
+        side = (along.orthogonal() if side is None else side - along * side.dot(along)).normalized()
+        up = along.cross(side)
+        loops.append([
+            bm.verts.new(at + radius * (math.cos(2 * math.pi * k / sides) * side + math.sin(2 * math.pi * k / sides) * up))
+            for k in range(sides)
+        ])
+    for a, b in zip(loops, loops[1:]):
+        for k in range(sides):
+            bm.faces.new((a[k], a[(k + 1) % sides], b[(k + 1) % sides], b[k]))
+    bm.faces.new(loops[0])
+    bm.faces.new(loops[-1])
+    return bm
+
+
+def bolt(at, way, radius=0.011, height=0.008):
+    """A hexagonal bolt head at a point, facing `way`."""
+    bm = rings([(-height, radius), (height * 0.6, radius), (height, radius * 0.75)], 6)
+    bm.transform(Matrix.Translation(at) @ Vector(way).to_track_quat("Z", "Y").to_matrix().to_4x4())
+    return bm
+
+
+def merge():
+    """Joins what moves together and is made of the same stuff: fewer pieces are quicker to draw."""
+    groups = {}
+    for o in [o for o in bpy.data.objects if o.type == "MESH"]:
+        groups.setdefault((o.parent, o.data.materials[0].name), []).append(o)
+    for (parent, material), parts in groups.items():
+        with bpy.context.temp_override(active_object=parts[0], object=parts[0], selected_editable_objects=parts, selected_objects=parts):
+            bpy.ops.object.join()
+        parts[0].name = f"{parent.name if parent else 'base'}_{material}"
+
+
 def finish(name, height=0.35, distance=2.6):
+    merge()
     out = ROOT / "assets/models" / f"{name}.glb"
     bpy.ops.export_scene.gltf(filepath=str(out), export_format="GLB", export_apply=True)
     triangles = sum(len(p.vertices) - 2 for o in bpy.data.objects if o.type == "MESH" for p in o.data.polygons)
