@@ -52,10 +52,11 @@ def build():
     barrels.rotation_euler = (math.radians(70), 0, 0)
     add(lathe([(-0.13, 0.05), (-0.11, 0.10), (-0.06, 0.135), (0.07, 0.140), (0.08, 0.128)], 32), "dark", barrels, smooth="round")
     tube(0.36, 0.122, 0.092, "hull", barrels, move(), 32, lip=0.022, deep=0.20)
+    add(lathe([(0.20, 0.0915), (0.345, 0.0915)], 32), "black", barrels, smooth="round")  # soot: the mouth is a dark hole
     for y in (0.13, 0.22):
         add(lathe([(y - 0.014, 0.12), (y - 0.010, 0.136), (y + 0.010, 0.136), (y + 0.014, 0.12)], 32), "dark", barrels, smooth="round")
     add(lathe([(0.170, 0.1255), (0.186, 0.1255)], 32), "cyan", barrels, smooth="round")
-    add(torus(0.096, 0.007, 32, 8), "cyan", barrels, smooth=True, matrix=move(0, 0.352, 0) @ tilt(90))
+    add(band(0.128, 0.120, 0.0, 0.004, 32), "cyan", barrels, matrix=move(0, 0.360, 0) @ tilt(-90))
     pivot("muzzle_0", (0, 0.37, 0), barrels)
 
     # ── level 2: more shells, on both sides ──
@@ -78,8 +79,9 @@ def build():
         add(box((0.12, 0.014, 0.010), (0, 0, 0.022)), "cyan", more, matrix=turn @ move(0, 0.385, 0.095) @ tilt(-35))
     # ── level 4: a longer, wider mouth in white armour ──
     more = grown(4, barrels)
-    add(lathe([(0.315, 0.13), (0.325, 0.168), (0.40, 0.180), (0.455, 0.180), (0.465, 0.170), (0.465, 0.118), (0.33, 0.118)], 32), "pale", more, smooth="round")
-    add(torus(0.146, 0.009, 32, 8), "cyan", more, smooth=True, matrix=move(0, 0.466, 0) @ tilt(90))
+    add(lathe([(0.315, 0.13), (0.325, 0.168), (0.40, 0.180), (0.455, 0.180), (0.465, 0.170), (0.465, 0.125), (0.33, 0.125)], 32), "pale", more, smooth="round")
+    add(lathe([(0.361, 0.1255), (0.455, 0.1255)], 32), "black", more, smooth="round")
+    add(band(0.160, 0.150, 0.0, 0.004, 32), "cyan", more, matrix=move(0, 0.465, 0) @ tilt(-90))
     for turn in range(8):
         add(box((0.030, 0.085, 0.022), (0, 0.395, 0.180)), "dark", more, bevel=0.004, matrix=roll(turn * 45 + 22.5))
     more = grown(4, head)

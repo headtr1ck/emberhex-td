@@ -63,9 +63,9 @@ def build():
     for x in (-1, 1):
         add(cable([(x * 0.098, -0.05, 0.150), (x * 0.150, -0.01, 0.170), (x * 0.158, 0.09, 0.160), (x * 0.115, 0.19, 0.135), (x * 0.055, 0.225, 0.125)], 0.017, 10, 6), "black", head, smooth=True)
 
-    barrels = pivot("barrels", (0, 0.165, 0.115), head)
+    barrels = pivot("barrels", (0, 0.125, 0.115), head)
     nozzle(barrels, move(0, 0, 0))
-    flames(barrels, move(0, 0.285, 0), 0.85)
+    flames(barrels, move(0, 0.285, 0), 1.45)
     pivot("muzzle_0", (0, 0.33, 0), barrels)
 
     # ── level 2: a third tank on top ──
@@ -77,16 +77,17 @@ def build():
     more = grown(3, barrels)
     for x in (-1, 1):
         nozzle(more, move(x * 0.150, -0.09, 0.0) @ Matrix.Rotation(math.radians(-7 * x), 4, "Z"), 0.80)
-        flames(more, move(x * 0.150, -0.09, 0.0) @ Matrix.Rotation(math.radians(-7 * x), 4, "Z") @ move(0, 0.23, 0), 0.65)
+        flames(more, move(x * 0.150, -0.09, 0.0) @ Matrix.Rotation(math.radians(-7 * x), 4, "Z") @ move(0, 0.235, 0), 1.15)
         add(box((0.09, 0.06, 0.06), (x * 0.115, -0.06, 0)), "dark", more, bevel=0.007)
-    # ── level 4: white heat shields, chimneys that burn off gas ──
+    # ── level 4: white heat shields, and a mouth twice as wide ──
     more = grown(4, head)
     for x in (-1, 1):
         add(profile([(-0.30, 0.06), (-0.03, 0.04), (0.06, 0.09), (0.03, 0.20), (-0.08, 0.265), (-0.26, 0.255), (-0.34, 0.17)], 0.030), "pale", more, bevel=0.007, matrix=move(x * 0.222))
         add(box((0.010, 0.15, 0.022), (x * 0.238, -0.15, 0.155)), "flame", more)
-        add(between((x * 0.165, -0.02, 0.13), (x * 0.165, -0.06, 0.36), 0.030, 0.026, 14), "dark", more, smooth="round")
-        add(between((x * 0.165, -0.057, 0.345), (x * 0.165, -0.0635, 0.38), 0.036, 0.036, 14), "steel", more, smooth="round")
-        flames(more, move(x * 0.165, -0.065, 0.375) @ tilt(99), 0.75)
+        add(box((0.030, 0.30, 0.030), (x * 0.222, -0.150, 0.275)), "dark", more, bevel=0.006)
+    more = grown(4, barrels)  # a wide ring of small jets round the large mouth
+    add(lathe([(0.225, 0.060), (0.24, 0.085), (0.300, 0.118), (0.345, 0.122), (0.345, 0.095), (0.30, 0.090)], 24), "pale", more, smooth="round")
+    flames(more, move(0, 0.31, 0), 1.75, 7)
 
 
 if __name__ == "__main__":

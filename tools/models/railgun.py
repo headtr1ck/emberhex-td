@@ -48,10 +48,10 @@ def build():
     add(lathe([(-0.41, 0.030), (-0.40, 0.045), (-0.35, 0.045)], 16), "hull", barrels, smooth="round")
     # the rails, and the light between them
     for x in (-1, 1):
-        add(box((0.030, 0.50, 0.066), (x * 0.040, 0.260, 0)), "hull", barrels, bevel=0.007)
+        add(box((0.030, 0.50, 0.066), (x * 0.040, 0.260, 0)), "pale", barrels, bevel=0.007)
         add(profile([(0.50, -0.033), (0.555, -0.018), (0.555, 0.018), (0.50, 0.033)], 0.030), "steel", barrels, bevel=0.004, matrix=move(x * 0.040))
-    add(box((0.050, 0.515, 0.024), (0, 0.262, 0)), "cyan", barrels)
-    for y in (0.05, 0.17, 0.29, 0.41):
+    add(box((0.050, 0.515, 0.030), (0, 0.262, 0)), "cyan", barrels)
+    for y in (0.05, 0.30):
         frame(barrels, y, 0.128, 0.096)
     pivot("muzzle_0", (0, 0.56, 0), barrels)
 
@@ -64,7 +64,7 @@ def build():
         add(box((0.050, 0.030, 0.150), (x * 0.115, -0.15, 0)), "dark", more, bevel=0.005)
     # ── level 3: coils round the rails ──
     more = grown(3, barrels)
-    for y in (0.11, 0.23, 0.35):
+    for y in (0.10, 0.20):
         frame(more, y, 0.172, 0.142, "hull", 0.050, 0.026, 0.008)
         frame(more, y, 0.180, 0.150, "cyan", 0.012, 0.012, 0)
     more = grown(3)
@@ -72,6 +72,7 @@ def build():
         add(rings([(0.0, 0.050), (0.15, 0.050), (0.165, 0.040)], 14), "dark", more, smooth="round", matrix=turn @ move(0, 0.265))
         add(rings([(0.05, 0.053), (0.11, 0.053)], 14), "cyan", more, smooth="round", matrix=turn @ move(0, 0.265))
         add(rings([(0.165, 0.030), (0.18, 0.030)], 14), "steel", more, smooth="round", matrix=turn @ move(0, 0.265))
+        add(cable([(0, 0.265, 0.17), (0, 0.255, 0.215), (0, 0.200, 0.215), (0, 0.140, 0.185)], 0.014, 10, 5), "black", more, smooth=True, matrix=turn)
     # ── level 4: white armour along the whole gun, and a forked muzzle ──
     more = grown(4, barrels)
     for x in (-1, 1):

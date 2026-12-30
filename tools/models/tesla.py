@@ -60,7 +60,7 @@ def build():
     add(ball(0.082, (0, 0, 0.775), (24, 14)), "violet", smooth=True)
     pivot("muzzle_0", (0, 0, 0.775))
     turning = pivot("spin", (0, 0, 0.70))
-    strokes(turning, 3, 0.07, 0.40, 0.08, -0.10, 0.013, 4)
+    strokes(turning, 3, 0.07, 0.40, 0.08, -0.04, 0.009, 4)
 
     # ── level 2: three small coils round the large one ──
     more = grown(2)
@@ -73,10 +73,10 @@ def build():
     for turn in around(3, 90):
         add(box((0.026, 0.15, 0.020), (0, 0.175, 0.545)), "dark", more, bevel=0.004, matrix=turn)
     more = grown(3, turning)
-    strokes(more, 3, 0.07, 0.44, 0.08, 0.02, 0.012, 9, 60)
+    strokes(more, 3, 0.07, 0.44, 0.08, 0.05, 0.009, 9, 60)
     # ── level 4: a white crown of points, and more small coils ──
     more = grown(4)
-    for turn in around(6, 30):
+    for turn in around(3, 60):
         add(profile([(0.185, 0.655), (0.245, 0.655), (0.295, 0.76), (0.285, 0.875), (0.245, 0.775), (0.195, 0.715)], 0.034), "pale", more, bevel=0.006, matrix=turn)
         add(ball(0.020, (0, 0.285, 0.885), (10, 6)), "spark", more, smooth=True, matrix=turn)
     for turn in around(3, 0):
