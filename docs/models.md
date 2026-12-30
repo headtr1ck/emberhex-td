@@ -45,22 +45,27 @@ Also: `drone` (the pad's drone, up to 1,500 triangles, about 0.3 wide), `mine` (
 Up to 4,000 triangles, bosses up to 12,000. One skin on a skeleton of at most 24 bones (bosses 40),
 with textures baked from a detailed version, 512 pixels for ordinary ones and 1024 for bosses.
 Built with `make_creature()`. Two animations: `walk`, which repeats (for flyers: flying, with the
-body at about z = 0.9), and `death`, under a second, which ends lying still.
+body at about z = 0.9), and `death`, under a second, which ends lying still. Textures are JPEG, so
+Bevy needs its `jpeg` feature.
 
-| Id | What it is | Length |
-|---|---|---|
-| `crawler` | The ordinary one | 0.7 |
-| `skitterer` | Fast, light, long thin legs | 0.5 |
-| `swarmling` | Tiny, comes in crowds | 0.3 |
-| `shellback` | Slow, a huge domed armour shell | 0.9 |
-| `spore` | Flies: a drifting gas bag with tendrils | 0.6 |
-| `manta` | Flies fast: broad armoured wings | 0.9 |
-| `mender` | Heals others: carries a glowing organ, pale green light | 0.6 |
-| `brood` | Swollen with young: bursts into swarmlings when killed | 0.9 |
-| `wraith` | Ghostly, pale violet light; energy weapons don't touch it | 0.7 |
-| `magmite` | Body of cooling lava, a rocky hide; fire doesn't hurt it | 0.8 |
-| `burrower` | Boss: a giant armoured worm that dives underground | 1.6 |
-| `queen` | Boss: a giant flying mother that drops young | 1.7 |
-| `titan` | Last boss: a towering four-legged colossus | 2.0 |
+`walk` stays in one place. One cycle of it would carry the creature as far as **Stride** says, in
+hexes: play it at `speed / stride * length of the walk`, with the speed in hexes a second, and the
+feet don't slide. (Sizes count too: a creature shown at 1.2 times its size has 1.2 times the stride.)
+
+| Id | What it is | Length | Stride | Walk, s | Death, s |
+|---|---|---|---|---|---|
+| `crawler` | The ordinary one | 0.7 | 0.34 | 0.667 | 0.833 |
+| `skitterer` | Fast, light, long thin legs | 0.5 | | | |
+| `swarmling` | Tiny, comes in crowds | 0.3 | | | |
+| `shellback` | Slow, a huge domed armour shell | 0.9 | | | |
+| `spore` | Flies: a drifting gas bag with tendrils | 0.6 | | | |
+| `manta` | Flies fast: broad armoured wings | 0.9 | | | |
+| `mender` | Heals others: carries a glowing organ, pale green light | 0.6 | | | |
+| `brood` | Swollen with young: bursts into swarmlings when killed | 0.9 | | | |
+| `wraith` | Ghostly, pale violet light; energy weapons don't touch it | 0.7 | | | |
+| `magmite` | Body of cooling lava, a rocky hide; fire doesn't hurt it | 0.8 | | | |
+| `burrower` | Boss: a giant armoured worm that dives underground | 1.6 | | | |
+| `queen` | Boss: a giant flying mother that drops young | 1.7 | | | |
+| `titan` | Last boss: a towering four-legged colossus | 2.0 | | | |
 
 Also: `nest`, where they come from (a still thing, up to 6,000 triangles, baked, 1.2 wide).

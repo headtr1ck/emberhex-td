@@ -2,7 +2,7 @@
 
     flatpak run org.blender.Blender --background --python $PWD/tools/models/crawler.py
 
-One skin on a skeleton, with a `walk` that repeats.
+One skin on a skeleton, with a `walk` that repeats and a `death`.
 """
 import math
 import random
@@ -64,13 +64,6 @@ def plate(y, z, width, height, length, tip, seed):
     rim = [(j, 0) for j in range(along)] + [(along, i) for i in range(across)] + [(j, across) for j in range(along, 0, -1)] + [(0, i) for i in range(across, 0, -1)]
     for (a, b), (c, d) in zip(rim, rim[1:] + rim[:1]):
         bm.faces.new((top[a][b], top[c][d], under[c][d], under[a][b]))
-    return bm
-
-
-def lump(at, size, turn=0.0):
-    bm = bmesh.new()
-    bmesh.ops.create_uvsphere(bm, u_segments=24, v_segments=16, radius=1)
-    bm.transform(Matrix.Translation(at) @ Matrix.Rotation(turn, 4, "Z") @ Matrix.Diagonal((*size, 1)))
     return bm
 
 
@@ -159,30 +152,53 @@ def ember(part, stuff, p):
     return 0.0
 
 
-def walk(t):
-    """Three feet on the ground at any time: front and back of one side with the middle of the other."""
+STRIDE = 0.34
+
+
+def body(t):
     turn = 2 * math.pi
     pose = {
-        "chest": (Quaternion((0, 1, 0), 0.035 * math.sin(turn * t)) @ Quaternion((0, 0, 1), 0.045 * math.sin(turn * t)), (0, 0, 0.007 * math.sin(2 * turn * t))),
-        "belly": (Quaternion((0, 0, 1), -0.13 * math.sin(turn * t - 0.7)) @ Quaternion((1, 0, 0), 0.05 * math.sin(2 * turn * t - 0.6)), (0, 0, 0)),
-        "head": (Quaternion((0, 0, 1), -0.11 * math.sin(turn * t + 0.5)) @ Quaternion((1, 0, 0), 0.07 * math.sin(2 * turn * t + 0.8)), (0, 0, 0)),
+        "chest": (turned((0, 1, 0), 0.035 * math.sin(turn * t)) @ turned((0, 0, 1), 0.045 * math.sin(turn * t)), (0, 0, 0.007 * math.sin(2 * turn * t))),
+        "belly": (turned((0, 0, 1), -0.13 * math.sin(turn * t - 0.7)) @ turned((1, 0, 0), 0.05 * math.sin(2 * turn * t - 0.6)), (0, 0, 0)),
+        "head": (turned((0, 0, 1), -0.11 * math.sin(turn * t + 0.5)) @ turned((1, 0, 0), 0.07 * math.sin(2 * turn * t + 0.8)), (0, 0, 0)),
     }
     for n, s in ((0, 1), (1, -1)):
-        pose[f"jaw_{n}"] = (Quaternion((0, 0, 1), -s * (0.10 + 0.16 * math.sin(turn * t + 1.0))), (0, 0, 0))
-    for i in range(6):
-        s = 1 if i < 3 else -1
-        at = (t + (0 if i in (0, 2, 4) else 0.5) + (i % 3) * 0.04) % 1
-        if at < 0.55:  # on the ground, pushing back
-            forward, lift = 1 - 2 * at / 0.55, 0.0
-        else:  # in the air, reaching forward
-            k = (at - 0.55) / 0.45
-            forward, lift = -1 + 2 * smooth_step(0, 1, k), math.sin(math.pi * k)
-        hip, knee, *_ = LEGS[i]
-        out = Vector((knee.x - hip.x, knee.y - hip.y, 0)).normalized()
-        hinge = out.cross(Vector((0, 0, 1)))  # turning about this lifts the leg
-        pose[f"thigh_{i}"] = (Quaternion((0, 0, 1), s * 0.30 * forward) @ Quaternion(hinge, 0.34 * lift), (0, 0, 0))
-        pose[f"shin_{i}"] = (Quaternion(hinge, -0.28 * lift + 0.05 * abs(forward)), (0, 0, 0))
+        pose[f"jaw_{n}"] = (turned((0, 0, 1), -s * (0.10 + 0.16 * math.sin(turn * t + 1.0))), (0, 0, 0))
     return pose
 
 
-make_creature("crawler", build, bones, weigh, ember, walk, budget=3600, height=0.15, distance=1.75)
+def walk(t):
+    """Three feet on the ground at any time: front and back of one side with the middle of the other."""
+    pose = body(t)
+    for i, (*_, toe) in enumerate(LEGS):
+        at = t + (0 if i in (0, 2, 4) else 0.5) + (i % 3) * 0.04
+        reach(bones, pose, f"thigh_{i}", f"shin_{i}", toe, tread(at, toe, STRIDE, 0.075))
+    return pose
+
+
+def death(t):
+    """It rears up, is thrown on its back, and its legs fold in."""
+    rear = math.sin(math.pi * min(1, t / 0.45))
+    pose = body(0)
+    pose["chest"] = (turned((1, 0, 0), 0.45 * rear), (0, 0, 0.05 * rear))
+    pose["head"] = (turned((1, 0, 0), 0.5 * rear), (0, 0, 0))
+    for i, (*_, toe) in enumerate(LEGS):
+        reach(bones, pose, f"thigh_{i}", f"shin_{i}", toe, toe + Vector((0, 0, (0.16 if i % 3 == 0 else 0.02) * rear)))
+    over = smooth_step(0.22, 0.68, t)
+    twitch = 0.25 * math.sin(t * 34) * smooth_step(0.4, 0.6, t) * (1 - smooth_step(0.75, 0.97, t))
+    end = {
+        "chest": (turned((0, 0, 1), 0.35) @ turned((0, 1, 0), 2.75), (0.03, 0, 0.005)),
+        "belly": (turned((1, 0, 0), -0.30) @ turned((0, 0, 1), 0.25), (0, 0, 0)),
+        "head": (turned((1, 0, 0), 0.35) @ turned((0, 0, 1), -0.35), (0, 0, 0)),
+        "jaw_0": (turned((0, 0, 1), -0.5), (0, 0, 0)),
+        "jaw_1": (turned((0, 0, 1), 0.4), (0, 0, 0)),
+    }
+    for i in range(6):
+        curl(bones, end, f"thigh_{i}", f"shin_{i}", -0.35 - 0.12 * (i % 3) + twitch, 1.05 + 0.2 * (i % 2) - twitch)
+    pose = blend(pose, end, lambda bone: smooth_step(0.35, 0.92, t) if "_" in bone else over)
+    turn, shift, size = pose["chest"]
+    pose["chest"] = (turn, shift + Vector((0, 0, 0.13 * math.sin(math.pi * over))), size)
+    return pose
+
+
+make_creature("crawler", build, bones, weigh, ember, walk, death, budget=3000, height=0.15, distance=1.75, walk_frames=16, death_frames=20)
