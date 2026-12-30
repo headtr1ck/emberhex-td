@@ -13,8 +13,9 @@ def gun(parent, at, long=0.50, r=0.021):
     for k in range(5):
         y = 0.135 + k * 0.024
         add(lathe([(y, r), (y + 0.003, r * 1.45), (y + 0.010, r * 1.45), (y + 0.013, r)], 14), "hull", parent, smooth="round", matrix=at)
-    add(lathe([(long - 0.075, r * 0.9), (long - 0.065, r * 1.35), (long, r * 2.1), (long, r * 1.5), (long - 0.045, r * 0.7)], 16), "dark", parent, smooth="round", matrix=at)
-    add(lathe([(long - 0.030, r * 1.05), (long - 0.022, r * 1.05)], 14), "yellow", parent, matrix=at)
+    add(lathe([(long - 0.075, r * 0.9), (long - 0.065, r * 1.35), (long, r * 2.1), (long, r * 1.5), (long - 0.045, r * 0.7)], 16), "steel", parent, smooth="round", matrix=at)
+    add(band(r * 2.25, r * 1.55, 0, 0.012, 16), "yellow", parent, matrix=at @ move(0, long - 0.004, 0) @ tilt(-90))
+    add(lathe([(long - 0.030, r * 1.05), (long - 0.022, r * 1.05)], 14), "black", parent, matrix=at)
 
 
 def drum(parent, at, r=0.085, wide=0.07):
@@ -66,8 +67,8 @@ def build():
 
     # ── level 2: a small dish that looks for flyers ──
     more = grown(2, head)
-    add(between((0, -0.18, 0.09), (0, -0.255, 0.21), 0.017, 0.012, 10), "dark", more, smooth="round")
-    at = move(0, -0.255, 0.225) @ tilt(-35)
+    add(between((0, -0.18, 0.09), (0, -0.285, 0.21), 0.017, 0.012, 10), "dark", more, smooth="round")
+    at = move(0, -0.285, 0.225) @ tilt(-15) @ Matrix.Scale(1.35, 4)
     add(rings([(0.0, 0.020), (0.010, 0.060), (0.032, 0.098), (0.038, 0.098), (0.018, 0.056), (0.010, 0.012)], 22), "pale", more, smooth="round", matrix=at)
     add(rings([(0.010, 0.006), (0.055, 0.005)], 8), "steel", more, matrix=at)
     add(ball(0.015, (0, 0, 0.060), (10, 6)), "cyan", more, smooth=True, matrix=at)

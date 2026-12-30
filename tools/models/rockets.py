@@ -81,10 +81,10 @@ def build():
     add(torus(0.115, 0.006, 24, 6), "cyan", more, smooth=True, matrix=at @ move(0, 0, 0.044))
     # ── level 4: two heavy rockets on top, between white armour ──
     more = grown(4, barrels)
-    for x in (-0.085, 0.085):
-        missile(more, move(x, -0.15, 0.228), 0.062, 0.60, 20)
+    for x in (-0.208, 0.208):
+        missile(more, move(x, -0.17, 0.165), 0.060, 0.60, 20)
         for y in (-0.02, 0.17):
-            add(box((0.10, 0.035, 0.045), (x, y, 0.175)), "dark", more, bevel=0.005)
+            add(box((0.10, 0.035, 0.050), (x, y, 0.108)), "dark", more, bevel=0.005)
     for x in (-1, 1):
         add(profile([(-0.14, -0.08), (0.14, -0.08), (0.20, -0.02), (0.15, 0.115), (-0.10, 0.135), (-0.17, 0.05)], 0.026), "pale", more, bevel=0.007, matrix=move(x * 0.375, 0.0, 0.015))
 

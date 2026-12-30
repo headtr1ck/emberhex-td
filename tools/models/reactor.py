@@ -61,12 +61,12 @@ def build():
     add(rings([(0.42, 0.050), (0.55, 0.030), (0.98, 0.030), (1.15, 0.050)], 20), "white", smooth="round")
     add(ball(0.170, (0, 0, 0.76), (32, 20)), "cyan", smooth=True)
     turning = pivot("spin", (0, 0, 0.76))
-    for lean, r, thick in ((18, 0.245, 0.017), (-24, 0.215, 0.012)):
+    for lean, r, thick in ((22, 0.252, 0.024), (-28, 0.212, 0.017)):
         at = roll(lean) @ tilt(lean * 0.5)
-        add(torus(r, thick, 48, 8), "steel", turning, smooth=True, matrix=at)
+        add(torus(r, thick, 48, 8), "pale", turning, smooth=True, matrix=at)
         for turn in around(6, 0):
-            add(box((0.050, 0.040, 0.046), (0, r, 0)), "dark", turning, bevel=0.007, matrix=at @ turn)
-            add(box((0.028, 0.010, 0.022), (0, r + 0.020, 0)), "cyan", turning, matrix=at @ turn)
+            add(box((0.080, 0.062, 0.070), (0, r, 0)), "dark", turning, bevel=0.010, matrix=at @ turn)
+            add(box((0.050, 0.012, 0.036), (0, r + 0.030, 0)), "cyan", turning, matrix=at @ turn)
 
 
 if __name__ == "__main__":
