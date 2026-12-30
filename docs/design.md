@@ -106,6 +106,10 @@ An endless mode comes later.
 Simple 3D seen from a fixed, tilted camera. Dark violet rock. Cyan for everything of yours, orange
 for everything hostile, so a glance tells you what is a threat.
 
+Towers and creatures are modelled by scripts in `tools/models`, run in Blender without a window.
+Each writes a glTF file for the game and pictures to judge it by. The parts that move (a turret's
+head and barrels, a creature's legs) are separate, and the game moves them.
+
 ## How it is built
 
 - `crates/sim`: the rules, without Bevy. Fixed time steps and the same result every time, so waves
