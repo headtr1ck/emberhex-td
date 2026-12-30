@@ -5,8 +5,9 @@
 ## The game
 
 A classic tower defense game with a science fiction setting, for Android phones. You run a small
-mining colony on an alien moon. The drill has woken something up, and waves of creatures come for
-your reactor.
+mining colony on an alien moon. What you mine is *ember*, and you are not the first to want it: the
+creatures of the moon feed on it, which is what makes them glow. Your drill has cut into their
+feeding grounds, and your reactor burns refined ember, so they come for it in waves.
 
 - Held upright, played with one hand, 5 to 8 minutes a mission
 - Offline, free, no ads and no purchases
@@ -69,7 +70,9 @@ spent, so rebuilding a maze has a price.
 ## A mission
 
 1. You see the map, the enemies' way and what the first wave is made of, and build in your own time.
-2. 10 to 15 waves. Kills earn credits, and calling a wave early earns extra.
+2. 10 to 15 waves. Your collectors recover the ember from every creature killed, and the fabricator
+   builds towers from it: ember is the money, and larger creatures hold more. Calling a wave early
+   earns extra.
 3. Every enemy that gets through costs reactor integrity. At zero the mission is lost.
 4. The integrity left at the end gives one to three stars.
 
@@ -89,7 +92,7 @@ Stars buy small, permanent upgrades. Each mission has its own reason to play dif
 | 6 | Mixed | A canyon that opens into a field |
 | 7 | Open field | Two entrances |
 | 8 | Canyon | Two paths that cross |
-| 9 | Open field | Lots of rock, little money |
+| 9 | Open field | Lots of rock, little ember |
 | 10 | Mixed | The Burrower |
 
 An endless mode comes later.
@@ -107,8 +110,12 @@ Simple 3D seen from a fixed, tilted camera. Dark violet rock. Cyan for everythin
 for everything hostile, so a glance tells you what is a threat.
 
 Towers and creatures are modelled by scripts in `tools/models`, run in Blender without a window.
-Each writes a glTF file for the game and pictures to judge it by. The parts that move (a turret's
-head and barrels, a creature's legs) are separate, and the game moves them.
+Each writes a glTF file for the game and pictures to judge it by.
+
+- **Towers:** at most about 20,000 triangles, since there are a few dozen at a time. The parts that
+  move are separate, and the game moves them.
+- **Creatures:** at most about 4,000 triangles, since there can be hundreds. One skin on a skeleton,
+  with its animations in the file. The finer detail is baked into textures from a detailed version.
 
 ## How it is built
 
