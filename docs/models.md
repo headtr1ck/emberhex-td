@@ -1,0 +1,66 @@
+# What the game expects of a model
+
+Files are `assets/models/<id>.glb`, made by `tools/models/<id>.py` (see `tools/models/kit.py`). In
+Blender a model stands on z = 0, faces +y, and one hex of the map is 1 unit across its flats. Seen
+in the game from above at about 55 degrees and only 100 to 200 pixels large, so **outline and
+colour matter more than detail**. Yours is grey and cyan, hostile is dark and orange; a tower may
+have a second accent colour of its own to be told apart by.
+
+## Towers
+
+Up to about 20,000 triangles, at most 14 pieces. Fits in its hex (radius 0.5), up to 1.1 high.
+Built with `make()`. Named points (`pivot()`), all optional except `head` for towers that aim:
+
+| Name | What the game does with it |
+|---|---|
+| `head` | Turns it about the vertical to aim |
+| `barrels` (child of `head`) | Kicks it back along its own forward when firing |
+| `spin` | Turns it steadily about its own vertical while working |
+| `muzzle_0`, `muzzle_1`, … | Where shots come from |
+| `level_2`, `level_3`, `level_4` | Hides everything below it until the tower has that level |
+
+`level_…` points can also be `head_level_2` or `barrels_level_2` and so on, where they move with those.
+
+| Id | What it is |
+|---|---|
+| `pulse` | Fast twin gun, the basic tower |
+| `railgun` | One very long barrel; a shot that goes through everything in a line |
+| `mortar` | Short, fat tube pointing up; shells that land in a round blast |
+| `rockets` | Box launcher with visible rocket tips; homing, air and ground |
+| `laser` | Lens or crystal emitter; a beam that burns hotter the longer it holds |
+| `flamer` | Nozzle and fuel tanks; a short cone of fire |
+| `tesla` | A coil with a ball or rings on top; lightning that jumps on and stuns |
+| `cryo` | Cold emitter; slows everything round it |
+| `minelayer` | Throws mines on the enemies' way |
+| `dronepad` | Launch pad; its drones fly out and attack |
+| `toxin` | Tanks of poison and a sprayer; clouds that poison |
+| `flak` | Four quick barrels pointing up; air only |
+| `relay` | Mast with dish or rings; boosts the towers next to it |
+
+Also: `drone` (the pad's drone, up to 1,500 triangles, about 0.3 wide), `mine` (500, 0.2 wide),
+`rocket` (400, 0.2 long), and `reactor` (what is defended: 25,000, up to 1.4 wide and 1.5 high).
+
+## Creatures
+
+Up to 4,000 triangles, bosses up to 12,000. One skin on a skeleton of at most 24 bones (bosses 40),
+with textures baked from a detailed version, 512 pixels for ordinary ones and 1024 for bosses.
+Built with `make_creature()`. Two animations: `walk`, which repeats (for flyers: flying, with the
+body at about z = 0.9), and `death`, under a second, which ends lying still.
+
+| Id | What it is | Length |
+|---|---|---|
+| `crawler` | The ordinary one | 0.7 |
+| `skitterer` | Fast, light, long thin legs | 0.5 |
+| `swarmling` | Tiny, comes in crowds | 0.3 |
+| `shellback` | Slow, a huge domed armour shell | 0.9 |
+| `spore` | Flies: a drifting gas bag with tendrils | 0.6 |
+| `manta` | Flies fast: broad armoured wings | 0.9 |
+| `mender` | Heals others: carries a glowing organ, pale green light | 0.6 |
+| `brood` | Swollen with young: bursts into swarmlings when killed | 0.9 |
+| `wraith` | Ghostly, pale violet light; energy weapons don't touch it | 0.7 |
+| `magmite` | Body of cooling lava, a rocky hide; fire doesn't hurt it | 0.8 |
+| `burrower` | Boss: a giant armoured worm that dives underground | 1.6 |
+| `queen` | Boss: a giant flying mother that drops young | 1.7 |
+| `titan` | Last boss: a towering four-legged colossus | 2.0 |
+
+Also: `nest`, where they come from (a still thing, up to 6,000 triangles, baked, 1.2 wide).

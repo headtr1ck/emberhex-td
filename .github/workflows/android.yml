@@ -1,10 +1,8 @@
 name: Android
 
-# Every push to main becomes a release, which Obtainium then offers on the phone.
+# Started by hand (or `gh workflow run android.yml`) when there is something worth playing. Each run
+# becomes a release, which Obtainium then offers on the phone.
 on:
-  push:
-    branches: [main]
-    paths-ignore: ["**.md", LICENSE]
   workflow_dispatch:
 
 permissions:
@@ -12,7 +10,7 @@ permissions:
 
 concurrency:
   group: android
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   apk:

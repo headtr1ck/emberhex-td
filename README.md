@@ -9,7 +9,7 @@ meant to become is in the [design document](docs/design.md).
 
 Add this repository's address in [Obtainium](https://github.com/ImranR98/Obtainium), or download
 the APK from the [latest release](../../releases/latest). It needs Android 12 or later on a 64-bit
-ARM phone. Every push to `main` that changes more than text is built and released.
+ARM phone. Releases are built by the *Android* workflow, started by hand.
 
 ## On the desktop
 

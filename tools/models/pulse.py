@@ -1,6 +1,6 @@
 """The pulse turret, level 1: twin barrels on a turning head.
 
-    flatpak run org.blender.Blender --background --python $PWD/tools/models/pulse_turret.py
+    flatpak run org.blender.Blender --background --python $PWD/tools/models/pulse.py
 
 The game turns `head` and kicks `barrels` back along y.
 """
@@ -134,4 +134,4 @@ def build():
         add(lathe([(0.32, 0.0155), (0.328, 0.0155)], 20), "cyan", barrels, matrix=at)
 
 
-make("pulse_turret", build, height=0.30, distance=2.0)
+make("pulse", build, height=0.30, distance=2.0)
