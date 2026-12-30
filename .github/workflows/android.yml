@@ -1,0 +1,65 @@
+name: Android
+
+# Every push to main becomes a release, which Obtainium then offers on the phone.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", LICENSE]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      GAME3_BUILD: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/cargo-ndk
+            target
+          key: android-${{ hashFiles('Cargo.lock') }}-${{ github.run_number }}
+          restore-keys: |
+            android-${{ hashFiles('Cargo.lock') }}-
+            android-
+
+      - name: Rust for Android
+        run: |
+          rustup target add aarch64-linux-android
+          command -v cargo-ndk || cargo install cargo-ndk --locked
+
+      - name: Build the game library
+        run: |
+          export ANDROID_NDK_HOME="$(ls -d "$ANDROID_HOME"/ndk/29.*)"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          cargo ndk -t arm64-v8a -P 31 -o android/app/src/main/jniLibs build --release --locked -p game3 --lib
+
+      - name: Build and sign the APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          GAME3_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export GAME3_KEYSTORE="$RUNNER_TEMP/game3.p12"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$GAME3_KEYSTORE"
+          (cd android && ./gradlew --no-daemon assembleRelease)
+          rm "$GAME3_KEYSTORE"
+          mv android/app/build/outputs/apk/release/app-release.apk "game3-0.1.$GAME3_BUILD.apk"
+          "$(ls -d "$ANDROID_HOME"/build-tools/36.* | tail -1)/apksigner" verify --print-certs game3-*.apk
+          ls -lh game3-*.apk
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v0.1.$GAME3_BUILD" game3-*.apk --target "$GITHUB_SHA" --title "0.1.$GAME3_BUILD" --notes "$(git log -1 --format=%s)"

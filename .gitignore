@@ -1,0 +1,10 @@
+/target
+.claude/
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/jniLibs/
+android/local.properties
+*.p12
+*.jks
+*.apk

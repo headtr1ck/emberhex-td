@@ -1,0 +1,56 @@
+plugins {
+    id 'com.android.application'
+}
+
+def keystore = System.getenv('GAME3_KEYSTORE')
+
+android {
+    namespace = 'io.github.headtr1ck.game3'
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = 'io.github.headtr1ck.game3'
+        minSdk = 31
+        targetSdk = 36
+        versionCode = (System.getenv('GAME3_BUILD') ?: '1').toInteger()
+        versionName = "0.1.${versionCode}"
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+    }
+    signingConfigs {
+        if (keystore) {
+            release {
+                storeFile = file(keystore)
+                storeType = 'pkcs12'
+                storePassword = System.getenv('GAME3_KEYSTORE_PASSWORD')
+                keyAlias = 'game3'
+                keyPassword = System.getenv('GAME3_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled = false
+            // Without the release key (a build at home) the debug key signs it. Android will not
+            // install that over a released build.
+            signingConfig = keystore ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    packaging {
+        jniLibs {
+            // keeps the library compressed, for a smaller download
+            useLegacyPackaging = true
+        }
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+    // must fit the `android-activity` crate that Bevy uses
+    implementation 'androidx.games:games-activity:4.4.0'
+}

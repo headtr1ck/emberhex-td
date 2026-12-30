@@ -1,0 +1,17 @@
+[package]
+name = "game3"
+description = "A tower defense game for Android."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+# Android loads the game as a shared library; the desktop binary links it as an ordinary one.
+crate-type = ["lib", "cdylib"]
+
+[dependencies]
+bevy = { version = "0.20", default-features = false, features = ["3d", "ui"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+bevy = { version = "0.20", default-features = false, features = ["android-game-activity"] }
