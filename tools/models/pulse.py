@@ -1,4 +1,4 @@
-"""The pulse turret, level 1: twin barrels on a turning head.
+"""The pulse turret: twin barrels on a turning head, then four, then six.
 
     flatpak run org.blender.Blender --background --python $PWD/tools/models/pulse.py
 
@@ -9,9 +9,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from kit import *
-
-flat = math.pi / 6
+from machines import *
 
 
 def turned(i, off=0.0):
@@ -133,5 +131,49 @@ def build():
         add(lathe([(0.268, 0.024), (0.274, 0.034), (0.300, 0.034), (0.300, 0.026), (0.312, 0.026), (0.312, 0.034), (0.340, 0.034), (0.348, 0.028), (0.348, 0.017), (0.325, 0.016)], 28), "dark", barrels, smooth="round", matrix=at)
         add(lathe([(0.32, 0.0155), (0.328, 0.0155)], 20), "cyan", barrels, matrix=at)
 
+    for x in (0, 1):
+        pivot(f"muzzle_{x}", (0.055 * (2 * x - 1), 0.350, 0), barrels)
 
-make("pulse", build, height=0.30, distance=2.0)
+    # ── level 2: a second pair of barrels, outside the cheeks ──
+    more = grown(2, barrels)
+    for x in (-1, 1):
+        gun(more, move(x * 0.232, -0.09, 0.012), 0.92)
+        add(profile([(-0.16, -0.055), (0.02, -0.055), (0.05, -0.03), (0.05, 0.03), (0.02, 0.055), (-0.13, 0.055), (-0.16, 0.03)], 0.075), "hull", more, bevel=0.006, matrix=move(x * 0.232, -0.09, 0.012))
+        add(box((0.012, 0.10, 0.018), (x * 0.271, -0.145, 0.012)), "cyan", more)
+    # ── level 3: cooling fins at the back, and armour on the foot ──
+    more = grown(3, head)
+    for x in (-1, 1):
+        for k in range(3):
+            add(profile([(-0.02, 0), (0.09, 0), (0.02, 0.150 - k * 0.022), (-0.055, 0.165 - k * 0.022)], 0.012), "dark", more, bevel=0.003, matrix=move(x * (0.075 + k * 0.034), -0.215, 0.225 - k * 0.02))
+            add(profile([(-0.055, 0.165 - k * 0.022), (0.02, 0.150 - k * 0.022), (0.013, 0.168 - k * 0.022), (-0.060, 0.183 - k * 0.022)], 0.016), "cyan", more, matrix=move(x * (0.075 + k * 0.034), -0.215, 0.225 - k * 0.02))
+    more = grown(3)
+    for i in range(6):
+        at = turned(i) @ move(0, 0.375, 0.085) @ tilt(-38)
+        add(box((0.25, 0.075, 0.035)), "hull", more, bevel=0.010, matrix=at)
+        add(box((0.17, 0.018, 0.010), (0, 0, 0.018)), "cyan", more, matrix=at)
+    # ── level 4: a third, heavier pair on top, in white armour ──
+    more = grown(4, barrels)
+    for x in (-0.062, 0.062):
+        gun(more, move(x, -0.02, 0.155), 1.12)
+    add(profile([(-0.235, -0.045), (0.06, -0.045), (0.09, -0.01), (0.07, 0.035), (-0.02, 0.055), (-0.20, 0.060), (-0.26, 0.02)], 0.235, lambda y, z: 1 - 0.25 * max(0, z) / 0.06), "pale", more, bevel=0.008, matrix=move(0, -0.02, 0.160))
+    add(box((0.045, 0.17, 0.014), (0, -0.115, 0.216)), "cyan", more)
+    more = grown(4, head)
+    for x in (-1, 1):
+        add(profile([(-0.215, 0.10), (-0.02, 0.10), (0.02, 0.15), (-0.02, 0.255), (-0.19, 0.27), (-0.245, 0.20)], 0.026), "pale", more, bevel=0.006, matrix=move(x * 0.212, -0.02, 0.0))
+
+
+def gun(parent, at, k=1.0):
+    """One barrel along +y: a finned sleeve, glowing coils on bare barrel, a muzzle brake."""
+    at = at @ Matrix.Scale(k, 4)
+    sleeve = [(-0.02, 0.030), (0.06, 0.036)]
+    for i in range(4):
+        y = 0.068 + i * 0.019
+        sleeve += [(y, 0.036), (y, 0.029), (y + 0.009, 0.029), (y + 0.009, 0.036)]
+    add(lathe([*sleeve, (0.150, 0.036), (0.158, 0.027)], 20), "hull", parent, smooth="round", matrix=at)
+    add(lathe([(0.15, 0.019), (0.30, 0.019)], 12), "dark", parent, smooth="round", matrix=at)
+    for y in (0.176, 0.200, 0.224, 0.248):
+        add(lathe([(y - 0.007, 0.021), (y - 0.004, 0.027), (y + 0.004, 0.027), (y + 0.007, 0.021)], 18), "cyan", parent, smooth="round", matrix=at)
+    add(lathe([(0.268, 0.024), (0.274, 0.034), (0.300, 0.034), (0.300, 0.026), (0.312, 0.026), (0.312, 0.034), (0.340, 0.034), (0.348, 0.028), (0.348, 0.017), (0.325, 0.016)], 20), "dark", parent, smooth="round", matrix=at)
+
+
+make("pulse", build, height=0.34, distance=2.35)
