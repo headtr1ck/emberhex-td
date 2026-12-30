@@ -1,0 +1,164 @@
+//! Maps, and the way through them.
+
+use crate::hex::{Hex, Pos};
+
+pub const COLS: i32 = 9;
+pub const ROWS: i32 = 17;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cell {
+    /// Open ground: walkers cross it, towers stand on it and block it.
+    Ground,
+    /// Canyon floor: only for walkers.
+    Path,
+    /// Only for towers.
+    Plateau,
+    /// For nobody.
+    Rock,
+    /// For nobody, and it glows.
+    Crystal,
+    Entrance,
+    Reactor,
+}
+
+impl Cell {
+    pub fn walkable(self) -> bool {
+        matches!(self, Self::Ground | Self::Path | Self::Entrance | Self::Reactor)
+    }
+    pub fn buildable(self) -> bool {
+        matches!(self, Self::Ground | Self::Plateau)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Map {
+    pub cells: Vec<Cell>,
+    pub entrances: Vec<Hex>,
+    pub reactor: Hex,
+}
+
+pub fn index(hex: Hex) -> Option<usize> {
+    ((0..COLS).contains(&hex.col) && (0..ROWS).contains(&hex.row)).then(|| (hex.row * COLS + hex.col) as usize)
+}
+
+pub fn hex_of(index: usize) -> Hex {
+    Hex::new(index as i32 % COLS, index as i32 / COLS)
+}
+
+impl Map {
+    /// Reads a map drawn with `.` ground, `=` path, `^` plateau, `#` rock, `*` crystal, `S`
+    /// entrance and `R` reactor.
+    pub fn read(rows: &[&str; ROWS as usize]) -> Self {
+        let mut cells = Vec::new();
+        let mut entrances = Vec::new();
+        let mut reactor = None;
+        for (row, line) in rows.iter().enumerate() {
+            assert_eq!(line.chars().count(), COLS as usize, "row {row} is {line:?}");
+            for (col, c) in line.chars().enumerate() {
+                let hex = Hex::new(col as i32, row as i32);
+                cells.push(match c {
+                    '.' => Cell::Ground,
+                    '=' => Cell::Path,
+                    '^' => Cell::Plateau,
+                    '#' => Cell::Rock,
+                    '*' => Cell::Crystal,
+                    'S' => {
+                        entrances.push(hex);
+                        Cell::Entrance
+                    }
+                    'R' => {
+                        reactor = Some(hex);
+                        Cell::Reactor
+                    }
+                    _ => panic!("no such cell: {c}"),
+                });
+            }
+        }
+        Self { cells, entrances, reactor: reactor.expect("a map needs a reactor") }
+    }
+
+    pub fn cell(&self, hex: Hex) -> Option<Cell> {
+        index(hex).map(|i| self.cells[i])
+    }
+
+    /// Where towers can be walls, a maze can be built.
+    pub fn is_open(&self) -> bool {
+        self.cells.contains(&Cell::Ground)
+    }
+}
+
+/// How far it is to the reactor from everywhere, and which way.
+#[derive(Clone, Debug)]
+pub struct Field {
+    pub steps: Vec<Option<u16>>,
+    next: Vec<Option<Hex>>,
+}
+
+impl Field {
+    /// `blocked` says where towers stand.
+    pub fn new(map: &Map, blocked: impl Fn(Hex) -> bool) -> Self {
+        let mut steps = vec![None; map.cells.len()];
+        let mut next = vec![None; map.cells.len()];
+        let mut queue = std::collections::VecDeque::from([map.reactor]);
+        steps[index(map.reactor).unwrap()] = Some(0);
+        while let Some(hex) = queue.pop_front() {
+            let here = steps[index(hex).unwrap()].unwrap();
+            for n in hex.neighbours() {
+                let Some(i) = index(n) else { continue };
+                if steps[i].is_none() && map.cells[i].walkable() && !blocked(n) {
+                    steps[i] = Some(here + 1);
+                    if map.cells[i] != Cell::Entrance {
+                        queue.push_back(n);
+                    }
+                }
+            }
+        }
+        // Among equally short ways, the one that points most directly at the reactor.
+        let goal = map.reactor.centre();
+        for i in 0..steps.len() {
+            let Some(s) = steps[i].filter(|s| *s > 0) else { continue };
+            let from = hex_of(i);
+            next[i] = from
+                .neighbours()
+                .into_iter()
+                .filter(|n| index(*n).and_then(|j| steps[j]) == Some(s - 1))
+                .filter(|n| map.cell(*n) != Some(Cell::Entrance))
+                .min_by(|a, b| {
+                    let off = |h: &Hex| h.centre().distance(goal);
+                    off(a).total_cmp(&off(b))
+                });
+        }
+        Self { steps, next }
+    }
+
+    pub fn next(&self, hex: Hex) -> Option<Hex> {
+        index(hex).and_then(|i| self.next[i])
+    }
+
+    pub fn steps(&self, hex: Hex) -> Option<u16> {
+        index(hex).and_then(|i| self.steps[i])
+    }
+
+    /// The whole way from a hex to the reactor, both included.
+    pub fn way(&self, from: Hex) -> Vec<Hex> {
+        let mut way = vec![from];
+        let mut at = from;
+        while let Some(n) = self.next(at) {
+            way.push(n);
+            at = n;
+        }
+        way
+    }
+}
+
+/// Where a walker is that comes from one hex, crosses another and leaves for a third: a smooth
+/// bend from edge to edge. Also the direction it faces.
+pub fn bend(from: Hex, here: Hex, to: Hex, along: f32) -> (Pos, Pos) {
+    let c = here.centre();
+    let a = from.centre().lerp(c, 0.5);
+    let b = c.lerp(to.centre(), 0.5);
+    let t = along.clamp(0.0, 1.0);
+    let at = a * ((1.0 - t) * (1.0 - t)) + c * (2.0 * t * (1.0 - t)) + b * (t * t);
+    let way = (c - a) * (1.0 - t) + (b - c) * t;
+    (at, way.unit())
+}

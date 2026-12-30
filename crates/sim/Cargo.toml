@@ -1,0 +1,13 @@
+[package]
+name = "game3-sim"
+description = "The rules of the game, without anything to see: maps, enemies, towers, waves, campaign."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "game3_sim"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }

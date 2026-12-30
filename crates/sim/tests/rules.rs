@@ -1,0 +1,283 @@
+//! What must always hold, played through without a screen.
+
+use game3_sim::bot::play;
+use game3_sim::hex::Hex;
+use game3_sim::kinds::{ENEMIES, Enemy, TOP, TOWERS, Tower};
+use game3_sim::levels::{LEVELS, reward, setup, unlocked};
+use game3_sim::map::Cell;
+use game3_sim::maps::{self, MAPS};
+use game3_sim::perks::Perks;
+use game3_sim::sim::{Event, Group, Phase, Refusal, Setup, Sim, Wave};
+use game3_sim::strengths::ADVISED;
+
+fn field(which: usize, waves: Vec<Wave>) -> Sim {
+    Sim::new(Setup { map: maps::load(which), waves, strength: 1.0, ember: 10_000, perks: Perks::default() })
+}
+
+fn group(enemy: Enemy, count: u32) -> Wave {
+    Wave(vec![Group { enemy, count, gap: 0.5, start: 0.0, entrance: 0 }])
+}
+
+fn run(sim: &mut Sim, seconds: u32) -> Vec<Event> {
+    let mut all = vec![];
+    for _ in 0..seconds * 30 {
+        sim.step();
+        all.append(&mut sim.events);
+    }
+    all
+}
+
+#[test]
+fn every_map_leads_to_the_reactor() {
+    for n in 0..MAPS.len() {
+        let sim = field(n, vec![group(Enemy::Crawler, 1)]);
+        for e in &sim.setup.map.entrances {
+            assert!(sim.field.way(*e).len() >= 15, "{} is too short", MAPS[n].name);
+            assert_eq!(sim.field.way(*e).last(), Some(&sim.setup.map.reactor));
+        }
+    }
+}
+
+#[test]
+fn without_towers_every_level_is_lost() {
+    for n in 0..LEVELS.len() {
+        let mut sim = Sim::new(setup(n, Perks::default()));
+        sim.call_wave();
+        run(&mut sim, 600);
+        assert_eq!(sim.phase, Phase::Lost, "level {}", n + 1);
+    }
+}
+
+#[test]
+fn the_same_play_comes_out_the_same() {
+    let once = || {
+        let (sim, _) = play(setup(7, Perks::default()), &[Tower::Pulse, Tower::Mortar, Tower::Flak]);
+        (sim.phase, sim.ticks, sim.ember, sim.integrity, sim.killed)
+    };
+    assert_eq!(once(), once());
+}
+
+#[test]
+fn the_last_way_cannot_be_closed() {
+    let mut sim = field(1, vec![group(Enemy::Crawler, 1)]);
+    let mut refused = 0;
+    for col in 0..9 {
+        match sim.build(Tower::Pulse, Hex::new(col, 6)) {
+            Err(Refusal::ClosesTheWay) => refused += 1,
+            Ok(_) => {}
+            Err(other) => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(refused, 1);
+    assert!(sim.field.steps(sim.setup.map.entrances[0]).is_some());
+}
+
+#[test]
+fn a_wall_makes_the_way_longer_and_selling_it_shorter() {
+    let mut sim = field(1, vec![group(Enemy::Crawler, 1)]);
+    let from = sim.setup.map.entrances[0];
+    let before = sim.field.way(from).len();
+    let ids: Vec<u32> = (0..8).map(|col| sim.build(Tower::Pulse, Hex::new(col, 6)).unwrap()).collect();
+    assert!(sim.field.way(from).len() > before);
+    let spent = 10_000 - sim.ember;
+    ids.into_iter().for_each(|id| sim.sell(id));
+    assert_eq!(sim.field.way(from).len(), before);
+    assert_eq!(sim.ember, 10_000, "nothing was lost before the first wave, of {spent}");
+}
+
+#[test]
+fn walkers_go_round_a_tower_built_in_front_of_them() {
+    let mut sim = field(1, vec![group(Enemy::Crawler, 6)]);
+    sim.call_wave();
+    for row in [4, 6, 8, 10, 12] {
+        run(&mut sim, 2);
+        for col in 0..8 {
+            let _ = sim.build(Tower::Relay, Hex::new(if row % 4 == 0 { col } else { col + 1 }, row));
+        }
+        for c in &sim.creatures {
+            assert!(sim.tower_at(c.here).is_none(), "a creature stands in a tower");
+        }
+    }
+    run(&mut sim, 120);
+    assert_eq!(sim.integrity, 14, "all six arrive");
+}
+
+#[test]
+fn selling_after_a_wave_costs_something() {
+    let mut sim = field(0, vec![group(Enemy::Crawler, 1), group(Enemy::Crawler, 1)]);
+    let hex = Hex::new(4, 2);
+    assert_eq!(sim.setup.map.cell(hex), Some(Cell::Plateau));
+    let id = sim.build(Tower::Pulse, hex).unwrap();
+    assert_eq!(sim.worth(id), 60);
+    sim.call_wave();
+    assert_eq!(sim.worth(id), 42);
+}
+
+/// Every tower that fights kills something it is meant for, at every level and in both forms.
+#[test]
+fn every_tower_works() {
+    for kind in TOWERS.into_iter().filter(|t| !matches!(t, Tower::Relay | Tower::Cryo)) {
+        for (level, form) in [(1, 0), (2, 0), (3, 0), (TOP, 0), (TOP, 1)] {
+            let enemy = if kind == Tower::Flak { Enemy::Spore } else { Enemy::Crawler };
+            let mut sim = field(0, vec![group(enemy, 10)]);
+            let id = sim.build(kind, Hex::new(4, 6)).unwrap();
+            for _ in 1..level {
+                sim.better(id, form).unwrap();
+            }
+            assert_eq!(
+                sim.better(id, 0).err(),
+                (level == TOP).then_some(Refusal::AtTheTop).or(sim.tower(id).filter(|t| t.level > level).and(None))
+            );
+            sim.call_wave();
+            run(&mut sim, 60);
+            assert!(sim.killed > 0, "{kind:?} {level} {form}");
+        }
+    }
+}
+
+#[test]
+fn ground_weapons_leave_flyers_alone_and_flak_leaves_walkers() {
+    for (kind, enemy) in [
+        (Tower::Mortar, Enemy::Spore),
+        (Tower::Flamer, Enemy::Manta),
+        (Tower::Minelayer, Enemy::Spore),
+        (Tower::Toxin, Enemy::Spore),
+        (Tower::Flak, Enemy::Crawler),
+    ] {
+        let mut sim = field(0, vec![group(enemy, 4)]);
+        let id = sim.build(kind, Hex::new(4, 6)).unwrap();
+        sim.call_wave();
+        run(&mut sim, 60);
+        assert_eq!(sim.tower(id).unwrap().dealt, 0.0, "{kind:?} against {enemy:?}");
+    }
+}
+
+#[test]
+fn immunities_hold() {
+    for (kind, enemy) in [(Tower::Laser, Enemy::Wraith), (Tower::Tesla, Enemy::Wraith), (Tower::Flamer, Enemy::Magmite)] {
+        let mut sim = field(0, vec![group(enemy, 4)]);
+        let id = sim.build(kind, Hex::new(4, 6)).unwrap();
+        sim.call_wave();
+        run(&mut sim, 60);
+        assert_eq!(sim.tower(id).unwrap().dealt, 0.0, "{kind:?} against {enemy:?}");
+    }
+}
+
+#[test]
+fn cold_slows_all_but_wraiths() {
+    let time = |enemy: Enemy, cold: bool| {
+        let mut sim = field(0, vec![group(enemy, 1)]);
+        sim.integrity = 1000;
+        if cold {
+            for hex in [Hex::new(4, 2), Hex::new(4, 6), Hex::new(4, 11)] {
+                sim.build(Tower::Cryo, hex).unwrap();
+            }
+        }
+        sim.call_wave();
+        while sim.phase == Phase::Fighting {
+            sim.step();
+        }
+        sim.ticks
+    };
+    assert!(time(Enemy::Crawler, true) > time(Enemy::Crawler, false) + 60);
+    assert_eq!(time(Enemy::Wraith, true), time(Enemy::Wraith, false));
+}
+
+#[test]
+fn menders_heal_broods_burst_and_queens_drop_young() {
+    let mut sim = field(
+        0,
+        vec![Wave(vec![
+            Group { enemy: Enemy::Crawler, count: 1, gap: 1.0, start: 0.0, entrance: 0 },
+            Group { enemy: Enemy::Mender, count: 1, gap: 1.0, start: 0.3, entrance: 0 },
+        ])],
+    );
+    sim.call_wave();
+    run(&mut sim, 2);
+    sim.creatures[0].health = 10.0;
+    run(&mut sim, 3);
+    assert!(sim.creatures[0].health > 15.0);
+
+    let mut sim = field(0, vec![group(Enemy::Brood, 1)]);
+    sim.call_wave();
+    run(&mut sim, 2);
+    sim.creatures[0].health = 0.0;
+    run(&mut sim, 1);
+    assert_eq!(sim.creatures.iter().filter(|c| c.kind == Enemy::Swarmling).count(), 6);
+
+    let mut sim = field(0, vec![group(Enemy::Queen, 1)]);
+    sim.call_wave();
+    run(&mut sim, 12);
+    assert!(sim.creatures.iter().filter(|c| c.kind == Enemy::Spore).count() >= 3);
+}
+
+#[test]
+fn a_titans_stamp_knocks_towers_out() {
+    let mut sim = field(0, vec![group(Enemy::Titan, 1)]);
+    for row in 1..5 {
+        for col in 0..9 {
+            let _ = sim.build(Tower::Relay, Hex::new(col, row));
+        }
+    }
+    sim.call_wave();
+    let events = run(&mut sim, 8);
+    assert!(events.iter().any(|e| matches!(e, Event::Stamp { .. })));
+    assert!(sim.towers.iter().any(|t| t.out > 0.0));
+}
+
+#[test]
+fn a_relay_boosts_only_its_neighbours() {
+    let mut sim = field(0, vec![group(Enemy::Crawler, 1)]);
+    let next = sim.build(Tower::Pulse, Hex::new(4, 2)).unwrap();
+    let far = sim.build(Tower::Pulse, Hex::new(7, 2)).unwrap();
+    sim.build(Tower::Relay, Hex::new(5, 2)).unwrap();
+    let damage = |id| sim.tower(id).unwrap().stats.damage;
+    assert!(damage(next) > damage(far));
+    assert_eq!(damage(far), Tower::Pulse.stats(1, 0).damage);
+}
+
+#[test]
+fn everything_is_unlocked_in_time_and_everyone_shows_up() {
+    assert!(TOWERS.iter().all(|t| unlocked(*t, 49)));
+    assert_eq!((0..50).filter_map(reward).count(), 10);
+    for e in ENEMIES {
+        assert!(LEVELS.iter().any(|l| l.enemies().contains(&e)), "{e:?} never comes");
+    }
+    for n in 0..MAPS.len() {
+        assert!(LEVELS.iter().any(|l| l.map == n), "{} is never used", MAPS[n].name);
+    }
+}
+
+#[test]
+fn calling_early_pays() {
+    let mut sim = field(0, vec![group(Enemy::Crawler, 1), group(Enemy::Crawler, 1)]);
+    sim.call_wave();
+    run(&mut sim, 1);
+    let before = sim.ember;
+    assert!(sim.can_call());
+    sim.call_wave();
+    assert!(sim.ember > before);
+    assert_eq!(sim.wave, 2);
+}
+
+/// The proof that the whole campaign can be won, without any research.
+#[test]
+fn every_level_can_be_won() {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..std::thread::available_parallelism().map_or(4, |n| n.get()) {
+            s.spawn(|| {
+                loop {
+                    let n = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if n >= LEVELS.len() {
+                        break;
+                    }
+                    let six: Vec<Tower> = ADVISED[n].iter().filter_map(|id| Tower::from_id(id)).collect();
+                    assert!(six.iter().all(|t| unlocked(*t, n)), "level {} advises what is still locked", n + 1);
+                    let (sim, _) = play(setup(n, Perks::default()), &six);
+                    assert_eq!(sim.phase, Phase::Won, "level {} {}", n + 1, LEVELS[n].name);
+                }
+            });
+        }
+    });
+}

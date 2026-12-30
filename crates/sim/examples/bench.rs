@@ -1,0 +1,65 @@
+//! Every tower alone against every kind of wave: harm done for each ember spent on it.
+//!
+//! Each stands at the best of all places for it, against a wave that is a bit too much for it.
+
+use game3_sim::kinds::{Enemy, TOP, TOWERS, Tower};
+use game3_sim::map::hex_of;
+use game3_sim::maps;
+use game3_sim::perks::Perks;
+use game3_sim::sim::{Group, Phase, Setup, Sim, Wave};
+
+fn run(kind: Tower, level: u8, form: u8, enemy: Enemy, count: u32, more: f32) -> f32 {
+    let map = maps::load(0);
+    let gap = enemy.spec().gap * 0.8;
+    let wave = Wave(vec![Group { enemy, count, gap, start: 0.0, entrance: 0 }]);
+    let mut best = 0.0f32;
+    for i in 0..map.cells.len() {
+        if !map.cells[i].buildable() {
+            continue;
+        }
+        let mut sim =
+            Sim::new(Setup { map: map.clone(), waves: vec![wave.clone()], strength: more, ember: 100_000, perks: Perks::default() });
+        sim.integrity = 100_000;
+        let id = sim.build(kind, hex_of(i)).unwrap();
+        for _ in 1..level {
+            sim.better(id, form).unwrap();
+        }
+        sim.call_wave();
+        while sim.phase == Phase::Fighting && sim.ticks < 30 * 200 {
+            sim.step();
+        }
+        let t = sim.tower(id).unwrap();
+        best = best.max(t.dealt / t.spent as f32);
+    }
+    best
+}
+
+fn main() {
+    let cases = [
+        ("crawlers", Enemy::Crawler, 16),
+        ("swarm", Enemy::Swarmling, 60),
+        ("runners", Enemy::Skitterer, 16),
+        ("shells", Enemy::Shellback, 6),
+        ("wraiths", Enemy::Wraith, 8),
+        ("magma", Enemy::Magmite, 6),
+        ("boss", Enemy::Burrower, 1),
+        ("spores", Enemy::Spore, 14),
+        ("mantas", Enemy::Manta, 8),
+    ];
+    print!("{:14}", "harm per ember");
+    cases.iter().for_each(|c| print!("{:>9}", c.0));
+    println!();
+    for kind in TOWERS.into_iter().filter(|t| *t != Tower::Relay && *t != Tower::Cryo) {
+        for (level, form) in [(1, 0), (3, 0), (TOP, 0), (TOP, 1)] {
+            // creatures as strong as when such a tower is usual
+            let more = [1.3, 2.6, 5.0, 24.0][level as usize - 1];
+            print!("{:10} {}{}  ", kind.spec().id, level, if level == TOP { ["a", "b"][form as usize] } else { " " });
+            let found: Vec<f32> = std::thread::scope(|s| {
+                let runs: Vec<_> = cases.iter().map(|c| s.spawn(move || run(kind, level, form, c.1, c.2, more))).collect();
+                runs.into_iter().map(|r| r.join().unwrap()).collect()
+            });
+            found.iter().for_each(|f| print!("{f:9.1}"));
+            println!();
+        }
+    }
+}

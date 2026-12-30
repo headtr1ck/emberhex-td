@@ -1,0 +1,1334 @@
+//! A mission being played.
+
+use crate::hex::{Hex, Pos};
+use crate::kinds::{Enemy, EnemySpec, Harm, Reach, Stats, TOP, Tower};
+use crate::map::{Cell, Field, Map, bend};
+use crate::perks::Perks;
+
+pub const TICKS: u32 = 30;
+pub const DT: f32 = 1.0 / TICKS as f32;
+/// Seconds from the last creature of a wave to the next wave.
+pub const PAUSE: f32 = 15.0;
+pub const INTEGRITY: u32 = 20;
+/// What selling gives back of what was spent.
+pub const REFUND: f32 = 0.7;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Group {
+    pub enemy: Enemy,
+    pub count: u32,
+    pub gap: f32,
+    pub start: f32,
+    pub entrance: usize,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Wave(pub Vec<Group>);
+
+impl Wave {
+    pub fn length(&self) -> f32 {
+        self.0.iter().map(|g| g.start + g.gap * g.count.saturating_sub(1) as f32).fold(0.0, f32::max)
+    }
+    pub fn count(&self, enemy: Enemy) -> u32 {
+        self.0.iter().filter(|g| g.enemy == enemy).map(|g| g.count).sum()
+    }
+}
+
+/// How much more health creatures have in a later wave (from 0).
+pub fn growth(wave: usize) -> f32 {
+    let w = wave as f32;
+    (1.0 + 0.12 * w) * 1.05f32.powf(w)
+}
+
+/// The same for one kind: bosses grow more slowly, or they would outgrow everything else.
+pub fn growth_of(enemy: Enemy, wave: usize) -> f32 {
+    growth(wave).powf(if enemy.spec().boss { 0.7 } else { 1.0 })
+}
+
+#[derive(Clone, Debug)]
+pub struct Setup {
+    pub map: Map,
+    pub waves: Vec<Wave>,
+    /// How much health creatures have, compared with the plain numbers.
+    pub strength: f32,
+    pub ember: u32,
+    pub perks: Perks,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// Before the first wave: all the time in the world.
+    Before,
+    Fighting,
+    Won,
+    Lost,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    NotHere,
+    Taken,
+    Creature,
+    ClosesTheWay,
+    TooDear,
+    AtTheTop,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Aim {
+    #[default]
+    First,
+    Last,
+    Strongest,
+    Closest,
+}
+
+pub const AIMS: [(Aim, &str); 4] = [(Aim::First, "First"), (Aim::Last, "Last"), (Aim::Strongest, "Strongest"), (Aim::Closest, "Closest")];
+
+/// Things that happened, for whoever shows them.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    WaveStarted(usize),
+    WaveCleared { bonus: u32 },
+    Fired { tower: u32, at: Pos },
+    Ray { tower: u32, to: Pos },
+    Arc { tower: u32, points: Vec<Pos> },
+    Burst { at: Pos, high: bool, radius: f32, harm: Harm },
+    Frozen { at: Pos, radius: f32 },
+    Healed { at: Pos },
+    Died { id: u32, enemy: Enemy, at: Pos, ember: u32 },
+    Leaked { enemy: Enemy, bite: u32 },
+    Stamp { at: Pos, radius: f32 },
+    Boss(Enemy),
+    Won,
+    Lost,
+}
+
+#[derive(Clone, Debug)]
+pub struct Creature {
+    pub id: u32,
+    pub kind: Enemy,
+    pub health: f32,
+    pub most: f32,
+    pub armour: f32,
+    pub at: Pos,
+    pub way: Pos,
+    from: Hex,
+    pub here: Hex,
+    to: Hex,
+    along: f32,
+    lane: f32,
+    /// Hexes still to go.
+    pub left: f32,
+    /// How fast it is just now, in hexes a second.
+    pub pace: f32,
+    pub slow: f32,
+    slow_time: f32,
+    pub stun: f32,
+    stun_rest: f32,
+    burn: f32,
+    pub burn_time: f32,
+    poison: f32,
+    pub poison_time: f32,
+    plague: bool,
+    brittle: f32,
+    pub brittle_time: f32,
+    pub corroded: f32,
+    pub under: bool,
+    clock: f32,
+    gone: bool,
+}
+
+impl Creature {
+    pub fn spec(&self) -> &'static EnemySpec {
+        self.kind.spec()
+    }
+    fn there(&self) -> bool {
+        !self.gone && !self.under && self.health > 0.0
+    }
+    fn within(&self, of: Pos, range: f32) -> bool {
+        self.at.distance(of) <= range + self.spec().size * 0.5
+    }
+    fn slow_down(&mut self, amount: f32, time: f32) {
+        let amount = amount * self.spec().slowed;
+        if amount > 0.0 {
+            self.slow = if self.slow_time > 0.0 { self.slow.max(amount) } else { amount };
+            self.slow_time = self.slow_time.max(time);
+        }
+    }
+    /// A creature that was stunned can't be stunned again for a moment.
+    fn hold(&mut self, time: f32) {
+        let time = time * self.spec().stunned;
+        if time > 0.0 && self.stun_rest <= 0.0 {
+            self.stun = time;
+            self.stun_rest = time + 1.5;
+        }
+    }
+    fn hurt(&mut self, amount: f32, harm: Harm, pierce: f32) -> f32 {
+        if !self.there() {
+            return 0.0;
+        }
+        let armour = if self.corroded > 0.0 { 0.0 } else { (self.armour - pierce).max(0.0) };
+        let through = match harm {
+            Harm::Shot => (amount - armour).max(amount * 0.15),
+            Harm::Blast => (amount - armour * 0.5).max(amount * 0.3),
+            _ => amount,
+        };
+        let more = if self.brittle_time > 0.0 { 1.0 + self.brittle } else { 1.0 };
+        let done = (through * self.kind.takes(harm) * more).min(self.health);
+        self.health -= done;
+        done
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Built {
+    pub id: u32,
+    pub kind: Tower,
+    pub hex: Hex,
+    pub at: Pos,
+    pub level: u8,
+    pub form: u8,
+    pub aim: Aim,
+    pub spent: u32,
+    /// Built or bettered since the last wave began: selling gives everything back.
+    pub fresh: bool,
+    /// With what the relays around it and research add.
+    pub stats: Stats,
+    /// Which way it points.
+    pub way: Pos,
+    /// Who its beams or flames are on.
+    pub on: Vec<u32>,
+    /// From 0 to 1: how hot a laser has become.
+    pub heat: f32,
+    pub out: f32,
+    wait: f32,
+    clock: f32,
+    pub dealt: f32,
+    pub kills: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShotKind {
+    Shell,
+    Bomblet,
+    Rocket,
+    Glob,
+}
+
+#[derive(Clone, Debug)]
+pub struct Shot {
+    pub id: u32,
+    pub kind: ShotKind,
+    pub from: Pos,
+    pub at: Pos,
+    pub goal: Pos,
+    /// From 0 to 1, for what flies in an arc.
+    pub flown: f32,
+    time: f32,
+    target: Option<u32>,
+    pub high: bool,
+    tower: u32,
+    stats: Stats,
+    form: Option<u8>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Zone {
+    pub id: u32,
+    pub harm: Harm,
+    pub at: Pos,
+    pub radius: f32,
+    pub left: f32,
+    pub whole: f32,
+    damage: f32,
+    lasting: f32,
+    lasting_time: f32,
+    corrode: bool,
+    plague: bool,
+    brittle: f32,
+    tower: u32,
+}
+
+#[derive(Clone, Debug)]
+pub struct Mine {
+    pub id: u32,
+    pub from: Pos,
+    pub at: Pos,
+    /// Seconds until it is armed.
+    pub arming: f32,
+    tower: u32,
+}
+
+#[derive(Clone, Debug)]
+pub struct Drone {
+    pub id: u32,
+    pub tower: u32,
+    pub at: Pos,
+    pub way: Pos,
+    pub target: Option<u32>,
+    /// It fired just now.
+    pub shot: bool,
+    wait: f32,
+    slot: u32,
+}
+
+/// Where relays stand and what they add.
+pub fn relays(towers: impl Iterator<Item = (Tower, u8, u8, Hex)>) -> Vec<(Hex, [f32; 3])> {
+    towers.filter(|t| t.0 == Tower::Relay).map(|t| (t.3, t.0.stats(t.1, t.2).boost)).collect()
+}
+
+/// What a tower does with the relays around it and with research.
+pub fn boosted(kind: Tower, level: u8, form: u8, hex: Hex, relays: &[(Hex, [f32; 3])], perks: &Perks) -> Stats {
+    let mut s = kind.stats(level, form);
+    if kind == Tower::Relay {
+        return s;
+    }
+    let around = hex.neighbours();
+    let mut boost = [0.0f32; 3];
+    for (_, b) in relays.iter().filter(|(h, _)| around.contains(h)) {
+        for k in 0..3 {
+            boost[k] += b[k];
+        }
+    }
+    let [harm, range, rate] = [boost[0].min(1.3), boost[1].min(0.6), boost[2].min(0.5)];
+    let more = perks.damage(kind.spec().harm) * (1.0 + harm);
+    s.damage *= more;
+    s.lasting *= more;
+    s.range *= perks.range() * (1.0 + range);
+    if matches!(kind, Tower::Laser | Tower::Flamer | Tower::Cryo) {
+        // what works all the time gets its speed as harm
+        s.damage *= 1.0 + rate;
+    } else {
+        s.rate *= 1.0 + rate;
+    }
+    s.slow = (s.slow * (1.0 + 0.3 * harm.min(1.0))).min(0.75);
+    s.slow_time *= perks.hold();
+    s.stun *= perks.hold();
+    s
+}
+
+struct Coming {
+    time: f32,
+    enemy: Enemy,
+    entrance: usize,
+    wave: usize,
+}
+
+pub struct Sim {
+    pub setup: Setup,
+    pub phase: Phase,
+    pub ember: u32,
+    pub integrity: u32,
+    pub most_integrity: u32,
+    /// How many waves have begun.
+    pub wave: usize,
+    /// Seconds until the next wave comes by itself, once the last one is all out.
+    pub countdown: Option<f32>,
+    pub creatures: Vec<Creature>,
+    pub towers: Vec<Built>,
+    pub shots: Vec<Shot>,
+    pub zones: Vec<Zone>,
+    pub mines: Vec<Mine>,
+    pub drones: Vec<Drone>,
+    pub field: Field,
+    pub events: Vec<Event>,
+    pub ticks: u32,
+    pub killed: u32,
+    coming: Vec<Coming>,
+    paid: usize,
+    ids: u32,
+    luck: u32,
+    part_ember: f32,
+}
+
+impl Sim {
+    pub fn new(setup: Setup) -> Self {
+        let field = Field::new(&setup.map, |_| false);
+        for e in &setup.map.entrances {
+            assert!(field.steps(*e).is_some(), "no way from {e:?}");
+        }
+        let most = INTEGRITY + setup.perks.integrity();
+        Self {
+            phase: Phase::Before,
+            ember: setup.ember + setup.perks.ember_at_start(),
+            integrity: most,
+            most_integrity: most,
+            wave: 0,
+            countdown: None,
+            creatures: vec![],
+            towers: vec![],
+            shots: vec![],
+            zones: vec![],
+            mines: vec![],
+            drones: vec![],
+            field,
+            events: vec![],
+            ticks: 0,
+            killed: 0,
+            coming: vec![],
+            paid: 0,
+            ids: 0,
+            luck: 0x9E37_79B9,
+            part_ember: 0.0,
+            setup,
+        }
+    }
+
+    fn id(&mut self) -> u32 {
+        self.ids += 1;
+        self.ids
+    }
+
+    /// From 0 to 1, and the same every time a mission is played the same.
+    fn chance(&mut self) -> f32 {
+        self.luck ^= self.luck << 13;
+        self.luck ^= self.luck >> 17;
+        self.luck ^= self.luck << 5;
+        (self.luck >> 8) as f32 / (1u32 << 24) as f32
+    }
+
+    pub fn stars(&self) -> u8 {
+        match (self.phase, self.most_integrity - self.integrity) {
+            (Phase::Won, 0..=2) => 3,
+            (Phase::Won, 3..=10) => 2,
+            (Phase::Won, _) => 1,
+            _ => 0,
+        }
+    }
+
+    // ── what the player does ──
+
+    pub fn tower_at(&self, hex: Hex) -> Option<&Built> {
+        self.towers.iter().find(|t| t.hex == hex)
+    }
+
+    pub fn tower(&self, id: u32) -> Option<&Built> {
+        self.towers.iter().find(|t| t.id == id)
+    }
+
+    pub fn price(&self, kind: Tower, level: u8) -> u32 {
+        self.setup.perks.price_of(kind.price(level))
+    }
+
+    /// The ways the creatures would take with a tower on a hex.
+    pub fn field_with(&self, hex: Hex) -> Field {
+        Field::new(&self.setup.map, |h| h == hex || self.tower_at(h).is_some())
+    }
+
+    /// Whether a tower can stand on a hex, money aside.
+    pub fn room(&self, hex: Hex) -> Result<(), Refusal> {
+        let cell = self.setup.map.cell(hex).ok_or(Refusal::NotHere)?;
+        if !cell.buildable() {
+            return Err(Refusal::NotHere);
+        }
+        if self.tower_at(hex).is_some() {
+            return Err(Refusal::Taken);
+        }
+        if cell == Cell::Ground {
+            let walkers = || self.creatures.iter().filter(|c| !c.spec().flies && !c.gone);
+            if walkers().any(|c| c.here == hex || (c.to == hex && c.along > 0.6)) {
+                return Err(Refusal::Creature);
+            }
+            let field = self.field_with(hex);
+            let open = |h: Hex| field.steps(h).is_some();
+            if !self.setup.map.entrances.iter().all(|e| open(*e)) || !walkers().all(|c| open(c.here)) {
+                return Err(Refusal::ClosesTheWay);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn build(&mut self, kind: Tower, hex: Hex) -> Result<u32, Refusal> {
+        self.room(hex)?;
+        let price = self.price(kind, 1);
+        if self.ember < price {
+            return Err(Refusal::TooDear);
+        }
+        self.ember -= price;
+        let id = self.id();
+        let at = hex.centre();
+        let way =
+            self.field.way(self.setup.map.entrances[0]).iter().map(|h| h.centre() - at).min_by(|a, b| a.length().total_cmp(&b.length()));
+        self.towers.push(Built {
+            id,
+            kind,
+            hex,
+            at,
+            level: 1,
+            form: 0,
+            aim: Aim::First,
+            spent: price,
+            fresh: true,
+            stats: kind.stats(1, 0),
+            way: way.unwrap_or(Pos::new(0.0, -1.0)).unit(),
+            on: vec![],
+            heat: 0.0,
+            out: 0.0,
+            wait: 0.0,
+            clock: 0.0,
+            dealt: 0.0,
+            kills: 0,
+        });
+        self.changed();
+        Ok(id)
+    }
+
+    /// `form` is which of the two final forms to take, and counts only on the last step.
+    pub fn better(&mut self, id: u32, form: u8) -> Result<(), Refusal> {
+        let i = self.towers.iter().position(|t| t.id == id).ok_or(Refusal::NotHere)?;
+        let (kind, level) = (self.towers[i].kind, self.towers[i].level);
+        if level >= TOP {
+            return Err(Refusal::AtTheTop);
+        }
+        let price = self.price(kind, level + 1);
+        if self.ember < price {
+            return Err(Refusal::TooDear);
+        }
+        self.ember -= price;
+        let t = &mut self.towers[i];
+        t.level += 1;
+        t.spent += price;
+        if t.level == TOP {
+            t.form = form.min(1);
+        }
+        self.changed();
+        Ok(())
+    }
+
+    pub fn worth(&self, id: u32) -> u32 {
+        self.tower(id).map_or(0, |t| if t.fresh { t.spent } else { (t.spent as f32 * REFUND) as u32 })
+    }
+
+    pub fn sell(&mut self, id: u32) {
+        let worth = self.worth(id);
+        if let Some(i) = self.towers.iter().position(|t| t.id == id) {
+            self.towers.remove(i);
+            self.ember += worth;
+            self.mines.retain(|m| m.tower != id);
+            self.changed();
+        }
+    }
+
+    pub fn aim(&mut self, id: u32, aim: Aim) {
+        if let Some(t) = self.towers.iter_mut().find(|t| t.id == id) {
+            t.aim = aim;
+        }
+    }
+
+    /// The ember for calling the next wave now.
+    pub fn early_bonus(&self) -> u32 {
+        self.countdown.map_or(0, |c| (c * (1.0 + 0.12 * self.wave as f32)) as u32)
+    }
+
+    pub fn can_call(&self) -> bool {
+        self.wave < self.setup.waves.len() && (self.phase == Phase::Before || (self.phase == Phase::Fighting && self.countdown.is_some()))
+    }
+
+    pub fn call_wave(&mut self) {
+        if !self.can_call() {
+            return;
+        }
+        self.ember += self.early_bonus();
+        self.phase = Phase::Fighting;
+        self.start_wave();
+    }
+
+    fn start_wave(&mut self) {
+        let wave = self.wave;
+        for g in &self.setup.waves[wave].0 {
+            for n in 0..g.count {
+                self.coming.push(Coming { time: g.start + g.gap * n as f32, enemy: g.enemy, entrance: g.entrance, wave });
+            }
+        }
+        self.wave += 1;
+        self.countdown = None;
+        for t in &mut self.towers {
+            t.fresh = false;
+        }
+        self.events.push(Event::WaveStarted(wave));
+    }
+
+    /// After a tower came, went or changed: the ways, and who boosts whom.
+    fn changed(&mut self) {
+        self.field = Field::new(&self.setup.map, |h| self.towers.iter().any(|t| t.hex == h));
+        for c in self.creatures.iter_mut().filter(|c| !c.spec().flies) {
+            if (self.towers.iter().any(|t| t.hex == c.to) || c.along < 0.4)
+                && let Some(n) = self.field.next(c.here)
+            {
+                c.to = n;
+            }
+        }
+        let relays = relays(self.towers.iter().map(|t| (t.kind, t.level, t.form, t.hex)));
+        for t in &mut self.towers {
+            t.stats = boosted(t.kind, t.level, t.form, t.hex, &relays, &self.setup.perks);
+        }
+        // a pad has as many drones as its level says
+        let pads: Vec<(u32, Pos, u32)> =
+            self.towers.iter().filter(|t| t.kind == Tower::Dronepad).map(|t| (t.id, t.at, t.stats.count)).collect();
+        self.drones.retain(|d| pads.iter().any(|(id, _, n)| *id == d.tower && d.slot < *n));
+        for (tower, at, n) in pads {
+            for slot in 0..n {
+                if !self.drones.iter().any(|d| d.tower == tower && d.slot == slot) {
+                    let id = self.id();
+                    self.drones.push(Drone { id, tower, at, way: Pos::new(0.0, 1.0), target: None, shot: false, wait: 0.0, slot });
+                }
+            }
+        }
+    }
+
+    // ── a step ──
+
+    pub fn step(&mut self) {
+        if matches!(self.phase, Phase::Won | Phase::Lost) {
+            return;
+        }
+        self.ticks += 1;
+        if self.phase == Phase::Fighting {
+            self.waves();
+        }
+        self.creatures_step();
+        self.towers_step();
+        self.shots_step();
+        self.zones_step();
+        self.mines_step();
+        self.drones_step();
+        self.dead();
+        if self.phase == Phase::Fighting && self.coming.is_empty() && self.creatures.is_empty() {
+            while self.paid < self.wave {
+                let bonus = 12 + 3 * self.paid as u32;
+                self.ember += bonus;
+                self.paid += 1;
+                self.events.push(Event::WaveCleared { bonus });
+            }
+            if self.wave == self.setup.waves.len() {
+                self.phase = Phase::Won;
+                self.events.push(Event::Won);
+            } else if self.countdown.is_none_or(|c| c > 4.0) {
+                self.countdown = Some(self.countdown.map_or(PAUSE, |c| c.min(PAUSE)).min(8.0));
+            }
+        }
+    }
+
+    fn waves(&mut self) {
+        for c in &mut self.coming {
+            c.time -= DT;
+        }
+        let mut now = vec![];
+        self.coming.retain(|c| {
+            if c.time <= 0.0 {
+                now.push((c.enemy, c.entrance, c.wave));
+            }
+            c.time > 0.0
+        });
+        for (enemy, entrance, wave) in now {
+            self.spawn(enemy, entrance, wave);
+        }
+        if self.coming.is_empty() && self.wave < self.setup.waves.len() {
+            let left = self.countdown.unwrap_or(PAUSE) - DT;
+            self.countdown = Some(left);
+            if left <= 0.0 {
+                self.start_wave();
+            }
+        }
+    }
+
+    fn new_creature(&mut self, kind: Enemy, more: f32) -> Creature {
+        let id = self.id();
+        let lane = (self.chance() - 0.5) * 0.46;
+        let spec = kind.spec();
+        let health = spec.health * more;
+        let nowhere = Hex::new(0, 0);
+        Creature {
+            id,
+            kind,
+            health,
+            most: health,
+            armour: spec.armour * more.powf(0.4),
+            at: Pos::default(),
+            way: Pos::new(0.0, 1.0),
+            from: nowhere,
+            here: nowhere,
+            to: nowhere,
+            along: 0.0,
+            lane: if spec.boss { 0.0 } else { lane },
+            left: 99.0,
+            pace: spec.speed,
+            slow: 0.0,
+            slow_time: 0.0,
+            stun: 0.0,
+            stun_rest: 0.0,
+            burn: 0.0,
+            burn_time: 0.0,
+            poison: 0.0,
+            poison_time: 0.0,
+            plague: false,
+            brittle: 0.0,
+            brittle_time: 0.0,
+            corroded: 0.0,
+            under: false,
+            clock: 0.0,
+            gone: false,
+        }
+    }
+
+    fn spawn(&mut self, kind: Enemy, entrance: usize, wave: usize) {
+        let more = self.setup.strength * growth_of(kind, wave);
+        let mut c = self.new_creature(kind, more);
+        let hex = self.setup.map.entrances[entrance % self.setup.map.entrances.len()];
+        c.here = hex;
+        c.to = self.field.next(hex).unwrap_or(hex);
+        // it comes in from outside, straight on
+        let ahead = c.to.neighbours().iter().position(|n| *n == hex).map(|i| hex.neighbours()[i]);
+        c.from = ahead.unwrap_or(Hex::new(hex.col, hex.row - 1));
+        c.at = hex.centre() + Pos::new(c.lane * 1.6, 0.0);
+        if kind.spec().boss {
+            self.events.push(Event::Boss(kind));
+        }
+        self.creatures.push(c);
+    }
+
+    fn creatures_step(&mut self) {
+        let goal = self.setup.map.reactor.centre();
+        let mut healers = vec![];
+        let mut stamps = vec![];
+        let mut drops = vec![];
+        let mut healed = vec![];
+        for c in &mut self.creatures {
+            let spec = c.spec();
+            for t in [
+                &mut c.slow_time,
+                &mut c.stun,
+                &mut c.stun_rest,
+                &mut c.burn_time,
+                &mut c.poison_time,
+                &mut c.brittle_time,
+                &mut c.corroded,
+            ] {
+                *t = (*t - DT).max(0.0);
+            }
+            if c.burn_time > 0.0 {
+                c.hurt(c.burn * DT, Harm::Fire, 0.0);
+            }
+            if c.poison_time > 0.0 {
+                c.hurt(c.poison * DT, Harm::Toxin, 0.0);
+            }
+            c.clock += DT;
+            match c.kind {
+                Enemy::Mender if c.clock >= 1.0 && c.stun <= 0.0 => {
+                    c.clock = 0.0;
+                    healers.push((c.id, c.at));
+                }
+                Enemy::Burrower => {
+                    c.under = c.clock % 9.0 > 6.0;
+                }
+                Enemy::Queen if c.clock >= 3.6 => {
+                    c.clock = 0.0;
+                    drops.push((c.at, c.most / spec.health));
+                }
+                Enemy::Titan if c.clock >= 7.0 => {
+                    c.clock = 0.0;
+                    stamps.push(c.at);
+                }
+                _ => {}
+            }
+            let slow = if c.slow_time > 0.0 { c.slow } else { 0.0 };
+            c.pace = if c.stun > 0.0 { 0.0 } else { spec.speed * (1.0 - slow) * if c.under { 1.5 } else { 1.0 } };
+            let step = c.pace * DT;
+            if spec.flies {
+                let to = goal - c.at;
+                c.left = to.length();
+                if c.left < 0.45 {
+                    c.gone = true;
+                    continue;
+                }
+                c.way = to.unit();
+                c.at = c.at + c.way * step;
+            } else {
+                c.along += step;
+                while c.along >= 1.0 {
+                    c.along -= 1.0;
+                    c.from = c.here;
+                    c.here = c.to;
+                    match self.field.next(c.here) {
+                        Some(n) => c.to = n,
+                        None => {
+                            c.gone = true;
+                            break;
+                        }
+                    }
+                }
+                let (at, way) = bend(c.from, c.here, c.to, c.along);
+                c.way = way;
+                c.at = at + way.across() * c.lane;
+                c.left = f32::from(self.field.steps(c.here).unwrap_or(0)) - c.along;
+                if c.here == self.setup.map.reactor {
+                    c.gone = true;
+                }
+            }
+        }
+        for (id, at) in healers {
+            for c in self.creatures.iter_mut().filter(|c| c.kind != Enemy::Mender && c.id != id && c.at.distance(at) < 1.7) {
+                if c.there() && c.health < c.most {
+                    let part = if c.spec().boss { 0.006 } else { 0.05 };
+                    c.health = (c.health + c.most * part).min(c.most);
+                    healed.push(c.at);
+                }
+            }
+        }
+        self.events.extend(healed.into_iter().map(|at| Event::Healed { at }));
+        for (at, more) in drops {
+            let mut c = self.new_creature(Enemy::Spore, more);
+            c.at = at + Pos::new(c.lane * 2.0, 0.2);
+            self.creatures.push(c);
+        }
+        for at in stamps {
+            for t in self.towers.iter_mut().filter(|t| t.at.distance(at) < 1.8) {
+                t.out = 2.5;
+                t.on.clear();
+                t.heat = 0.0;
+            }
+            self.events.push(Event::Stamp { at, radius: 1.8 });
+        }
+    }
+
+    /// The creatures a tower can reach, best first.
+    fn targets(&self, t: &Built) -> Vec<usize> {
+        let reach = t.kind.spec().reach;
+        let mut found: Vec<usize> = self
+            .creatures
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| {
+                let air = c.spec().flies;
+                let right = match reach {
+                    Reach::Both => true,
+                    Reach::Ground => !air,
+                    Reach::Air => air,
+                };
+                right
+                    && c.there()
+                    && c.within(t.at, t.stats.range)
+                    && c.at.distance(t.at) >= t.stats.least
+                    && c.kind.takes(t.kind.spec().harm) > 0.0
+            })
+            .map(|(i, _)| i)
+            .collect();
+        let key = |i: usize| {
+            let c = &self.creatures[i];
+            match t.aim {
+                Aim::First => c.left,
+                Aim::Last => -c.left,
+                Aim::Strongest => -c.health,
+                Aim::Closest => c.at.distance(t.at),
+            }
+        };
+        found.sort_by(|a, b| key(*a).total_cmp(&key(*b)).then(self.creatures[*a].id.cmp(&self.creatures[*b].id)));
+        found
+    }
+
+    /// Where a creature will be in a while.
+    fn ahead(&self, c: &Creature, time: f32) -> Pos {
+        let way = c.pace * time;
+        if c.spec().flies {
+            return c.at + c.way * way;
+        }
+        let (mut from, mut here, mut to, mut along) = (c.from, c.here, c.to, c.along + way);
+        while along >= 1.0 {
+            along -= 1.0;
+            from = here;
+            here = to;
+            match self.field.next(here) {
+                Some(n) => to = n,
+                None => return here.centre(),
+            }
+        }
+        let (at, way) = bend(from, here, to, along);
+        at + way.across() * c.lane
+    }
+
+    fn hit(&mut self, i: usize, amount: f32, harm: Harm, pierce: f32, by: &mut Built) {
+        let c = &mut self.creatures[i];
+        let alive = c.health > 0.0;
+        by.dealt += c.hurt(amount, harm, pierce);
+        if alive && c.health <= 0.0 {
+            by.kills += 1;
+        }
+    }
+
+    fn blast(&mut self, at: Pos, high: bool, stats: &Stats, harm: Harm, reach: Reach, by: u32) -> (f32, u32) {
+        let mut dealt = 0.0;
+        let mut kills = 0;
+        for c in &mut self.creatures {
+            let air = c.spec().flies;
+            if (air && reach == Reach::Ground) || (!air && reach == Reach::Air) || !c.there() || !c.within(at, stats.radius) {
+                continue;
+            }
+            // full harm in the middle half, less further out
+            let far = (c.at.distance(at) / stats.radius.max(0.1)).clamp(0.0, 1.0);
+            let part = 1.0 - 0.5 * ((far - 0.5) * 2.0).max(0.0);
+            dealt += c.hurt(stats.damage * part, harm, stats.pierce);
+            kills += u32::from(c.health <= 0.0);
+            if stats.stun > 0.0 {
+                c.hold(stats.stun);
+            }
+            if stats.slow > 0.0 {
+                c.slow_down(stats.slow, stats.slow_time);
+            }
+        }
+        if let Some(t) = self.towers.iter_mut().find(|t| t.id == by) {
+            t.dealt += dealt;
+            t.kills += kills;
+        }
+        self.events.push(Event::Burst { at, high, radius: stats.radius, harm });
+        (dealt, kills)
+    }
+
+    fn towers_step(&mut self) {
+        let mut towers = std::mem::take(&mut self.towers);
+        for t in &mut towers {
+            if t.out > 0.0 {
+                t.out -= DT;
+                continue;
+            }
+            t.wait = (t.wait - DT).max(0.0);
+            self.tower_step(t);
+        }
+        self.towers = towers;
+    }
+
+    fn tower_step(&mut self, t: &mut Built) {
+        let s = t.stats;
+        let top = (t.level == TOP).then_some(t.form);
+        let always = matches!(t.kind, Tower::Laser | Tower::Flamer);
+        if t.wait > 0.0 && !always {
+            return;
+        }
+        match t.kind {
+            Tower::Relay | Tower::Dronepad => {}
+            Tower::Minelayer => {
+                let laid = self.mines.iter().filter(|m| m.tower == t.id).count();
+                if self.phase == Phase::Fighting
+                    && laid < s.count as usize
+                    && let Some(at) = self.place_for_mine(t)
+                {
+                    {
+                        let id = self.id();
+                        self.mines.push(Mine { id, from: t.at, at, arming: 0.6, tower: t.id });
+                        t.way = (at - t.at).unit();
+                        t.wait = 1.0 / s.rate;
+                        self.events.push(Event::Fired { tower: t.id, at });
+                    }
+                }
+            }
+            Tower::Cryo => {
+                t.wait = 1.0 / s.rate;
+                t.clock += t.wait;
+                let freeze = s.stun > 0.0 && t.clock >= 4.5;
+                let mut any = false;
+                for c in self.creatures.iter_mut().filter(|c| c.there() && c.within(t.at, s.range)) {
+                    any = true;
+                    c.slow_down(s.slow, s.slow_time);
+                    if s.brittle > 0.0 {
+                        c.brittle = s.brittle.max(if c.brittle_time > 0.0 { c.brittle } else { 0.0 });
+                        c.brittle_time = c.brittle_time.max(0.4);
+                    }
+                    if freeze {
+                        c.hold(s.stun);
+                    }
+                }
+                t.on = if any { vec![0] } else { vec![] };
+                if freeze && any {
+                    t.clock = 0.0;
+                    self.events.push(Event::Frozen { at: t.at, radius: s.range });
+                }
+            }
+            Tower::Laser => {
+                let found = self.targets(t);
+                // it stays on its target while it can: that is what makes it hot
+                let mut on: Vec<usize> =
+                    t.on.iter().filter_map(|id| found.iter().copied().find(|i| self.creatures[*i].id == *id)).collect();
+                let kept = !on.is_empty();
+                for i in found {
+                    if on.len() >= s.count as usize {
+                        break;
+                    }
+                    if !on.contains(&i) {
+                        on.push(i);
+                    }
+                }
+                let (time, most) = if top == Some(1) { (4.5, 7.0) } else { (3.0, 4.0) };
+                t.heat = if on.is_empty() {
+                    (t.heat - DT).max(0.0)
+                } else if kept {
+                    (t.heat + DT / time).min(1.0)
+                } else {
+                    t.heat * 0.35
+                };
+                for i in &on {
+                    let more = 1.0 + (most - 1.0) * t.heat;
+                    self.hit(*i, s.damage * more * DT, Harm::Energy, 0.0, t);
+                }
+                if let Some(i) = on.first() {
+                    t.way = (self.creatures[*i].at - t.at).unit();
+                }
+                t.on = on.iter().map(|i| self.creatures[*i].id).collect();
+            }
+            Tower::Flamer => {
+                let found = self.targets(t);
+                t.on.clear();
+                let Some(first) = found.first() else { return };
+                let way = (self.creatures[*first].at - t.at).unit();
+                t.way = way;
+                t.on.push(self.creatures[*first].id);
+                let narrow = 1.0 - s.radius * 0.42;
+                for i in found.clone() {
+                    let c = &self.creatures[i];
+                    let to = c.at - t.at;
+                    if to.unit().dot(way) >= narrow || to.length() < 0.7 {
+                        self.hit(i, s.damage * DT, Harm::Fire, 0.0, t);
+                        let c = &mut self.creatures[i];
+                        c.burn = c.burn.max(s.lasting * f32::from(u8::from(c.burn_time > 0.0))).max(s.lasting);
+                        c.burn_time = s.lasting_time;
+                    }
+                }
+                if s.count == 2 {
+                    t.clock += DT;
+                    if t.clock > 1.1 {
+                        t.clock = 0.0;
+                        let at = self.creatures[*first].at;
+                        self.zone(Harm::Fire, at, 0.7, 3.2, &s, t.id, None);
+                    }
+                }
+            }
+            _ => {
+                let found = self.targets(t);
+                let Some(&first) = found.first() else { return };
+                let at = self.creatures[first].at;
+                t.way = (at - t.at).unit();
+                t.wait = 1.0 / s.rate;
+                match t.kind {
+                    Tower::Pulse => {
+                        self.hit(first, s.damage, Harm::Shot, s.pierce, t);
+                        if s.lasting > 0.0 {
+                            let c = &mut self.creatures[first];
+                            c.burn = c.burn.max(s.lasting);
+                            c.burn_time = s.lasting_time;
+                        }
+                        self.events.push(Event::Fired { tower: t.id, at });
+                    }
+                    Tower::Railgun => {
+                        let to = t.at + t.way * s.range;
+                        for i in 0..self.creatures.len() {
+                            let c = &self.creatures[i];
+                            let d = c.at - t.at;
+                            let on = d.dot(t.way);
+                            if on > 0.0 && on <= s.range + 0.3 && d.dot(t.way.across()).abs() <= s.radius + c.spec().size * 0.5 {
+                                self.hit(i, s.damage, Harm::Shot, s.pierce, t);
+                            }
+                        }
+                        self.events.push(Event::Ray { tower: t.id, to });
+                    }
+                    Tower::Flak => {
+                        let (dealt, kills) = self.blast(at, true, &s, Harm::Blast, Reach::Air, t.id);
+                        t.dealt += dealt;
+                        t.kills += kills;
+                        self.events.push(Event::Fired { tower: t.id, at });
+                    }
+                    Tower::Tesla => {
+                        let mut points = vec![t.at];
+                        let mut done = vec![];
+                        let mut now = first;
+                        let mut damage = s.damage;
+                        for _ in 0..=s.count {
+                            self.hit(now, damage, Harm::Energy, 0.0, t);
+                            self.creatures[now].hold(s.stun);
+                            done.push(now);
+                            let here = self.creatures[now].at;
+                            points.push(here);
+                            damage *= 0.88;
+                            let next = self
+                                .creatures
+                                .iter()
+                                .enumerate()
+                                .filter(|(i, c)| c.there() && !done.contains(i) && c.kind.takes(Harm::Energy) > 0.0)
+                                .map(|(i, c)| (i, c.at.distance(here)))
+                                .filter(|(_, d)| *d < 1.35)
+                                .min_by(|a, b| a.1.total_cmp(&b.1));
+                            let Some((i, _)) = next else { break };
+                            now = i;
+                        }
+                        self.events.push(Event::Arc { tower: t.id, points });
+                    }
+                    Tower::Mortar => {
+                        let time = 0.95;
+                        let goal = self.ahead(&self.creatures[first].clone(), time);
+                        if s.count > 1 {
+                            for n in 0..s.count {
+                                let a = n as f32 / s.count as f32 * std::f32::consts::TAU + self.chance();
+                                let off = if n == 0 { 0.0 } else { 0.75 };
+                                let goal = goal + Pos::new(a.cos(), a.sin()) * off;
+                                self.shoot(ShotKind::Bomblet, t, goal, time + 0.07 * n as f32, None, false);
+                            }
+                        } else {
+                            self.shoot(ShotKind::Shell, t, goal, time, None, false);
+                        }
+                        self.events.push(Event::Fired { tower: t.id, at: goal });
+                    }
+                    Tower::Rockets => {
+                        for n in 0..s.count as usize {
+                            let i = found[n % found.len()];
+                            let (goal, id, high) = (self.creatures[i].at, self.creatures[i].id, self.creatures[i].spec().flies);
+                            self.shoot(ShotKind::Rocket, t, goal, 0.12 * n as f32, Some(id), high);
+                        }
+                        self.events.push(Event::Fired { tower: t.id, at });
+                    }
+                    Tower::Toxin => {
+                        let goal = self.ahead(&self.creatures[first].clone(), 0.9);
+                        self.shoot(ShotKind::Glob, t, goal, 0.55, None, false);
+                        self.events.push(Event::Fired { tower: t.id, at: goal });
+                    }
+                    _ => unreachable!(),
+                }
+            }
+        }
+    }
+
+    fn shoot(&mut self, kind: ShotKind, t: &Built, goal: Pos, time: f32, target: Option<u32>, high: bool) {
+        let id = self.id();
+        let form = (t.level == TOP).then_some(t.form);
+        self.shots.push(Shot { id, kind, from: t.at, at: t.at, goal, flown: 0.0, time, target, high, tower: t.id, stats: t.stats, form });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn zone(&mut self, harm: Harm, at: Pos, radius: f32, time: f32, s: &Stats, tower: u32, form: Option<u8>) {
+        let id = self.id();
+        let (damage, lasting) = if harm == Harm::Fire { (s.lasting, s.lasting * 0.5) } else { (s.damage, s.lasting) };
+        self.zones.push(Zone {
+            id,
+            harm,
+            at,
+            radius,
+            left: time,
+            whole: time,
+            damage,
+            lasting,
+            lasting_time: s.lasting_time,
+            corrode: form == Some(0),
+            plague: form == Some(1),
+            brittle: s.brittle,
+            tower,
+        });
+    }
+
+    fn place_for_mine(&mut self, t: &Built) -> Option<Pos> {
+        let mut spots: Vec<(usize, u16, Hex)> = vec![];
+        for e in &self.setup.map.entrances {
+            for hex in self.field.way(*e) {
+                if hex.centre().distance(t.at) > t.stats.range || matches!(self.setup.map.cell(hex), Some(Cell::Entrance | Cell::Reactor)) {
+                    continue;
+                }
+                let there = self.mines.iter().filter(|m| Hex::at(m.at) == hex).count();
+                spots.push((there, self.field.steps(hex).unwrap_or(0), hex));
+            }
+        }
+        spots.sort_by_key(|(n, steps, _)| (*n, *steps));
+        let hex = spots.first()?.2;
+        let off = Pos::new(self.chance() - 0.5, self.chance() - 0.5) * 0.5;
+        Some(hex.centre() + off)
+    }
+
+    fn shots_step(&mut self) {
+        let mut shots = std::mem::take(&mut self.shots);
+        shots.retain_mut(|s| {
+            if s.kind == ShotKind::Rocket {
+                if s.time > 0.0 {
+                    s.time -= DT; // still in its tube
+                    return true;
+                }
+                match s.target.and_then(|id| self.creatures.iter().find(|c| c.id == id && c.there())) {
+                    Some(c) => {
+                        s.goal = c.at;
+                        s.high = c.spec().flies;
+                    }
+                    None => {
+                        // on to whoever is nearest
+                        let near = self.creatures.iter().filter(|c| c.there() && c.at.distance(s.at) < 2.5);
+                        s.target = near.min_by(|a, b| a.at.distance(s.at).total_cmp(&b.at.distance(s.at))).map(|c| c.id);
+                    }
+                }
+                let to = s.goal - s.at;
+                let step = 5.5 * DT;
+                s.flown = (s.flown + DT * 2.0).min(1.0);
+                if to.length() <= step + 0.1 {
+                    self.blast(s.goal, s.high, &s.stats, Harm::Blast, Reach::Both, s.tower);
+                    return false;
+                }
+                s.at = s.at + to.unit() * step;
+                return true;
+            }
+            s.flown += DT / s.time;
+            s.at = s.from.lerp(s.goal, s.flown.min(1.0));
+            if s.flown < 1.0 {
+                return true;
+            }
+            if s.kind == ShotKind::Glob {
+                self.zone(Harm::Toxin, s.goal, s.stats.radius, 3.6, &s.stats, s.tower, s.form);
+            } else {
+                self.blast(s.goal, false, &s.stats, Harm::Blast, Reach::Ground, s.tower);
+            }
+            false
+        });
+        shots.append(&mut self.shots);
+        self.shots = shots;
+    }
+
+    fn zones_step(&mut self) {
+        let mut zones = std::mem::take(&mut self.zones);
+        zones.retain_mut(|z| {
+            z.left -= DT;
+            let mut dealt = 0.0;
+            let mut kills = 0;
+            for c in self.creatures.iter_mut().filter(|c| c.there() && !c.spec().flies && c.within(z.at, z.radius)) {
+                if z.corrode {
+                    c.corroded = 1.5;
+                    c.brittle = c.brittle.max(z.brittle);
+                    c.brittle_time = c.brittle_time.max(1.5);
+                }
+                dealt += c.hurt(z.damage * DT, z.harm, 0.0);
+                kills += u32::from(c.health <= 0.0);
+                if z.harm == Harm::Fire {
+                    c.burn = c.burn.max(z.lasting);
+                    c.burn_time = c.burn_time.max(1.0);
+                } else {
+                    c.poison = if c.poison_time > 0.0 { c.poison.max(z.lasting) } else { z.lasting };
+                    c.poison_time = z.lasting_time;
+                    c.plague |= z.plague;
+                }
+            }
+            if let Some(t) = self.towers.iter_mut().find(|t| t.id == z.tower) {
+                t.dealt += dealt;
+                t.kills += kills;
+            }
+            z.left > 0.0
+        });
+        self.zones = zones;
+    }
+
+    fn mines_step(&mut self) {
+        let mut mines = std::mem::take(&mut self.mines);
+        mines.retain_mut(|m| {
+            if m.arming > 0.0 {
+                m.arming -= DT;
+                return true;
+            }
+            if !self.creatures.iter().any(|c| c.there() && !c.spec().flies && c.within(m.at, 0.32)) {
+                return true;
+            }
+            if let Some(s) = self.tower(m.tower).map(|t| t.stats) {
+                self.blast(m.at, false, &s, Harm::Blast, Reach::Ground, m.tower);
+            }
+            false
+        });
+        self.mines = mines;
+    }
+
+    fn drones_step(&mut self) {
+        let mut drones = std::mem::take(&mut self.drones);
+        for d in &mut drones {
+            let Some(i) = self.towers.iter().position(|t| t.id == d.tower) else { continue };
+            let mut t = self.towers[i].clone();
+            d.shot = false;
+            d.wait = (d.wait - DT).max(0.0);
+            let home = {
+                let a = d.slot as f32 * 2.4 + self.ticks as f32 * DT * 0.8;
+                t.at + Pos::new(a.cos(), a.sin()) * 0.3
+            };
+            if t.out > 0.0 {
+                d.target = None;
+            }
+            // it keeps its target until that is dead or away
+            let still =
+                d.target.and_then(|id| self.creatures.iter().position(|c| c.id == id && c.there() && c.within(t.at, t.stats.range + 0.8)));
+            let target = still.or_else(|| {
+                let found = if t.out > 0.0 { vec![] } else { self.targets(&t) };
+                (!found.is_empty()).then(|| found[d.slot as usize % found.len()])
+            });
+            d.target = target.map(|j| self.creatures[j].id);
+            let (goal, near) = match target {
+                Some(j) => {
+                    let a = d.slot as f32 * 2.1 + self.ticks as f32 * DT * 1.7;
+                    (self.creatures[j].at + Pos::new(a.cos(), a.sin()) * 0.55, true)
+                }
+                None => (home, false),
+            };
+            let to = goal - d.at;
+            d.at = d.at + to.unit() * to.length().min(3.4 * DT);
+            if let Some(j) = target {
+                d.way = (self.creatures[j].at - d.at).unit();
+                if near && d.wait <= 0.0 && self.creatures[j].at.distance(d.at) < 0.95 {
+                    d.wait = 1.0 / t.stats.rate;
+                    d.shot = true;
+                    self.hit(j, t.stats.damage, Harm::Shot, t.stats.pierce, &mut t);
+                    self.towers[i].dealt = t.dealt;
+                    self.towers[i].kills = t.kills;
+                }
+            } else if to.length() > 0.05 {
+                d.way = to.unit();
+            }
+        }
+        self.drones = drones;
+    }
+
+    fn dead(&mut self) {
+        let mut young = vec![];
+        let mut plague = vec![];
+        let creatures = std::mem::take(&mut self.creatures);
+        let mut left = Vec::with_capacity(creatures.len());
+        for c in creatures {
+            if c.health <= 0.0 {
+                self.killed += 1;
+                let exact = c.spec().ember as f32 * self.setup.perks.ember() + self.part_ember;
+                let ember = exact as u32;
+                self.part_ember = exact - ember as f32;
+                self.ember += ember;
+                self.events.push(Event::Died { id: c.id, enemy: c.kind, at: c.at, ember });
+                if c.plague && c.poison_time > 0.0 {
+                    plague.push((c.at, c.poison, c.poison_time));
+                }
+                if c.kind == Enemy::Brood {
+                    young.push(c);
+                }
+            } else if c.gone {
+                let bite = c.spec().bite;
+                self.integrity = self.integrity.saturating_sub(bite);
+                self.events.push(Event::Leaked { enemy: c.kind, bite });
+            } else {
+                left.push(c);
+            }
+        }
+        self.creatures = left;
+        for (at, poison, time) in plague {
+            for c in self.creatures.iter_mut().filter(|c| !c.spec().flies && c.at.distance(at) < 1.2) {
+                c.poison = c.poison.max(poison);
+                c.poison_time = c.poison_time.max(time);
+                c.plague = true;
+            }
+        }
+        for mother in young {
+            let more = mother.most / mother.spec().health;
+            for n in 0..6 {
+                let mut c = self.new_creature(Enemy::Swarmling, more);
+                (c.from, c.here, c.to) = (mother.from, mother.here, mother.to);
+                c.along = (mother.along + (n as f32 - 2.5) * 0.09).clamp(0.0, 0.99);
+                c.at = mother.at;
+                c.left = mother.left;
+                self.creatures.push(c);
+            }
+        }
+        if self.integrity == 0 && self.phase == Phase::Fighting {
+            self.phase = Phase::Lost;
+            self.events.push(Event::Lost);
+        }
+    }
+}
