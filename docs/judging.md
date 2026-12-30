@@ -1,0 +1,71 @@
+# How the models were judged
+
+## Machines
+
+Each round was a fresh agent that got neutrally named pictures only: the tower at the size it has in
+the game, the same view large, the same with its parts moved, and one from the front. It was told
+that these are the player's machines in a tower defense game and how many triangles they have, and
+nothing else. The two numbers are how sure it was from the small picture alone, and from all of them.
+Unless it says otherwise the pictures showed level 4.
+
+| Model | Round | What the judge took it for | Sure | What was changed afterwards |
+|---|---|---|---|---|
+| `pulse` | 1 | Six-barrel pulse turret, rapid bolts at one target | 65 / 75 | Nothing |
+| `mortar` | 1 | Mortar, shells on groups on the ground | 90 / 95 | Black mouth: the glowing one looked like an energy weapon |
+| | 2 | The same | 85 / 94 | Nothing |
+| `railgun` | 1 | Railgun, slow, long range, one target | 70 / 85 | Fewer hoops (it looked like a ladder), capacitors wired up |
+| | 2, level 1 | Railgun, perhaps through a whole line | 75 / 88 | |
+| | 3 | Railgun, probably through a whole line | 75 / 85 | Open gap between the rails, glow only on their insides |
+| | 4 | Railgun, one target or a whole line | 75 / 85 | Nothing |
+| `tesla` | 1 | Tesla coil, lightning that jumps on | 92 / 95 | Thinner lightning, three prongs instead of six |
+| | 2 | The same | 95 / 95 | Nothing |
+| `flamer` | 1 | Flamethrower, a short cone | 95 / 98 | No more chimneys, fire at the nozzles that can be seen from above |
+| | 2 | The same | 93 / 97 | Nothing |
+| `rockets` | 1 | Missile launcher, bursts on groups | 90 / 92 | Large rockets moved apart, so that the middle box shows |
+| | 2 | The same, homing, probably air and ground | 92 / 97 | Nothing |
+| `laser` | 1 | Energy cannon or laser, a beam at one target; at first also "a parked spaceship" | 60 / 70 | Four legs instead of three, larger tip |
+| | 2 | Crystal laser, a lasting beam at one target | 75 / 80 | |
+| | 2, level 1 | The same | 60 / 72 | Round foot (it had the railgun's), glow only where it matters, large crystal |
+| | 3 | Crystal laser or plasma beam, one target | 60 / 80 | No glow at the back |
+| | 3, level 1 | Laser, a lasting beam that perhaps grows stronger | 65 / 80 | Sharp cut crystal: the round one made an unfortunate outline |
+| | 4 | Laser through a crystal, probably a lasting beam | 60 / 75 | Nothing |
+| `cryo` | 1 | Ice tower that slows everything round it | 93 / 93 | Bluer snowflake on a darker machine: it was all one white |
+| | 2 | The same | 93 / 88 | Nothing |
+| `flak` | 1 | Flak, air only, bursts | 75 / 85 | Yellow muzzles, larger dish |
+| | 2 | The same | 80 / 88 | Smaller dish that turns by itself (not judged again) |
+| | 2, level 1 | The same | 80 / 90 | |
+| `reactor` | 1 | Reactor that supplies power, doesn't attack | 88 / 90 | Thicker rings round the core |
+| | 2 | The player's reactor, to be defended | 85 / 93 | Nothing |
+| `minelayer` | 1 | Slings mines on the path | 88 / 93 | New mines |
+| | 1, level 1 | The same | 77 / 90 | |
+| | 2 | The same | 75 / 90 | Nothing |
+| `dronepad` | 1 | Drone carrier, its drones fly out and shoot | 80 / 88 | Fewer lamps, lower walls |
+| | 2 | The same | 85 / 85 | Four small drones instead of five, and larger |
+| | 3 | The same | 85 / 80 | Nothing |
+| `toxin` | 1 | Sprayer of poison clouds, harm over time | 90 / 90 | Larger nozzles, 4,000 triangles fewer |
+| | 2 | The same | 85 / 85 | Darker tanks, no more solid bubbles |
+| | 3 | The same | 80 / 85 | Nothing |
+| `relay` | 1 | **Slowing tower** from the small picture, relay for its neighbours from all | 45 (wrong) / 82 | |
+| | 1, level 1 | Radar that boosts its neighbours; "a fly on a snowflake" | 60 / 82 | Gold instead of ice blue, one large dish instead of two, larger arrows |
+| | 2 | Mast that boosts neighbouring towers | 50 / 80 | Flat lamps instead of what looked like candles |
+| | 2, level 1 | The same | 80 / 80 | |
+| | 3 | The same | 65 / 75 | Nothing |
+| `mine` | 1 | Mine, one blast on the ground | 80 / 95 | Glowing blue cap, thicker horns |
+| | 2 | Mine, but "ice, or something to collect" at first glance | 65 / 92 | Red cap again with a small blue light (not judged again by itself) |
+| `drone` | 1 | Armed quadcopter, one target | 75 / 80 | Longer gun that shows from above (not judged again by itself) |
+| `rocket` | 1 | Homing missile in flight | 85 / 88 | A flame |
+| | 2 | The same | 90 / 85 | Nothing |
+
+What the judges kept saying, and is still true:
+
+- **Laser and railgun** are both one long barrel pointing the same way. Pink against blue, and a
+  round foot against four legs, tell them apart; for someone who can't see the colours it is only
+  the foot. The laser is the least sure of all towers at game size: always an energy cannon, not
+  always a beam. A beam that is seen firing will settle that.
+- **The relay** says "gives something to its neighbours", but not what.
+- **Drone pad and minelayer** are crowded at level 4. Level 1 is clearer.
+- **Rockets, flamer and mines** look more like a cartoon than the rest. That is what makes them
+  readable, so it stayed.
+- Nothing can be told about motion from two still pictures. What they expect: lightning and fire
+  that flicker or are gone while idle, arrows and rings on the relay that run outwards, steam from
+  the reactor's towers.
