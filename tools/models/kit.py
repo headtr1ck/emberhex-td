@@ -17,7 +17,8 @@ MATERIALS = {
     "hull": ((0.30, 0.34, 0.42), 0.55, 0.42, 0),
     "dark": ((0.045, 0.055, 0.08), 0.6, 0.5, 0),
     "cyan": ((0.0, 0.55, 1.0), 0.0, 0.4, 2.2),
-    "shell": ((0.10, 0.045, 0.085), 0.15, 0.32, 0),
+    "shell": ((0.085, 0.038, 0.075), 0.2, 0.36, 0),
+    "horn": ((0.26, 0.17, 0.17), 0.0, 0.45, 0),
     "flesh": ((0.055, 0.02, 0.04), 0.0, 0.6, 0),
     "orange": ((1.0, 0.16, 0.0), 0.0, 0.4, 2.5),
 }
@@ -147,7 +148,8 @@ def lathe(sections, sides=32):
 
 
 def cable(points, radius, sides=10, steps=8):
-    """A tube on a smooth curve through the points."""
+    """A tube on a smooth curve through the points. `radius` is a number, or one for each point."""
+    radii = radius if isinstance(radius, (list, tuple)) else [radius] * len(points)
     p = [Vector(q) for q in points]
     p = [2 * p[0] - p[1], *p, 2 * p[-1] - p[-2]]
     way = []
@@ -163,6 +165,10 @@ def cable(points, radius, sides=10, steps=8):
         along = (way[min(i + 1, len(way) - 1)] - way[max(i - 1, 0)]).normalized()
         side = (along.orthogonal() if side is None else side - along * side.dot(along)).normalized()
         up = along.cross(side)
+        k0 = min(i // steps, len(radii) - 2)
+        f = i / steps - k0
+        f = f * f * (3 - 2 * f)
+        radius = radii[k0] * (1 - f) + radii[k0 + 1] * f
         loops.append([
             bm.verts.new(at + radius * (math.cos(2 * math.pi * k / sides) * side + math.sin(2 * math.pi * k / sides) * up))
             for k in range(sides)
