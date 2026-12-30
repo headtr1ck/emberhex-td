@@ -65,7 +65,8 @@ def build():
 
     barrels = pivot("barrels", (0, 0.125, 0.115), head)
     nozzle(barrels, move(0, 0, 0))
-    flames(barrels, move(0, 0.285, 0), 1.45)
+    fire = pivot("fire", (0, 0, 0), barrels)  # apart, so that the game can hide it or let it flicker
+    flames(fire, move(0, 0.285, 0), 1.35)
     pivot("muzzle_0", (0, 0.33, 0), barrels)
 
     # ── level 2: a third tank on top ──
@@ -75,9 +76,10 @@ def build():
         add(box((0.10, 0.030, 0.06), (0, y, 0.215)), "dark", more, bevel=0.005)
     # ── level 3: two smaller nozzles beside the large one ──
     more = grown(3, barrels)
+    burning = grown(3, fire)
     for x in (-1, 1):
         nozzle(more, move(x * 0.150, -0.09, 0.0) @ Matrix.Rotation(math.radians(-7 * x), 4, "Z"), 0.80)
-        flames(more, move(x * 0.150, -0.09, 0.0) @ Matrix.Rotation(math.radians(-7 * x), 4, "Z") @ move(0, 0.235, 0), 1.15)
+        flames(burning, move(x * 0.150, -0.09, 0.0) @ Matrix.Rotation(math.radians(-7 * x), 4, "Z") @ move(0, 0.235, 0), 1.15)
         add(box((0.09, 0.06, 0.06), (x * 0.115, -0.06, 0)), "dark", more, bevel=0.007)
     # ── level 4: white heat shields, and a mouth twice as wide ──
     more = grown(4, head)
@@ -87,7 +89,7 @@ def build():
         add(box((0.030, 0.30, 0.030), (x * 0.222, -0.150, 0.275)), "dark", more, bevel=0.006)
     more = grown(4, barrels)  # a wide ring of small jets round the large mouth
     add(lathe([(0.225, 0.060), (0.24, 0.085), (0.300, 0.118), (0.345, 0.122), (0.345, 0.095), (0.30, 0.090)], 24), "pale", more, smooth="round")
-    flames(more, move(0, 0.31, 0), 1.75, 7)
+    flames(grown(4, fire), move(0, 0.29, 0), 1.30, 9)
 
 
 if __name__ == "__main__":

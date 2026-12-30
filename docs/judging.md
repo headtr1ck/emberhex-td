@@ -20,7 +20,7 @@ Unless it says otherwise the pictures showed level 4.
 | `tesla` | 1 | Tesla coil, lightning that jumps on | 92 / 95 | Thinner lightning, three prongs instead of six |
 | | 2 | The same | 95 / 95 | Nothing |
 | `flamer` | 1 | Flamethrower, a short cone | 95 / 98 | No more chimneys, fire at the nozzles that can be seen from above |
-| | 2 | The same | 93 / 97 | Nothing |
+| | 2 | The same | 93 / 97 | Shorter fire, apart from the nozzles so that the game can hide it (not judged again) |
 | `rockets` | 1 | Missile launcher, bursts on groups | 90 / 92 | Large rockets moved apart, so that the middle box shows |
 | | 2 | The same, homing, probably air and ground | 92 / 97 | Nothing |
 | `laser` | 1 | Energy cannon or laser, a beam at one target; at first also "a parked spaceship" | 60 / 70 | Four legs instead of three, larger tip |
