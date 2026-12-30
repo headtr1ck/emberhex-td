@@ -48,11 +48,12 @@ def build():
     add(lathe([(-0.41, 0.030), (-0.40, 0.045), (-0.35, 0.045)], 16), "hull", barrels, smooth="round")
     # the rails, and the light between them
     for x in (-1, 1):
-        add(box((0.030, 0.50, 0.066), (x * 0.040, 0.260, 0)), "pale", barrels, bevel=0.007)
-        add(profile([(0.50, -0.033), (0.555, -0.018), (0.555, 0.018), (0.50, 0.033)], 0.030), "steel", barrels, bevel=0.004, matrix=move(x * 0.040))
-    add(box((0.050, 0.515, 0.030), (0, 0.262, 0)), "cyan", barrels)
+        add(box((0.030, 0.50, 0.066), (x * 0.052, 0.260, 0)), "pale", barrels, bevel=0.007)
+        add(profile([(0.50, -0.033), (0.555, -0.018), (0.555, 0.018), (0.50, 0.033)], 0.030), "steel", barrels, bevel=0.004, matrix=move(x * 0.052))
+    for x in (-1, 1):  # both rails glow on the inside, and the gap between them stays open
+        add(box((0.008, 0.500, 0.034), (x * 0.034, 0.262, 0)), "cyan", barrels)
     for y in (0.05, 0.30):
-        frame(barrels, y, 0.128, 0.096)
+        frame(barrels, y, 0.152, 0.096)
     pivot("muzzle_0", (0, 0.56, 0), barrels)
 
     # ── level 2: capacitors on both sides ──
@@ -65,8 +66,8 @@ def build():
     # ── level 3: coils round the rails ──
     more = grown(3, barrels)
     for y in (0.10, 0.20):
-        frame(more, y, 0.172, 0.142, "hull", 0.050, 0.026, 0.008)
-        frame(more, y, 0.180, 0.150, "cyan", 0.012, 0.012, 0)
+        frame(more, y, 0.196, 0.142, "hull", 0.050, 0.026, 0.008)
+        frame(more, y, 0.204, 0.150, "cyan", 0.012, 0.012, 0)
     more = grown(3)
     for turn in around(4, 0):
         add(rings([(0.0, 0.050), (0.15, 0.050), (0.165, 0.040)], 14), "dark", more, smooth="round", matrix=turn @ move(0, 0.265))
@@ -76,10 +77,10 @@ def build():
     # ── level 4: white armour along the whole gun, and a forked muzzle ──
     more = grown(4, barrels)
     for x in (-1, 1):
-        add(profile([(0.395, -0.050), (0.50, -0.050), (0.60, -0.012), (0.60, 0.030), (0.50, 0.062), (0.395, 0.062)], 0.038), "pale", more, bevel=0.007, matrix=move(x * 0.078))
+        add(profile([(0.395, -0.050), (0.50, -0.050), (0.60, -0.012), (0.60, 0.030), (0.50, 0.062), (0.395, 0.062)], 0.034), "pale", more, bevel=0.007, matrix=move(x * 0.088))
         add(profile([(-0.36, 0.03), (-0.10, 0.03), (0.06, 0.045), (0.02, 0.105), (-0.10, 0.125), (-0.30, 0.125), (-0.41, 0.075)], 0.032), "pale", more, bevel=0.007, matrix=move(x * 0.090))
-        add(box((0.010, 0.10, 0.016), (x * 0.0985, 0.47, 0.010)), "cyan", more)
-    add(box((0.030, 0.26, 0.022), (0, -0.21, 0.105)), "cyan", more)
+        add(box((0.010, 0.10, 0.016), (x * 0.1055, 0.47, 0.010)), "cyan", more)
+    add(box((0.030, 0.26, 0.022), (0, -0.21, 0.084)), "cyan", more)
 
 
 if __name__ == "__main__":

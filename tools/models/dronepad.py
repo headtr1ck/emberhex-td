@@ -41,20 +41,19 @@ def build():
 
     # ── levels 2 and 3: smaller pads on arms, each with its drone ──
     def side(parent, turn, i):
-        at = turn @ move(0, 0.365, 0.085)
+        at = turn @ move(0, 0.362, 0.085)
         add(profile([(0.18, 0.05), (0.36, 0.05), (0.36, 0.09), (0.18, 0.13)], 0.08), "dark", parent, bevel=0.006, matrix=turn)
         add(rings([(0.0, 0.050), (0.09, 0.040)], 12), "dark", parent, smooth="round", matrix=turn @ move(0, 0.365))
-        landing(parent, at, 0.130, 0.024, 3)
+        landing(parent, at, 0.142, 0.024, 3)
         own = pivot(f"drone_{i}", at @ Vector((0, 0, 0.030)), parent)
-        drone(own, move(), 0.78)
+        drone(own, move(), 0.88)
 
     more = grown(2)
     side(more, spin_z(90), 1)
     side(more, spin_z(-90), 2)
     more = grown(3)
-    side(more, spin_z(30), 3)
-    side(more, spin_z(-30), 4)
-    side(more, spin_z(150), 5)
+    side(more, spin_z(0), 3)
+    side(more, spin_z(148), 4)
     # ── level 4: white walls round the pad, and a radar ──
     more = grown(4)
     for a in (0, 60, 120, 180, 240, 300):

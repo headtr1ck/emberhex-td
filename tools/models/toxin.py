@@ -9,7 +9,7 @@ from machines import *
 def globe(parent, at, r):
     """A glass ball of poison in a cage, on a foot, with a filler cap."""
     add(rings([(0, r * 0.75), (0.03, r * 0.80), (0.05, r * 0.55)], 16), "dark", parent, smooth="round", matrix=at)
-    add(ball(r, (0, 0, 0.03 + r), (16, 10)), "acid", parent, smooth=True, matrix=at)
+    add(ball(r, (0, 0, 0.03 + r), (16, 10)), "brew", parent, smooth=True, matrix=at)
     add(torus(r * 1.02, r * 0.085, 16, 5), "dark", parent, smooth=True, matrix=at @ move(0, 0, 0.03 + r))
     for k in range(2):
         add(torus(r * 1.02, r * 0.065, 16, 5), "dark", parent, smooth=True, matrix=at @ move(0, 0, 0.03 + r) @ spin_z(90 * k + 45) @ tilt(90))
@@ -72,8 +72,7 @@ def build():
     for x in (-1, 1):
         add(cable([(x * 0.12, -0.10, 0.08), (x * 0.20, -0.12, 0.14), (x * 0.205, -0.12, 0.30), (x * 0.215, -0.125, 0.40)], 0.030, 12, 5), "dark", more, smooth=True)
         add(rings([(0, 0.032), (0.012, 0.042), (0.035, 0.042)], 14), "hull", more, smooth="round", matrix=move(x * 0.215, -0.125, 0.385))
-        for dx, dy, dz, r in ((0, 0, 0.050, 0.042), (0.030, -0.025, 0.085, 0.034), (-0.026, 0.012, 0.100, 0.028), (0.012, 0.012, 0.135, 0.020)):
-            add(ball(r, (x * (0.215 + dx), -0.125 + dy, 0.385 + dz), (10, 7)), "acid", more, smooth=True)
+        add(rings([(0.034, 0.032), (0.039, 0.032)], 14), "slime", more, matrix=move(x * 0.215, -0.125, 0.385))
         add(profile([(-0.15, 0.06), (0.09, 0.05), (0.13, 0.10), (0.10, 0.20), (0.0, 0.235), (-0.13, 0.150)], 0.026), "pale", more, bevel=0.007, matrix=move(x * 0.155))
 
 

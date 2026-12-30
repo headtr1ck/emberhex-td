@@ -56,8 +56,8 @@ def build():
     more = grown(3)
     halo(more, 0.165, 0.42, 0.016)
     for turn in around(6, 30):
-        add(rings([(0.03, 0.028), (0.15, 0.022), (0.16, 0.030), (0.175, 0.030)], 10), "dark", more, smooth="round", matrix=turn @ move(0, 0.440))
-        add(crystal(0.032, 0.03, 0.075, 6), "gold", more, matrix=turn @ move(0, 0.440, 0.205))
+        add(rings([(0.03, 0.045), (0.10, 0.030), (0.11, 0.052), (0.125, 0.052)], 12), "dark", more, smooth="round", matrix=turn @ move(0, 0.440))
+        add(rings([(0.124, 0.040), (0.132, 0.036)], 12), "gold", more, smooth="round", matrix=turn @ move(0, 0.440))
     # ── level 4: a third ring, two smaller dishes, white blades along the mast ──
     more = grown(4)
     halo(more, 0.120, 0.555, 0.014)

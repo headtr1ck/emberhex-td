@@ -29,23 +29,23 @@ def build():
     barrels = pivot("barrels", (0, 0, 0.150), head)
     # end caps and the crystal rod between them, open to the sky
     add(lathe([(-0.37, 0.055), (-0.35, 0.085), (-0.255, 0.085), (-0.245, 0.070)], 8), "hull", barrels, bevel=0.005)
-    add(lathe([(-0.385, 0.030), (-0.37, 0.045)], 16), "magenta", barrels, smooth="round")
+    add(lathe([(-0.390, 0.030), (-0.37, 0.050)], 16), "dark", barrels, smooth="round")
     add(lathe([(-0.25, 0.020), (-0.21, 0.052), (0.06, 0.052), (0.10, 0.020)], 6), "beam", barrels)
     add(lathe([(0.075, 0.070), (0.085, 0.085), (0.150, 0.085), (0.175, 0.055)], 8), "hull", barrels, bevel=0.005)
     for k in range(4):  # rods that hold the caps apart
         add(lathe([(-0.26, 0.010), (0.09, 0.010)], 8), "steel", barrels, smooth="round", matrix=roll(45 + 90 * k) @ move(0.078, 0, 0))
-    for y in (-0.175, -0.075, 0.025):
-        add(torus(0.069, 0.010, 24, 8), "dark", barrels, smooth=True, matrix=move(0, y, 0) @ tilt(90))
+    for y in (-0.205, -0.145, -0.085, -0.025, 0.035):
+        add(torus(0.066, 0.017, 20, 8), "dark", barrels, smooth=True, matrix=move(0, y, 0) @ tilt(90))
     # discs that gather the light, smaller and smaller
     add(lathe([(0.15, 0.030), (0.44, 0.022)], 16), "dark", barrels, smooth="round")
     for y, r in ((0.205, 0.105), (0.255, 0.085), (0.305, 0.066)):
         add(lathe([(y - 0.010, r * 0.5), (y - 0.006, r), (y + 0.006, r), (y + 0.010, r * 0.5)], 28), "steel", barrels, smooth="round")
         add(torus(r, 0.0065, 28, 6), "magenta", barrels, smooth=True, matrix=move(0, y, 0) @ tilt(90))
     # the point
-    add(lathe([(0.345, 0.020), (0.410, 0.086), (0.455, 0.074), (0.545, 0.002)], 8), "beam", barrels)
-    for k in range(3):
-        add(profile([(0.330, 0.018), (0.360, 0.080), (0.410, 0.106), (0.470, 0.092), (0.466, 0.076), (0.412, 0.086), (0.375, 0.060)], 0.024), "hull", barrels, bevel=0.002, matrix=roll(120 * k))
-    pivot("muzzle_0", (0, 0.545, 0), barrels)
+    add(lathe([(0.335, 0.030), (0.375, 0.066), (0.385, 0.066), (0.560, 0.001)], 4), "beam", barrels)
+    for k in range(4):
+        add(profile([(0.310, 0.018), (0.330, 0.085), (0.365, 0.118), (0.440, 0.098), (0.480, 0.050), (0.430, 0.076), (0.375, 0.092), (0.345, 0.060)], 0.026), "hull", barrels, bevel=0.002, matrix=roll(45 + 90 * k))
+    pivot("muzzle_0", (0, 0.560, 0), barrels)
 
     # ── level 2: cooling fins on both sides ──
     more = grown(2, barrels)
