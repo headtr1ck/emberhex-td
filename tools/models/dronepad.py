@@ -29,7 +29,7 @@ def build():
         add(between((0.08, 0.17, 0.09), (-0.08, 0.17, 0.20), 0.013, 0.013, 8), "steel", smooth="round", matrix=turn)
     add(rings([(0.09, 0.12), (0.20, 0.12)], 20), "dark", smooth="round")
     # ── the pad ──
-    landing(None, move(0, 0, 0.195), 0.262, 0.035, 12)
+    landing(None, move(0, 0, 0.195), 0.262, 0.035, 6)
     here = pivot("drone_0", (0, 0, 0.236))
     drone(here, move(), 1.25)
     # a small tower for whoever talks to them
@@ -44,7 +44,7 @@ def build():
         at = turn @ move(0, 0.365, 0.085)
         add(profile([(0.18, 0.05), (0.36, 0.05), (0.36, 0.09), (0.18, 0.13)], 0.08), "dark", parent, bevel=0.006, matrix=turn)
         add(rings([(0.0, 0.050), (0.09, 0.040)], 12), "dark", parent, smooth="round", matrix=turn @ move(0, 0.365))
-        landing(parent, at, 0.130, 0.024, 6)
+        landing(parent, at, 0.130, 0.024, 3)
         own = pivot(f"drone_{i}", at @ Vector((0, 0, 0.030)), parent)
         drone(own, move(), 0.78)
 
@@ -59,8 +59,8 @@ def build():
     more = grown(4)
     for a in (0, 60, 120, 180, 240, 300):
         turn = spin_z(a)
-        add(profile([(0.262, 0.17), (0.292, 0.17), (0.325, 0.29), (0.315, 0.325), (0.297, 0.325), (0.275, 0.24)], 0.150), "pale", more, bevel=0.006, matrix=turn)
-        add(box((0.10, 0.008, 0.016)), "cyan", more, matrix=turn @ move(0, 0.313, 0.262) @ tilt(-15))
+        add(profile([(0.262, 0.165), (0.290, 0.165), (0.310, 0.225), (0.302, 0.252), (0.286, 0.252), (0.272, 0.21)], 0.150), "pale", more, bevel=0.006, matrix=turn)
+        add(box((0.10, 0.008, 0.016)), "cyan", more, matrix=turn @ move(0, 0.303, 0.205) @ tilt(-18))
     turning = pivot("spin", (0.215, -0.265, 0.45))
     more = grown(4, turning)
     at = move(0, 0.02, 0.02) @ tilt(-60)
