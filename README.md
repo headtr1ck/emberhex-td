@@ -2,7 +2,8 @@
 
 *Working title.* A tower defense game for Android, made with [Bevy](https://bevy.org).
 
-There is no game yet: this is a touch test, to find out how well Bevy runs on a phone.
+There is no game yet: this is a touch test, to find out how well Bevy runs on a phone. What it is
+meant to become is in the [design document](docs/design.md).
 
 ## On the phone
 
