@@ -12,11 +12,11 @@ def mine(parent, at, k=1.0):
     add(rings([(0, 0.082), (0.014, 0.086), (0.022, 0.074)], 12), "dark", parent, smooth="round", matrix=at)
     add(rings([(0.022, 0.071), (0.034, 0.066)], 12), "yellow", parent, smooth="round", matrix=at)
     add(rings([(0.034, 0.064), (0.052, 0.052), (0.064, 0.032)], 12), "hull", parent, smooth=True, matrix=at)
-    add(rings([(0.063, 0.026), (0.074, 0.022), (0.078, 0.012)], 8), "red", parent, smooth="round", matrix=at)
+    add(rings([(0.058, 0.040), (0.070, 0.036), (0.077, 0.020)], 8), "cyan", parent, smooth="round", matrix=at)
     for turn in around(6, 30):
         horn = at @ turn @ move(0, 0.052, 0.040) @ tilt(-58)
-        add(rings([(0, 0.0125), (0.026, 0.0105)], 6), "dark", parent, smooth="round", matrix=horn)
-        add(rings([(0.026, 0.0125), (0.042, 0.003)], 6), "red", parent, smooth="round", matrix=horn)
+        add(rings([(0, 0.0150), (0.026, 0.0130)], 6), "dark", parent, smooth="round", matrix=horn)
+        add(rings([(0.024, 0.0170), (0.046, 0.004)], 6), "red", parent, smooth="round", matrix=horn)
 
 
 if __name__ == "__main__":

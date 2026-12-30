@@ -68,7 +68,9 @@ def build():
     # ── level 2: a small dish that looks for flyers ──
     more = grown(2, head)
     add(between((0, -0.18, 0.09), (0, -0.285, 0.21), 0.017, 0.012, 10), "dark", more, smooth="round")
-    at = move(0, -0.285, 0.225) @ tilt(-15) @ Matrix.Scale(1.35, 4)
+    turning = pivot("spin", (0, -0.285, 0.225), head)
+    more = grown(2, turning)
+    at = tilt(-38) @ Matrix.Scale(1.10, 4)
     add(rings([(0.0, 0.020), (0.010, 0.060), (0.032, 0.098), (0.038, 0.098), (0.018, 0.056), (0.010, 0.012)], 22), "pale", more, smooth="round", matrix=at)
     add(rings([(0.010, 0.006), (0.055, 0.005)], 8), "steel", more, matrix=at)
     add(ball(0.015, (0, 0, 0.060), (10, 6)), "cyan", more, smooth=True, matrix=at)
@@ -91,4 +93,4 @@ def build():
 
 
 if __name__ == "__main__":
-    make("flak", build, height=0.34, distance=2.4, pose={"head": (0, 0, 0, 50), "barrels": (0, -0.05, 0, 0)})
+    make("flak", build, height=0.34, distance=2.4, pose={"head": (0, 0, 0, 50), "barrels": (0, -0.05, 0, 0), "spin": (0, 0, 0, 100)})

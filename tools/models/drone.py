@@ -14,7 +14,8 @@ def drone(parent, at, k=1.0, turning=None):
     add(profile([(-0.090, 0.040), (-0.040, 0.026), (0.050, 0.026), (0.098, 0.044), (0.060, 0.070), (-0.030, 0.082), (-0.085, 0.066)], 0.074, lambda y, z: 1 - 4.2 * max(0, y)), "pale", parent, bevel=0.005, matrix=at)
     add(box((0.022, 0.060, 0.006), (0, -0.030, 0.0805)), "cyan", parent, matrix=at @ move(0, 0, 0.0))
     add(ball(0.0165, (0, 0.082, 0.050), (8, 6)), "cyan", parent, smooth=True, matrix=at)
-    add(lathe([(0.0, 0.009), (0.075, 0.007)], 6), "dark", parent, matrix=at @ move(0, 0.030, 0.018))
+    add(lathe([(0.0, 0.010), (0.095, 0.009), (0.095, 0.013), (0.120, 0.013)], 6), "dark", parent, matrix=at @ move(0, 0.030, 0.020))
+    add(lathe([(0.1195, 0.008), (0.1215, 0.008)], 6), "cyan", parent, matrix=at @ move(0, 0.030, 0.020))
     add(box((0.024, 0.060, 0.020), (0, 0.010, 0.020)), "dark", parent, matrix=at)
     for i, (x, y, z) in enumerate(ROTORS):
         add(between((x * 0.15, y * 0.35, 0.052), (x * 0.95, y * 0.95, 0.050), 0.010, 0.007, 6), "dark", parent, matrix=at)
@@ -33,7 +34,7 @@ def drone(parent, at, k=1.0, turning=None):
 
 def build():
     drone(None, move(), 1.0, lambda i: pivot(f"spin_{i}"))
-    pivot("muzzle_0", (0, 0.105, 0.018))
+    pivot("muzzle_0", (0, 0.152, 0.020))
 
 
 if __name__ == "__main__":
