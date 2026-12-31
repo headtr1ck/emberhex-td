@@ -1338,7 +1338,7 @@ fn draw(
             let tall = if c.boss() { 0.13 } else { 0.075 };
             let over = world(at, body + 0.32 + c.size() * if c.boss() { 1.5 } else { 0.7 });
             let colour = if part > 0.5 { rgb(1.0, 0.5, 0.08) } else { rgb(1.0, 0.12, 0.05) };
-            canvas.bar(true, over, wide + 0.05, tall + 0.05, 0.0, 1.0, LinearRgba::new(0.01, 0.01, 0.02, 0.85));
+            canvas.bar(true, over, wide + 0.07, tall + 0.07, 0.0, 1.0, LinearRgba::new(0.006, 0.005, 0.012, 1.0));
             canvas.bar(true, over, wide, tall, 0.0, part, colour);
         }
     }
