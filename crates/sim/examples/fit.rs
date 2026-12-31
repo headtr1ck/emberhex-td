@@ -39,6 +39,7 @@ fn main() {
                                             map: map.clone(),
                                             waves: vec![wave.clone()],
                                             strength: more,
+                                            rise: (0, 1.0),
                                             ember: 100_000,
                                             perks: Perks::default(),
                                         });

@@ -147,6 +147,7 @@ fn numbers(
         let (now, tint) = match what {
             Shows::Ember => (sim.ember.to_string(), INK),
             Shows::Integrity => (sim.integrity.to_string(), if b.hurt > 0.0 || sim.integrity <= 5 { BAD } else { INK }),
+            Shows::Wave if b.record.is_some() => (sim.wave.to_string(), INK),
             Shows::Wave => (format!("{}/{}", sim.wave, sim.setup.waves.len()), INK),
             Shows::Call => {
                 let left = sim.countdown.map(|c| c.ceil() as u32);
@@ -449,12 +450,40 @@ fn end(
     sheet(&mut commands, EndSheet).with_children(|root| {
         root.spawn(solid(Node { width: px(332), padding: UiRect::all(px(20)), align_items: AlignItems::Stretch, ..column(12.0) }))
             .with_children(|p| {
+                let held = b.sim.held() as u32;
+                let better = b.record.is_some_and(|r| held > r);
                 let title = match (won, b.level + 1 == LEVELS.len()) {
+                    _ if b.record.is_some() => {
+                        if better {
+                            "NEW RECORD"
+                        } else {
+                            "OVERRUN"
+                        }
+                    }
                     (true, true) => "THE HIVE IS SILENT",
                     (true, false) => "HELD",
                     _ => "REACTOR LOST",
                 };
-                p.spawn((art.strong(title, 30.0, if won { OURS } else { BAD }), TextLayout::justify(Justify::Center)));
+                p.spawn((
+                    art.strong(
+                        title,
+                        30.0,
+                        if better {
+                            GOLD
+                        } else if won {
+                            OURS
+                        } else {
+                            BAD
+                        },
+                    ),
+                    TextLayout::justify(Justify::Center),
+                ));
+                if b.record.is_some() {
+                    p.spawn((
+                        art.strong(format!("{held} waves"), 40.0, if better { GOLD } else { INK }),
+                        TextLayout::justify(Justify::Center),
+                    ));
+                }
                 if won {
                     p.spawn((Node { justify_content: JustifyContent::Center, ..row(10.0) }, Pickable::IGNORE)).with_children(|r| {
                         for i in 0..3 {
@@ -463,6 +492,8 @@ fn end(
                     });
                 }
                 let told = match (won, stars) {
+                    _ if better => format!("{} killed. Nobody has held out here for so long.", b.sim.killed),
+                    _ if b.record.is_some() => format!("{} killed. Your best here is {} waves.", b.sim.killed, progress.held(b.level)),
                     (true, 3) => format!("{} killed, and hardly a scratch.", b.sim.killed),
                     (true, _) => format!("{} killed. Lose no more than 2 integrity for three stars.", b.sim.killed),
                     _ => format!("They broke through in wave {} of {}. Other towers may fare better.", b.sim.wave, b.sim.setup.waves.len()),

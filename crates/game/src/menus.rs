@@ -90,7 +90,7 @@ fn loaded(
 fn demo(n: usize) -> Begin {
     let level = demo_level([6, 23, 12, 33, 44][n % 5]);
     let loadout = ADVISED[level].iter().filter_map(|id| Tower::from_id(id)).collect();
-    Begin { level, loadout, demo: true }
+    Begin { level, loadout, demo: true, endless: false }
 }
 
 fn fill_loadout(progress: &mut Progress, level: usize, anew: bool) {
@@ -171,13 +171,14 @@ fn act(
                 }
             }
             Act::Advised => fill_loadout(&mut progress, nav.level, true),
-            Act::Start => {
+            Act::Start | Act::Endless => {
                 if progress.loadout.is_empty() {
                     sounds.play("refuse");
                     continue;
                 }
                 progress.save();
-                commands.insert_resource(Begin { level: nav.level, loadout: progress.loadout.clone(), demo: false });
+                let endless = act == Act::Endless;
+                commands.insert_resource(Begin { level: nav.level, loadout: progress.loadout.clone(), demo: false, endless });
                 nav.screen = Screen::Battle;
             }
             Act::Buy(i) => match progress.perks.price(i) {
@@ -232,7 +233,12 @@ fn act(
             }
             Act::Again => {
                 if let Some(b) = &battle {
-                    commands.insert_resource(Begin { level: b.level, loadout: b.loadout.clone(), demo: false });
+                    commands.insert_resource(Begin {
+                        level: b.level,
+                        loadout: b.loadout.clone(),
+                        demo: false,
+                        endless: b.record.is_some(),
+                    });
                 }
             }
             Act::Next => {
@@ -556,7 +562,22 @@ fn briefing(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, nav: &
             }
         });
     });
-    wide(p, art, Act::Start, if progress.loadout.is_empty() { Kind::Off } else { Kind::Main }, "DEFEND");
+    let ready = |kind| if progress.loadout.is_empty() { Kind::Off } else { kind };
+    if progress.stars(nav.level) == 0 {
+        wide(p, art, Act::Start, ready(Kind::Main), "DEFEND");
+        return;
+    }
+    p.spawn((row(8.0), Pickable::IGNORE)).with_children(|r| {
+        let half = || middle(Node { height: px(58), flex_grow: 1.0, flex_basis: px(0), ..column(0.0) });
+        r.spawn(button(Act::Endless, ready(Kind::Plain), half())).with_children(|b| {
+            b.spawn(art.strong("ENDLESS", 19.0, INK));
+            let held = progress.held(nav.level);
+            b.spawn(art.text(if held > 0 { format!("Best: {held} waves") } else { "How long can you hold?".into() }, 13.0, GOLD));
+        });
+        r.spawn(button(Act::Start, ready(Kind::Main), half())).with_children(|b| {
+            b.spawn(art.strong("DEFEND", 19.0, INK));
+        });
+    });
 }
 
 /// The map in small.

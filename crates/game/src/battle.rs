@@ -38,6 +38,8 @@ pub struct Battle {
     pub counted: bool,
     pub boss: Option<(Enemy, f32)>,
     pub hurt: f32,
+    /// In an endless mission: the most waves held here before.
+    pub record: Option<u32>,
 }
 
 /// Put this in to begin a mission: the old field is cleared and the new one laid.
@@ -46,6 +48,7 @@ pub struct Begin {
     pub level: usize,
     pub loadout: Vec<Tower>,
     pub demo: bool,
+    pub endless: bool,
 }
 
 impl Battle {
@@ -77,7 +80,7 @@ fn begin(
     old.iter().for_each(|e| commands.entity(e).try_despawn());
     effects.clear();
     let perks = if begin.demo { Perks::default() } else { progress.perks.clone() };
-    let mut sim = Sim::new(levels::setup(begin.level, perks));
+    let mut sim = Sim::new(if begin.endless { levels::setup_endless(begin.level, perks) } else { levels::setup(begin.level, perks) });
     let demo = begin.demo.then(|| Bot::new(&begin.loadout)).map(|mut bot| {
         sim.ember += 900;
         while bot.act(&mut sim) {}
@@ -109,6 +112,7 @@ fn begin(
         counted: false,
         boss: None,
         hurt: 0.0,
+        record: begin.endless.then(|| progress.held(begin.level)),
     });
 }
 
@@ -152,13 +156,19 @@ fn advance(battle: Option<ResMut<Battle>>, time: Res<Time>) {
 /// The next demonstration when one is over; stars when a mission is won.
 fn count(mut commands: Commands, battle: Option<ResMut<Battle>>, mut progress: ResMut<Progress>, mut sounds: ResMut<Sounds>) {
     let Some(mut b) = battle else { return };
+    // written down at once, so that it counts however the mission ends
+    let held = b.sim.held() as u32;
+    if b.record.is_some() && held > progress.held(b.level) {
+        progress.hold(b.level, held);
+        progress.save();
+    }
     if b.over <= 0.0 || b.counted {
         return;
     }
     if b.demo.is_some() {
         if b.over > 3.0 {
             b.counted = true;
-            commands.insert_resource(Begin { level: demo_level(b.level + 7), loadout: b.loadout.clone(), demo: true });
+            commands.insert_resource(Begin { level: demo_level(b.level + 7), loadout: b.loadout.clone(), demo: true, endless: false });
         }
         return;
     }
@@ -167,6 +177,8 @@ fn count(mut commands: Commands, battle: Option<ResMut<Battle>>, mut progress: R
     if stars > 0 {
         progress.win(b.level, stars);
         progress.save();
+        sounds.play("win");
+    } else if b.record.is_some_and(|r| held > r) {
         sounds.play("win");
     } else {
         sounds.play("lose");

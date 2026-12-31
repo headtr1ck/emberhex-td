@@ -3,7 +3,7 @@
 use game3_sim::bot::play;
 use game3_sim::hex::Hex;
 use game3_sim::kinds::{ENEMIES, Enemy, TOP, TOWERS, Tower};
-use game3_sim::levels::{LEVELS, reward, setup, unlocked};
+use game3_sim::levels::{LEVELS, reward, setup, setup_endless, unlocked};
 use game3_sim::map::Cell;
 use game3_sim::maps::{self, MAPS};
 use game3_sim::perks::Perks;
@@ -11,7 +11,7 @@ use game3_sim::sim::{Event, Group, Phase, Refusal, Setup, Sim, Wave};
 use game3_sim::strengths::ADVISED;
 
 fn field(which: usize, waves: Vec<Wave>) -> Sim {
-    Sim::new(Setup { map: maps::load(which), waves, strength: 1.0, ember: 10_000, perks: Perks::default() })
+    Sim::new(Setup { map: maps::load(which), waves, strength: 1.0, rise: (0, 1.0), ember: 10_000, perks: Perks::default() })
 }
 
 fn group(enemy: Enemy, count: u32) -> Wave {
@@ -280,4 +280,24 @@ fn every_level_can_be_won() {
             });
         }
     });
+}
+
+#[test]
+fn endless_missions_begin_like_the_level_and_go_on() {
+    for (n, level) in LEVELS.iter().enumerate() {
+        let endless = level.endless(n);
+        assert_eq!(endless[..level.waves], level.waves(n)[..], "level {}", n + 1);
+        for kind in ENEMIES {
+            assert!(endless.iter().take(level.waves + 45).any(|w| w.count(kind) > 0), "{kind:?} never comes in level {}", n + 1);
+        }
+        assert!(endless.iter().all(|w| !w.0.is_empty()));
+    }
+}
+
+#[test]
+fn an_endless_mission_goes_beyond_the_level_and_ends() {
+    let six: Vec<Tower> = ADVISED[4].iter().filter_map(|id| Tower::from_id(id)).collect();
+    let (sim, _) = play(setup_endless(4, Perks::default()), &six);
+    assert_eq!(sim.phase, Phase::Lost);
+    assert!(sim.held() > LEVELS[4].waves && sim.held() < 40, "held {} waves", sim.held());
 }

@@ -46,6 +46,8 @@ impl Default for Settings {
 pub struct Progress {
     /// The best stars for each level, as far as they were won.
     pub stars: Vec<u8>,
+    /// The most waves held in each endless mission.
+    pub endless: Vec<u32>,
     pub perks: Perks,
     pub loadout: Vec<Tower>,
     pub settings: Settings,
@@ -118,6 +120,16 @@ impl Progress {
     }
     pub fn towers(&self) -> Vec<Tower> {
         TOWERS.into_iter().filter(|t| unlocked(*t, self.won())).collect()
+    }
+    /// Endless missions are for places that were held once.
+    pub fn held(&self, level: usize) -> u32 {
+        self.endless.get(level).copied().unwrap_or(0)
+    }
+    pub fn hold(&mut self, level: usize, waves: u32) {
+        if self.endless.len() <= level {
+            self.endless.resize(level + 1, 0);
+        }
+        self.endless[level] = self.endless[level].max(waves);
     }
     pub fn win(&mut self, level: usize, stars: u8) {
         if self.stars.len() <= level {

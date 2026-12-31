@@ -51,6 +51,8 @@ pub struct Setup {
     pub waves: Vec<Wave>,
     /// How much health creatures have, compared with the plain numbers.
     pub strength: f32,
+    /// From which wave on (from 0) they get stronger still, and how many times with each wave.
+    pub rise: (usize, f32),
     pub ember: u32,
     pub perks: Perks,
 }
@@ -397,6 +399,11 @@ impl Sim {
         }
     }
 
+    /// How many waves were withstood: those that are gone, and those after which another one came.
+    pub fn held(&self) -> usize {
+        self.paid.max(self.wave.saturating_sub(1))
+    }
+
     // ── what the player does ──
 
     pub fn tower_at(&self, hex: Hex) -> Option<&Built> {
@@ -673,7 +680,8 @@ impl Sim {
     }
 
     fn spawn(&mut self, kind: Enemy, entrance: usize, wave: usize) {
-        let more = self.setup.strength * growth_of(kind, wave);
+        let rise = self.setup.rise.1.powi(wave.saturating_sub(self.setup.rise.0) as i32);
+        let more = self.setup.strength * growth_of(kind, wave) * rise;
         let mut c = self.new_creature(kind, more);
         let hex = self.setup.map.entrances[entrance % self.setup.map.entrances.len()];
         c.here = hex;

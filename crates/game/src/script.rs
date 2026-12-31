@@ -2,7 +2,7 @@
 //!
 //! `GAME3_SCRIPT="wait 3; shot menu.png; tap 200 600; quit"`: positions are in units of the
 //! interface (412 wide). `hex COL ROW` touches a hex, `press`, `move` and `release` are single
-//! steps, `put ID COL ROW LEVEL FORM` builds a tower for nothing, `level N` starts a level, `bot N` lets the scripted player play for N seconds of the
+//! steps, `put ID COL ROW LEVEL FORM` builds a tower for nothing, `level N` starts a level, `endless N` the same without an end, `bot N` lets the scripted player play for N seconds of the
 //! game, `crowd N` sends N creatures that don't die, `parade N` one of each kind every N seconds, `fps` prints how fast it runs.
 
 use bevy::input::touch::{TouchInput, TouchPhase};
@@ -80,13 +80,13 @@ fn play(
                 script.lines.push_front(format!("tap {} {}", p.x, p.y));
             }
         }
-        "level" => {
+        "level" | "endless" => {
             let level = number(1) as usize - 1;
             let loadout: Vec<Tower> = ADVISED[level].iter().filter_map(|id| Tower::from_id(id)).collect();
             nav.level = level;
             nav.screen = Screen::Battle;
             nav.dirty = true;
-            commands.insert_resource(Begin { level, loadout, demo: false });
+            commands.insert_resource(Begin { level, loadout, demo: false, endless: words[0] == "endless" });
         }
         "won" => {
             progress.stars = vec![3; number(1) as usize];

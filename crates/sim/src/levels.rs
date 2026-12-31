@@ -1,6 +1,6 @@
 //! The campaign: fifty levels in five sectors.
 
-use crate::kinds::{Enemy, TOWERS, Tower};
+use crate::kinds::{ENEMIES, Enemy, TOWERS, Tower};
 use crate::maps::{self, MAPS};
 use crate::perks::Perks;
 use crate::sim::{Group, Setup, Wave};
@@ -108,6 +108,17 @@ pub fn reward(level: usize) -> Option<Tower> {
     UNLOCKS.iter().position(|u| *u == level + 1).map(|i| TOWERS[i])
 }
 
+/// As many waves as an endless mission has: nobody gets there, since creatures have ten thousand times
+/// their health long before.
+pub const ENDLESS: usize = 200;
+/// How much tougher creatures get with each wave beyond those of the level: whoever defends has ever
+/// more ember, so without this the best would never lose.
+const RISE: f32 = 1.1;
+/// Beyond the waves of the level, so often comes a boss, and so often a kind the level didn't have.
+const BOSS_EVERY: usize = 5;
+const NEW_EVERY: usize = 3;
+const BOSSES: [Enemy; 3] = [Burrower, Queen, Titan];
+
 struct Luck(u32);
 
 impl Luck {
@@ -144,14 +155,30 @@ impl Level {
 
     /// The waves, always the same for the same level.
     pub fn waves(&self, which: usize) -> Vec<Wave> {
+        self.make(which, self.waves, self.roster, self.extra)
+    }
+
+    /// The waves of the level, and then ever more: the kinds it didn't have join in, and bosses.
+    pub fn endless(&self, which: usize) -> Vec<Wave> {
+        let mut roster = self.roster.to_vec();
+        let others = ENEMIES.into_iter().filter(|e| !e.spec().boss && !self.roster.iter().any(|r| r.0 == *e));
+        roster.extend(others.enumerate().map(|(i, e)| (e, 1, self.waves + 2 + NEW_EVERY * i)));
+        let mut extra = self.extra.to_vec();
+        for (i, w) in (self.waves + BOSS_EVERY..=ENDLESS).step_by(BOSS_EVERY).enumerate() {
+            extra.push((w, BOSSES[i % BOSSES.len()], 1 + (i / BOSSES.len()) as u32));
+        }
+        self.make(which, ENDLESS, &roster, &extra)
+    }
+
+    fn make(&self, which: usize, waves: usize, roster: &[(Enemy, u32, usize)], extra: &[(usize, Enemy, u32)]) -> Vec<Wave> {
         let entrances = maps::load(self.map).entrances.len();
         let mut last = None;
-        (0..self.waves)
+        (0..waves)
             .map(|w| {
                 let mut luck = Luck((which * 977 + w * 31 + 7) as u32);
                 luck.next();
                 let mut groups = vec![];
-                let there: Vec<_> = self.roster.iter().filter(|r| r.2 <= w + 1).collect();
+                let there: Vec<_> = roster.iter().filter(|r| r.2 <= w + 1).collect();
                 // whoever is new gets the wave to itself; else drawn by weight, not the same twice
                 let new = there.iter().find(|r| r.2 == w + 1 && w > 0);
                 let draw = |not: Option<Enemy>, luck: &mut Luck| {
@@ -169,10 +196,10 @@ impl Level {
                 // (menders alone would have nobody to heal)
                 let new = new.filter(|r| r.0 != Mender);
                 let main = new.map_or_else(|| draw(last, &mut luck), |r| r.0);
-                let main = if main == Mender { self.roster[0].0 } else { main };
+                let main = if main == Mender { roster[0].0 } else { main };
                 last = Some(main);
                 let mut whole = budget(w);
-                let extra: Vec<_> = self.extra.iter().filter(|x| x.0 == w + 1).collect();
+                let extra: Vec<_> = extra.iter().filter(|x| x.0 == w + 1).collect();
                 if !extra.is_empty() {
                     whole *= 0.6;
                 }
@@ -234,7 +261,12 @@ pub fn setup(which: usize, perks: Perks) -> Setup {
     setup_with(which, perks, STRENGTHS[which])
 }
 
+/// The same place and the same creatures, but they don't stop coming.
+pub fn setup_endless(which: usize, perks: Perks) -> Setup {
+    Setup { waves: LEVELS[which].endless(which), rise: (LEVELS[which].waves, RISE), ..setup(which, perks) }
+}
+
 pub fn setup_with(which: usize, perks: Perks, strength: f32) -> Setup {
     let level = &LEVELS[which];
-    Setup { map: maps::load(level.map), waves: level.waves(which), strength, ember: level.ember, perks }
+    Setup { map: maps::load(level.map), waves: level.waves(which), strength, rise: (0, 1.0), ember: level.ember, perks }
 }

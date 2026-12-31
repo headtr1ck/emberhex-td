@@ -103,6 +103,10 @@ Ice Shelf, the Poison Marsh, the Ember Fields and the Hive. Nearly every level b
 new or puts a known thing in a new place, and says so in one line before it begins. Every tenth is
 a boss.
 
+A level that was won can be played **endless**: it begins the same, but the waves go on, the kinds
+it didn't have join in, bosses take turns, and each wave beyond the level's own is 10% tougher than
+the growth of the level alone would make it. The most waves held are kept for each level.
+
 Stars buy research: ten small improvements in five steps each, which can be taken back and spent
 anew at any time. Every level can be won without any.
 
@@ -164,5 +168,4 @@ Each writes a glTF file for the game and pictures to judge it by.
 
 - How it runs on the phone: so far it has only been measured on a desktop computer (300 creatures
   at 250 frames a second). Shadows and smooth edges therefore start switched off on Android.
-- An endless mode.
 - Whether the difficulty that suits the scripted player also suits people.

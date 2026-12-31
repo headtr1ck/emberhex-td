@@ -52,6 +52,7 @@ pub enum Act {
     Pick(Tower),
     Advised,
     Start,
+    Endless,
     Buy(usize),
     Refund,
     Set(Setting, i8),

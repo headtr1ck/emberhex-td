@@ -17,8 +17,14 @@ fn run(kind: Tower, level: u8, form: u8, enemy: Enemy, count: u32, more: f32) ->
         if !map.cells[i].buildable() {
             continue;
         }
-        let mut sim =
-            Sim::new(Setup { map: map.clone(), waves: vec![wave.clone()], strength: more, ember: 100_000, perks: Perks::default() });
+        let mut sim = Sim::new(Setup {
+            map: map.clone(),
+            waves: vec![wave.clone()],
+            strength: more,
+            rise: (0, 1.0),
+            ember: 100_000,
+            perks: Perks::default(),
+        });
         sim.integrity = 100_000;
         let id = sim.build(kind, hex_of(i)).unwrap();
         for _ in 1..level {
