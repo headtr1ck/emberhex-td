@@ -156,6 +156,30 @@ impl Canvas {
         self.sheet(light).quad([a - side, b - side, b + side, a + side], BAND, [from, to, to, from]);
     }
 
+    /// A line of light that is as wide as the first of `width` where it begins, and as the second at its end.
+    pub fn taper(&mut self, a: Vec3, b: Vec3, width: (f32, f32), from: LinearRgba, to: LinearRgba) {
+        self.ribbon(1, |i| if i == 0 { (a, width.0, from) } else { (b, width.1, to) });
+    }
+
+    /// Light along a crooked way of `n` pieces, without gaps where it bends: where each of its points is, how
+    /// wide it is there and in which colour.
+    pub fn ribbon(&mut self, n: usize, point: impl Fn(usize) -> (Vec3, f32, LinearRgba)) {
+        let near = |i: usize| {
+            let (p, width, colour) = point(i);
+            (p + (self.eye - p).normalize_or_zero() * 1.3, width, colour)
+        };
+        let all: Vec<_> = (0..=n).map(near).collect();
+        let side = |i: usize| {
+            let way = all[(i + 1).min(n)].0 - all[i.saturating_sub(1)].0;
+            way.cross(self.eye - all[i].0).normalize_or_zero() * all[i].1 * 0.5
+        };
+        let sides: Vec<Vec3> = (0..=n).map(side).collect();
+        for i in 0..n {
+            let ((a, _, from), (b, _, to)) = (all[i], all[i + 1]);
+            self.light.quad([a - sides[i], b - sides[i + 1], b + sides[i + 1], a + sides[i]], BAND, [from, to, to, from]);
+        }
+    }
+
     /// Like a line, but it comes to a point.
     pub fn ray(&mut self, a: Vec3, b: Vec3, width: f32, colour: LinearRgba) {
         let near = |p: Vec3| p + (self.eye - p).normalize_or_zero() * 1.3;

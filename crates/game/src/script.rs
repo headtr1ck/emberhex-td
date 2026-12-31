@@ -8,6 +8,7 @@
 //! more of them, one behind the other), `wound PART` leaves all alphas that much of their health and `burn N` sets them on
 //! fire for N seconds, `strike COL ROW N` the lance's fireball in its Nth shape, `look COL ROW FAR DOWN` looks at a hex
 //! from close by (so many degrees down, or as usual), `skip N` lets N seconds of the game go by at once, `fired` waits until a tower fires,
+//! `hold N` lets nobody move for so long,
 //! `fps` prints how fast it runs, and with `GAME3_FAST` how long the graphics chip needs for each step.
 //! `GAME3_SIZE=1280x2856` gives the window that size.
 
@@ -224,6 +225,11 @@ fn play(
                 }
             }
         }
+        "hold" => {
+            if let Some(mut b) = battle {
+                b.sim.creatures.iter_mut().for_each(|c| c.stun = number(1));
+            }
+        }
         "crowd" => {
             // so many of all kinds at once, and none of them dies
             if let Some(mut b) = battle {
@@ -258,7 +264,8 @@ fn play(
         }
         // to take pictures of one shot from its beginning
         "fired" => {
-            if !battle.is_some_and(|b| b.events.iter().any(|e| matches!(e, Event::Fired { .. }))) {
+            let fires = |e: &Event| matches!(e, Event::Fired { .. } | Event::Ray { .. } | Event::Arc { .. });
+            if !battle.is_some_and(|b| b.events.iter().any(fires) || b.sim.drones.iter().any(|d| d.shot)) {
                 script.lines.push_front(line);
             }
         }

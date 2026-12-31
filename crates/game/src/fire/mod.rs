@@ -1,11 +1,13 @@
 //! How the towers fire: each has a file of its own for what is seen of it. `view.rs` finds out where its
 //! muzzles are and calls these.
 
+use std::f32::consts::TAU;
+
 use bevy::prelude::*;
 use game3_sim::hex::{Hex, Pos};
 use game3_sim::kinds::*;
 use game3_sim::map::Map;
-use game3_sim::sim::{Built, Event, Shot, ShotKind, Sim};
+use game3_sim::sim::{Built, DT, Event, Shot, ShotKind, Sim};
 
 use crate::battle::Battle;
 use crate::board::{height, on_map, world};
@@ -37,6 +39,8 @@ pub struct Stage<'a> {
     pub at: Vec3,
     /// Those it uses now, in their order.
     pub muzzles: Vec<Vec3>,
+    /// Where its barrels point, tilted as they are.
+    pub ahead: Vec3,
     pub now: f32,
     pub dt: f32,
     /// Whether time goes on.
@@ -49,6 +53,11 @@ pub struct Stage<'a> {
 impl Stage<'_> {
     pub fn muzzle(&self) -> Vec3 {
         self.muzzles.first().copied().unwrap_or(self.at + Vec3::Y * 0.6)
+    }
+
+    /// Seconds until it fires again, between two steps of the rules too.
+    pub fn waits(&self) -> f32 {
+        (self.t.waits() - self.b.part * DT).max(0.0)
     }
 }
 
@@ -70,6 +79,21 @@ pub fn aim(b: &Battle, at: Pos) -> Vec3 {
     let there = b.sim.creatures.iter().find(|c| c.at.distance(at) < 0.12);
     let up = there.map_or_else(|| b.events.iter().any(dead), |c| c.spec().flies);
     world(at, if up { HIGH } else { 0.12 })
+}
+
+/// The directions to the side of a way and across that, for what winds round it.
+pub fn round(way: Vec3) -> (Vec3, Vec3) {
+    let side = way.cross(Vec3::Y).normalize_or(Vec3::X);
+    (side, side.cross(way).normalize_or(Vec3::Y))
+}
+
+/// A ring across a way: `side` and `up` as `round` gives them.
+pub fn hoop(canvas: &mut Canvas, at: Vec3, (side, up): (Vec3, Vec3), radius: f32, width: f32, colour: LinearRgba) {
+    const N: usize = 18;
+    canvas.ribbon(N, |i| {
+        let (sin, cos) = (i as f32 / N as f32 * TAU).sin_cos();
+        (at + (side * cos + up * sin) * radius, width, colour)
+    });
 }
 
 /// The ground below or above that place, for what lies on it.

@@ -80,9 +80,14 @@ impl Mount {
         self.hinges.iter().find(|h| (h.0, h.1) == (step, up)).map_or(Vec3::ZERO, |h| h.2)
     }
 
+    /// Where its barrels point.
+    pub fn ahead(&self, t: &Built) -> Vec3 {
+        self.active(t).first().map_or(Vec3::NEG_Z, |i| *self.muzzles[*i].now.forward())
+    }
+
     /// Where its lasting fire comes from: for each beam its own muzzle, or simply all of them.
     pub fn mouths(&self, t: &Built) -> Vec<Vec3> {
-        if t.kind == Tower::Laser {
+        if t.kind == Tower::Laser && !self.fired.is_empty() {
             return self.fired.iter().map(|f| f.from).collect();
         }
         self.active(t).iter().map(|i| self.muzzles[*i].now.translation).collect()
