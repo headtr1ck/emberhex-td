@@ -13,6 +13,12 @@ that of its release.
   over the canyons, Tally shows your powers as light. All of them tell what is new, and more when you touch them.
 - **You see who talks to you.** In the talks between the levels whoever speaks is there in person, in the
   room they are in, and their lips move.
+- **Railgun, laser, tesla coil and drones fire each in a way of their own.** The railgun loads its rails from back
+  to front and then tears the air open. The laser's beam lives: ruby at first, white-gold once it is hot, and it
+  burns a trail into the ground. A charge climbs the coil before lightning strikes again and again. Drones shoot
+  pairs of mint green darts. And every path looks different: Twin Rails wind two strands round each other, Breaker
+  cracks the air like glass, Prism splits into three colours, Focus narrows to a needle, Overload holds its victims
+  in a cage of lightning.
 - **New music** for the menu, the deep, the ice and the bosses. After a boss the music of the place goes on
   where it was, and the notes that call a wave are in tune with it.
 - **The lance from the sky never hits twice the same way:** its fireball rises as a mushroom, shoots up as a
@@ -28,6 +34,10 @@ that of its release.
   it and shatter, and a deep freeze covers everything with ice at once. Poison is wet, drips and boils, and acid,
   plague and nerve gas each look like themselves. A relay sends calm sparks to its neighbours, which answer when
   they fire.
+- **Bombs, rockets and mines go from the tube to the crater in one motion.** The mortar blows a ring of smoke
+  and its bomb trails fire, until the ground is thrown up; rockets are pushed out, catch fire and draw a
+  ribbon of smoke; mines tumble, dig themselves in, click and blink. Every path and every ending has a tail
+  and a blast of its own, from the corkscrews of the Hornets to the dome of light of the Cataclysm.
 
 ### Changed
 

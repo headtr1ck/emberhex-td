@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use bevy::animation::transition::AnimationTransitions;
 use bevy::asset::LoadState;
-use bevy::gltf::{Gltf, GltfExtras, GltfMesh};
+use bevy::gltf::{Gltf, GltfExtras, GltfMaterialName, GltfMesh};
 use bevy::mesh::morph::MorphWeights;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
@@ -96,6 +96,9 @@ struct Person {
     faces: Vec<(Entity, HashMap<String, usize>)>,
     mouth: Mouth,
     cheer: f32,
+    /// What shines in the colour of whoever speaks through them, and that colour.
+    voice: Option<Handle<StandardMaterial>>,
+    colour: Option<LinearRgba>,
 }
 
 /// A mouth, or what a machine has for one. Everything from 0 to 1.
@@ -268,9 +271,10 @@ fn wake(
     parents: Query<&ChildOf>,
     sets: Query<&Set>,
     children: Query<&Children>,
-    names: Query<&Name>,
     players: Query<(), With<AnimationPlayer>>,
     faces: Query<&MorphWeights>,
+    mut worn: Query<(&GltfMaterialName, &mut MeshMaterial3d<StandardMaterial>)>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
     station: Res<Station>,
     gltfs: Res<Assets<Gltf>>,
     meshes: (Res<Assets<GltfMesh>>, Res<Assets<Mesh>>),
@@ -294,6 +298,15 @@ fn wake(
             let named = known.iter().find(|k| k.len() == face.weights().len()).cloned().unwrap_or_default();
             person.faces.push((e, named));
         }
+        if let Ok((name, mut worn)) = worn.get_mut(e)
+            && name.0 == "voice"
+        {
+            // one of its own: the file's belongs to all who are made from it
+            if person.voice.is_none() {
+                person.voice = materials.get(&worn.0).cloned().map(|m| materials.add(m));
+            }
+            worn.0 = person.voice.clone().unwrap_or(worn.0.clone());
+        }
         if players.contains(e) {
             let mut graph = AnimationGraph::new();
             for what in ["idle", "talk", "work", "glad"] {
@@ -305,7 +318,6 @@ fn wake(
             commands.entity(e).insert((AnimationGraphHandle(graphs.add(graph)), AnimationTransitions::new()));
             person.player = Some(e);
         }
-        debug!("{:?} in {:?}", names.get(e), ready.entity);
     }
 }
 
@@ -411,6 +423,7 @@ fn act(
     sets: Query<&Set>,
     places: Query<&GlobalTransform>,
     mut fx: ResMut<Effects>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
     time: Res<Time<Real>>,
 ) {
     let dt = time.delta_secs();
@@ -448,6 +461,17 @@ fn act(
                 playing.repeat();
             }
             (p.doing, p.since) = (want, 0.0);
+        }
+        let new = show.who.is().3.to_linear();
+        if p.colour != Some(new)
+            && let Some(mut m) = p.voice.as_ref().and_then(|v| materials.get_mut(v))
+        {
+            // over into the colour of the other voice, and it is that when nearly there
+            let old = p.colour.map_or(new, |_| m.base_color.to_linear());
+            let now = old.mix(&new, (dt * 6.0).min(1.0));
+            let there = (now.to_vec3() - new.to_vec3()).length() < 0.02 || p.colour.is_none();
+            m.base_color = if there { new } else { now }.into();
+            p.colour = if there { Some(new) } else { p.colour };
         }
         let to = voice.letter().map_or(default(), Mouth::of);
         p.mouth.towards(to, 1.0 - (-dt * 22.0).exp());

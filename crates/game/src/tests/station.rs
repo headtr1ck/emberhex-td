@@ -55,8 +55,8 @@ fn a_talk_shows_whoever_speaks() {
     g.tap(Act::Go(Screen::Archive));
     g.tap(Act::Replay(0));
     let lines = NOTES[0].lines;
-    for n in 0..lines.len() {
-        assert_eq!(g.get::<Station>().show.map(|s| (s.who, s.near)), Some((lines[n].0, true)));
+    for (who, _) in lines {
+        assert_eq!(g.get::<Station>().show.map(|s| (s.who, s.near)), Some((*who, true)));
         lit(&mut g);
         g.tap(Act::Hear);
     }
