@@ -128,6 +128,18 @@ impl Step {
         }
     }
 
+    /// When a whole part is there, or always, if that isn't for its name to say: what hangs on a part comes and goes with it.
+    pub(crate) fn part(name: &str) -> Self {
+        let number = |s: &str| s.parse::<u8>().is_ok();
+        let whole = !name.ends_with("_mesh")
+            && name.rsplit_once('_').is_some_and(|(before, n)| {
+                let whole = ["level", "until", "form", "path"].iter().any(|w| before.ends_with(w));
+                let end = before.rsplit_once('_').is_some_and(|(before, path)| number(path) && before.ends_with("end"));
+                number(n) && (whole || end)
+            });
+        if whole { Self::of(name) } else { Self::Always }
+    }
+
     pub(crate) fn there(self, level: u8, form: u8) -> bool {
         match self {
             Self::Always => true,
@@ -216,14 +228,9 @@ fn find_parts(
             continue;
         }
         let step = Step::of(name);
-        // (what hangs on a part comes and goes with it)
         let number = |s: &str| s.parse::<u8>().is_ok();
-        let last = name.rsplit_once('_').is_some_and(|(before, n)| {
-            let whole = ["level", "until", "form", "path"].iter().any(|w| before.ends_with(w));
-            let end = before.rsplit_once('_').is_some_and(|(before, path)| number(path) && before.ends_with("end"));
-            number(n) && (whole || end)
-        });
-        if step != Step::Always && last {
+        let last = Step::part(name) != Step::Always;
+        if last {
             parts.steps.push((e, step));
         } else if name == "head" {
             mount.head = Some((e, at.translation));

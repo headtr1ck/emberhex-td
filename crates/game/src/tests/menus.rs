@@ -74,6 +74,7 @@ fn the_back_key_leads_out_of_everywhere() {
     assert_eq!(g.screen(), Screen::Archive, "out of a talk");
     g.tap(Act::Go(Screen::Menu));
     g.tap(Act::Go(Screen::Workshop));
+    g.tap(Act::Choose(0));
     g.tap(Act::ShowTower(Tower::Pulse));
     g.key(KeyCode::Escape);
     assert_eq!(g.screen(), Screen::Workshop, "a sheet is closed first");

@@ -62,6 +62,10 @@ pub enum Act {
     Buy(usize),
     Refund,
     Bench(Bench),
+    /// What is to lie on the bench, by its place among all.
+    Choose(usize),
+    /// Somebody in a room is asked to say something.
+    Ask,
     Master(Tower),
     Raise(Power),
     Set(Setting, i8),

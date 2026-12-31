@@ -189,6 +189,13 @@ third final form) and further ranks of the powers. All of it comes to about 14,0
 Stars buy research: ten small improvements in five steps each, which can be taken back and spent
 anew at any time. Every level can be won without any.
 
+The **workshop** is three rooms with somebody in each: Reyes' tech lab and Dr. Nwosu's bio lab on the ship, and the
+command cockpit of the station, where Tally is. What is chosen lies before them: the tower as it looks at the level that
+fits its mastery, one of the dead for each subject of research, a power as a picture of light. They say a word about
+it, are glad when something works, tell what is new when one comes in, and more when touched (`talk.rs`; nothing is said
+before its time in the story). The talks between the levels show the same people from close by; the Hive and what lies
+below speak through Tally. How rooms and people are made: `docs/models.md`.
+
 ## Balance
 
 It is measured, not guessed:

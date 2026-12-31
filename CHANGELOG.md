@@ -7,6 +7,12 @@ that of its release.
 
 ### New
 
+- **The workshop is a place now, with people in it.** Reyes works on your towers in the tech lab: the one you
+  choose turns on the bench, looks as good as you have made it, and Reyes has something to say about it. In the bio lab
+  Dr. Nwosu has one of the dead on her table for each subject of research, and from the command cockpit, high
+  over the canyons, Tally shows your powers as light. All of them tell what is new, and more when you touch them.
+- **You see who talks to you.** In the talks between the levels whoever speaks is there in person, in the
+  room they are in, and their lips move.
 - **New music** for the menu, the deep, the ice and the bosses. After a boss the music of the place goes on
   where it was, and the notes that call a wave are in tune with it.
 - **The lance from the sky never hits twice the same way:** its fireball rises as a mushroom, shoots up as a

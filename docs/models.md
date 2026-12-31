@@ -150,6 +150,31 @@ The script measures the body by rays from all sides, so a changed creature only 
 again, and a new kind a line in its table `BODIES`. Then `tools/icons.py -- alphas` makes the portraits.
 What the pieces are made of stands twice, in the script for the portraits and in `dress.rs` for the game.
 
+## The station
+
+The workshop and the talks of the story take place in three rooms, 1 unit = 1 metre. Everything in them is as a
+model names it, `station.rs` only puts it together. There is no tone mapping in the rooms: a texture appears as it is
+stored.
+
+**Rooms** (`room_tech`, `room_bio`, `room_command`): lit in Blender, their light baked into textures of unlit
+materials. Phone held upright: the upper half is seen, a box with what is said covers 50 to 60% of the height,
+panels all below. Up to 60,000 triangles, 12 materials, two textures of 2048. The animation `room` repeats.
+
+| Named point | What the game does with it |
+|---|---|
+| `camera`, `camera_near` | The whole room, and whoever speaks from close by. Forward is their own -z, up +y, in the exported file; 45 degrees from top to bottom |
+| `stand` | Somebody stands here and looks where it points. `tally` instead for the one who hangs from the ceiling |
+| `bench` | What is worked on: a tower in its own size, a creature 1 long, both times the scale of this point |
+| `lamp_0`, … | A live lamp for them and what lies there, with `r`, `g`, `b` and `power` (watts, as in Blender) |
+| `fx_0`, `fx_1` | Sparks come from here when something was made better |
+| `holo_lance`, … | The picture of a power, shown while it is chosen |
+| `only_station`, `only_ship` | Seen only where Tally is, or only on the bridge of the ship, which is the same room with Captain Varga in it |
+
+**People** (`reyes`, `nwosu`, `varga`, and `tally`, who is a machine): up to 25,000 triangles and 60 bones, lit by the
+lamps. They stand on z = 0 and face +y. Animations `idle`, `talk`, `work` (repeating) and `glad` (once), which go over into
+each other. The game moves their faces by the shape keys `open`, `wide`, `round` (the lips follow the letters that
+are typed), `smile`, `blink` and `brows`.
+
 ## Places
 
 Also where they come from, still things, baked, up to 8,000 triangles:

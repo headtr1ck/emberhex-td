@@ -16,7 +16,9 @@ use crate::hud::{self, Hud, traits, wide};
 use crate::models::Models;
 use crate::save::Progress;
 use crate::sound::Sounds;
-use crate::story;
+use crate::station::{Show, Station, Thing};
+use crate::story::{self, Voice, Who};
+use crate::talk;
 use crate::ui::*;
 use crate::workshop::{self, Bench};
 
@@ -26,6 +28,9 @@ pub struct Nav {
     pub sector: usize,
     pub level: usize,
     bench: Bench,
+    /// What lies on each of them, and how often somebody was asked for a word.
+    chosen: [usize; 3],
+    asked: usize,
     detail: Option<Detail>,
     /// The talk that is shown, how far it has got, and where it leads.
     note: usize,
@@ -55,6 +60,8 @@ impl Default for Nav {
             sector: 0,
             level: 0,
             bench: Bench::Towers,
+            chosen: [0; 3],
+            asked: 0,
             detail: None,
             note: 0,
             line: 0,
@@ -151,6 +158,7 @@ fn act(
     keys: Res<ButtonInput<KeyCode>>,
     mut exit: MessageWriter<AppExit>,
     time: Res<Time<Real>>,
+    (mut voice, mut station): (ResMut<Voice>, ResMut<Station>),
 ) {
     if nav.trial > 0.0 {
         nav.trial -= time.delta_secs();
@@ -185,6 +193,9 @@ fn act(
                 }
                 nav.screen = screen;
                 nav.detail = None;
+                if screen == Screen::Workshop {
+                    nav.enter(&progress, &mut voice);
+                }
             }
             Act::Continue => {
                 nav.level = progress.won().min(LEVELS.len() - 1);
@@ -225,13 +236,23 @@ fn act(
                     progress.perks.ranks[i] += 1;
                     progress.save();
                     sounds.play("upgrade");
+                    station.cheer = true;
+                    voice.say(talk::studied(progress.perks.ranks[i]));
                 }
-                _ => sounds.play("refuse"),
+                _ => {
+                    sounds.play("refuse");
+                    voice.say(talk::TOO_DEAR[Bench::Research as usize]);
+                }
             },
             Act::Refund => {
+                if progress.perks.spent() == 0 {
+                    sounds.play("refuse");
+                    continue;
+                }
                 progress.perks.ranks = default();
                 progress.save();
                 sounds.play("sell");
+                voice.say(talk::RETURNED);
             }
             Act::Set(what, by) => {
                 let s = &mut progress.settings;
@@ -254,17 +275,32 @@ fn act(
             }
             Act::Bench(b) => {
                 nav.bench = b;
-                nav.top = true;
+                nav.enter(&progress, &mut voice);
+            }
+            Act::Choose(i) => {
+                let b = nav.bench;
+                nav.chosen[b as usize] = i.min(b.many() - 1);
+                voice.say(b.about(nav.chosen[b as usize], &progress));
+            }
+            Act::Ask => {
+                voice.say(talk::remark(nav.bench, &progress, nav.asked));
+                nav.asked += 1;
             }
             Act::Master(t) => {
                 let done = progress.master(t);
                 progress.save();
                 sounds.play(if done { "upgrade" } else { "refuse" });
+                station.cheer = done;
+                let dear = talk::TOO_DEAR[Bench::Towers as usize];
+                voice.say(if done { talk::mastered(progress.perks.mastered(t)) } else { dear });
             }
             Act::Raise(p) => {
                 let done = progress.raise(p);
                 progress.save();
                 sounds.play(if done { "upgrade" } else { "refuse" });
+                station.cheer = done;
+                let dear = talk::TOO_DEAR[Bench::Powers as usize];
+                voice.say(if done { talk::raised(progress.perks.power(p) + 1) } else { dear });
             }
             Act::ShowTower(t) => nav.detail = Some(Detail::Tower(t)),
             Act::ShowEnemy(e) => nav.detail = Some(Detail::Enemy(e)),
@@ -328,6 +364,52 @@ fn act(
     }
 }
 
+impl Nav {
+    /// Into the room of the bench: what is new lies there, and somebody says hello.
+    fn enter(&mut self, progress: &Progress, voice: &mut Voice) {
+        if let Some(new) = self.bench.news(progress) {
+            self.chosen[self.bench as usize] = new;
+        }
+        voice.say(talk::greeting(self.bench, progress));
+    }
+}
+
+/// Which room is to be seen, and what lies there; and whoever speaks in a talk begins to.
+fn visit(
+    nav: Res<Nav>,
+    progress: Res<Progress>,
+    mut station: ResMut<Station>,
+    mut voice: ResMut<Voice>,
+    mut last: Local<Option<(usize, usize)>>,
+) {
+    let line = (nav.screen == Screen::Story).then_some((nav.note, nav.line));
+    let said = line.and_then(|(note, line)| story::NOTES[note].lines.get(line));
+    if *last != line {
+        *last = line;
+        if let Some((_, text)) = said {
+            voice.say(*text);
+        }
+    }
+    let want = match nav.screen {
+        Screen::Workshop => {
+            let chosen = nav.chosen[nav.bench as usize];
+            Some(Show { who: nav.bench.is().0, near: false, thing: nav.bench.shows(chosen, &progress) })
+        }
+        Screen::Story => said.map(|(who, _)| {
+            let thing = match who {
+                Who::Reyes => Some(Thing::Tower(Tower::Pulse, 3, 0)),
+                Who::Nwosu => Some(Thing::Dead(Enemy::Crawler)),
+                _ => None,
+            };
+            Show { who: *who, near: true, thing }
+        }),
+        _ => None,
+    };
+    if station.show != want {
+        station.show = want;
+    }
+}
+
 /// So many seconds the music of a boss goes on after the last one is gone: the next may be close behind.
 const AFTERWARDS: f32 = 5.0;
 
@@ -362,6 +444,7 @@ fn draw(
     roots: Query<Entity, Or<(With<Root>, With<Hud>)>>,
     lists: Query<&ScrollPosition, With<Scrolls>>,
     art: Res<Art>,
+    voice: Res<Voice>,
 ) {
     if !nav.dirty {
         return;
@@ -388,9 +471,17 @@ fn draw(
     let veil = match nav.screen {
         Screen::Menu => Color::srgba(0.02, 0.015, 0.05, 0.18),
         Screen::Loading => NIGHT,
+        // there is a room to look at
+        Screen::Workshop | Screen::Story => Color::NONE,
         _ => Color::srgba(0.025, 0.02, 0.06, 0.93),
     };
     commands.spawn((Root, whole, BackgroundColor(veil))).with_children(|root| {
+        if matches!(nav.screen, Screen::Workshop | Screen::Story) {
+            // so that one can read what stands before the room
+            let top = Node { position_type: PositionType::Absolute, width: percent(100), height: px(150), ..default() };
+            let dark = [(0.0, 0.85), (60.0, 0.55), (100.0, 0.0)].map(|(at, a)| ColorStop::percent(NIGHT.with_alpha(a), at));
+            root.spawn((top, BackgroundGradient::from(LinearGradient::to_bottom(dark.to_vec())), Pickable::IGNORE));
+        }
         let page = Node {
             width: percent(100),
             max_width: px(470),
@@ -403,9 +494,9 @@ fn draw(
             Screen::Menu => menu(p, &art, &progress),
             Screen::Levels => levels(p, &art, &progress, &nav),
             Screen::Briefing => briefing(p, &art, &progress, &nav, at),
-            Screen::Workshop => workshop::draw(p, &art, &progress, nav.bench, at),
+            Screen::Workshop => workshop::draw(p, &art, &progress, nav.bench, nav.chosen[nav.bench as usize], &voice),
             Screen::Archive => archive(p, &art, &progress, nav.talks, at),
-            Screen::Story => story::draw(p, &art, nav.note, nav.line),
+            Screen::Story => story::draw(p, &art, &voice, nav.note, nav.line),
             Screen::Settings => settings(p, &art, &progress, at),
             Screen::Battle => {}
         });
@@ -799,7 +890,7 @@ fn archive(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, talks: 
     list(p, at, 0.0).with_children(|l| {
         let grid = fixed(Node { flex_wrap: FlexWrap::Wrap, row_gap: px(10), justify_content: JustifyContent::Center, ..row(10.0) });
         // known is whoever came in a level that is open
-        let known = |e: Enemy| LEVELS[..=progress.won().min(LEVELS.len() - 1)].iter().any(|l| l.enemies().contains(&e));
+        let known = |e: Enemy| progress.met(e);
         let met = ENEMIES.into_iter().filter(|e| known(*e)).count();
         l.spawn((
             art.text(format!("{met} of {} met. Touch one to read about it.", ENEMIES.len()), 15.0, DIM),
@@ -970,5 +1061,5 @@ fn settings(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Ve
 }
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Nav>().add_systems(Update, ((loaded, act, tune, draw).chain().before(crate::battle::Advance), beckon));
+    app.init_resource::<Nav>().add_systems(Update, ((loaded, act, visit, tune, draw).chain().before(crate::battle::Advance), beckon));
 }

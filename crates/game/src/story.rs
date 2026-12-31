@@ -22,7 +22,7 @@ use Who::*;
 
 impl Who {
     /// Name, what they do, their picture and their colour.
-    fn is(self) -> (&'static str, &'static str, &'static str, Color) {
+    pub fn is(self) -> (&'static str, &'static str, &'static str, Color) {
         match self {
             Varga => ("Varga", "captain of the Long Patience", "who_captain", GOLD),
             Reyes => ("Reyes", "ship's engineer", "who_engineer", THEIRS),
@@ -469,15 +469,42 @@ pub fn leads(breed: Breed) -> &'static str {
     }
 }
 
-/// Letters that come one after the other.
-#[derive(Component)]
-struct Typed {
-    full: String,
+/// What is being said now, letter by letter. It is one voice: nobody talks into what another says.
+#[derive(Resource, Default)]
+pub struct Voice {
+    text: String,
     shown: f32,
 }
 
+impl Voice {
+    pub fn say(&mut self, text: impl Into<String>) {
+        (self.text, self.shown) = (text.into(), 0.0);
+    }
+    pub fn speaks(&self) -> bool {
+        self.shown < self.text.chars().count() as f32
+    }
+    /// The letter that is heard now.
+    pub fn letter(&self) -> Option<char> {
+        self.text.chars().nth(self.shown as usize)
+    }
+}
+
+/// Shows what the voice says, as far as it has got.
+#[derive(Component)]
+struct Typed;
+
+/// What is said now. The rest is there already, but can't be seen: so nothing moves while it is typed.
+pub fn spoken(p: &mut ChildSpawnerCommands, art: &Art, voice: &Voice, size: f32) {
+    let at = voice.text.char_indices().nth(voice.shown as usize).map_or(voice.text.len(), |c| c.0);
+    let (said, rest) = voice.text.split_at(at);
+    p.spawn((art.text(said, size, INK), Typed)).with_children(|s| {
+        let font = TextFont { font: art.medium.clone().into(), font_size: FontSize::Px(size), ..default() };
+        s.spawn((TextSpan::new(rest), font, TextColor(Color::NONE)));
+    });
+}
+
 /// A talk, as far as it has got.
-pub fn draw(p: &mut ChildSpawnerCommands, art: &Art, note: usize, line: usize) {
+pub fn draw(p: &mut ChildSpawnerCommands, art: &Art, voice: &Voice, note: usize, line: usize) {
     let n = &NOTES[note];
     let last = line + 1 >= n.lines.len();
     let when = match n.before {
@@ -485,12 +512,25 @@ pub fn draw(p: &mut ChildSpawnerCommands, art: &Art, note: usize, line: usize) {
         b if b <= 70 => format!("BEFORE LEVEL {b}"),
         _ => "AFTERWARDS".into(),
     };
+    let shadow = || TextShadow { offset: Vec2::new(0.0, 2.0), color: Color::srgba(0.0, 0.0, 0.0, 0.8) };
     p.spawn((Node { flex_shrink: 0.0, margin: UiRect::top(px(8)), ..column(0.0) }, Pickable::IGNORE)).with_children(|c| {
-        c.spawn(art.strong(when, 14.0, DIM));
-        c.spawn(art.strong(n.title, 30.0, INK));
+        c.spawn((art.strong(when, 14.0, DIM), shadow()));
+        c.spawn((art.strong(n.title, 30.0, INK), shadow()));
     });
-    let talk = Node { flex_grow: 1.0, flex_basis: px(0), min_height: px(0), justify_content: JustifyContent::FlexEnd, ..column(14.0) };
-    p.spawn((Node { overflow: Overflow::clip(), ..talk }, Pickable::IGNORE)).with_children(|t| {
+    // above is whoever speaks, below what was said
+    p.spawn((Node { flex_grow: 1.0, ..default() }, Pickable::IGNORE));
+    let talk = Node {
+        max_height: percent(46),
+        min_height: px(110),
+        flex_shrink: 0.0,
+        padding: UiRect::all(px(14)),
+        border: UiRect::all(px(1)),
+        border_radius: cut(14.0),
+        justify_content: JustifyContent::FlexEnd,
+        ..column(14.0)
+    };
+    let back = (BackgroundColor(Color::srgba(0.03, 0.03, 0.075, 0.84)), BorderColor::all(EDGE));
+    p.spawn((Node { overflow: Overflow::clip(), ..talk }, back, Pickable::IGNORE)).with_children(|t| {
         let mut before = None;
         for (i, (who, text)) in n.lines.iter().take(line + 1).enumerate() {
             let (name, does, icon, colour) = who.is();
@@ -526,11 +566,7 @@ pub fn draw(p: &mut ChildSpawnerCommands, art: &Art, note: usize, line: usize) {
                         });
                     }
                     if now {
-                        // the rest is there already, but can't be seen: so nothing moves while it is typed
-                        c.spawn((art.text("", 17.0, INK), Typed { full: (*text).into(), shown: 0.0 })).with_children(|s| {
-                            let font = TextFont { font: art.medium.clone().into(), font_size: FontSize::Px(17.0), ..default() };
-                            s.spawn((TextSpan::new(*text), font, TextColor(Color::NONE)));
-                        });
+                        spoken(c, art, voice, 17.0);
                     } else {
                         c.spawn(art.text(*text, 17.0, DIM));
                     }
@@ -551,27 +587,32 @@ pub fn draw(p: &mut ChildSpawnerCommands, art: &Art, note: usize, line: usize) {
     });
 }
 
+/// So many letters a second: slow enough to see lips move, fast enough not to wait for them.
+const PACE: f32 = 44.0;
+
 fn type_on(
-    mut texts: Query<(&mut Typed, &mut Text, &Children)>,
+    mut voice: ResMut<Voice>,
+    mut texts: Query<(&mut Text, &Children), With<Typed>>,
     mut spans: Query<&mut TextSpan>,
     time: Res<Time<Real>>,
     mut sounds: ResMut<Sounds>,
 ) {
-    for (mut t, mut text, children) in &mut texts {
-        let whole = t.full.chars().count() as f32;
-        if t.shown >= whole {
-            continue;
-        }
-        t.shown = (t.shown + time.delta_secs() * 62.0).min(whole);
-        let at = t.full.char_indices().nth(t.shown as usize).map_or(t.full.len(), |c| c.0);
-        text.0 = t.full[..at].into();
-        if let Some(mut rest) = children.first().and_then(|c| spans.get_mut(*c).ok()) {
-            rest.0 = t.full[at..].into();
-        }
-        sounds.play("type");
+    // (what nobody sees isn't said)
+    if !voice.speaks() || texts.is_empty() {
+        return;
     }
+    let whole = voice.text.chars().count() as f32;
+    voice.shown = (voice.shown + time.delta_secs() * PACE).min(whole);
+    let at = voice.text.char_indices().nth(voice.shown as usize).map_or(voice.text.len(), |c| c.0);
+    for (mut text, children) in &mut texts {
+        text.0 = voice.text[..at].into();
+        if let Some(mut rest) = children.first().and_then(|c| spans.get_mut(*c).ok()) {
+            rest.0 = voice.text[at..].into();
+        }
+    }
+    sounds.play("type");
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, type_on);
+    app.init_resource::<Voice>().add_systems(Update, type_on);
 }

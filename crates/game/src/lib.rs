@@ -24,8 +24,10 @@ mod save;
 mod script;
 mod shells;
 mod sound;
+mod station;
 mod story;
 mod strike;
+mod talk;
 #[cfg(test)]
 mod tests;
 mod ui;
@@ -96,6 +98,7 @@ fn app(engine: PluginGroupBuilder) -> App {
         .add_plugins((
             ui::plugin,
             menus::plugin,
+            station::plugin,
             story::plugin,
             battle::plugin,
             view::plugin,

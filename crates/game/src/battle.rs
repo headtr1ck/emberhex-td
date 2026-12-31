@@ -16,6 +16,7 @@ use crate::board::{self, OnField};
 use crate::effects::Effects;
 use crate::save::Progress;
 use crate::sound::Sounds;
+use crate::station::Station;
 
 #[derive(Resource)]
 pub struct Battle {
@@ -183,10 +184,14 @@ fn entertain(sim: &mut Sim, bot: &mut Bot) {
     }
 }
 
-fn advance(battle: Option<ResMut<Battle>>, time: Res<Time>) {
+fn advance(battle: Option<ResMut<Battle>>, station: Res<Station>, time: Res<Time>) {
     let Some(mut battle) = battle else { return };
     let b = &mut *battle;
     b.events.clear();
+    // nobody looks at the field from inside the station
+    if station.show.is_some() {
+        return;
+    }
     let dt = time.delta_secs().min(0.1);
     b.hurt = (b.hurt - dt).max(0.0);
     if let Some((_, _, left)) = &mut b.boss {

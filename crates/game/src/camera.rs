@@ -18,6 +18,8 @@ use crate::battle::Battle;
 use crate::board::{BIOMES, deep, middle_of_reactor, world};
 use crate::effects::Effects;
 use crate::save::Progress;
+use crate::station::{self, Station};
+use crate::ui::NIGHT;
 
 const FOV: f32 = 26.0;
 pub const PITCH: f32 = 65.0;
@@ -32,6 +34,10 @@ const REACTOR: f32 = 0.85;
 
 /// So many pixels wide is the picture of the field at most, if it needn't be fine.
 const COARSE: u32 = 880;
+
+/// How bright the two lights of the field are.
+const KEY: f32 = 7_000.0;
+const FILL: f32 = 2_600.0;
 
 /// Shows the small picture on the whole screen, and the camera that sees this and the interface.
 #[derive(Component)]
@@ -57,13 +63,13 @@ fn start(mut commands: Commands) {
     ));
     commands.spawn((
         Key,
-        DirectionalLight { illuminance: 7_000.0, shadow_maps_enabled: false, ..default() },
+        DirectionalLight { illuminance: KEY, shadow_maps_enabled: false, ..default() },
         CascadeShadowConfigBuilder { num_cascades: 1, minimum_distance: 1.0, maximum_distance: 60.0, ..default() }.build(),
         Transform::from_xyz(-5.0, 10.0, 3.5).looking_at(Vec3::ZERO, Vec3::Y),
     ));
     commands.spawn((
         Fill,
-        DirectionalLight { illuminance: 2_600.0, shadow_maps_enabled: false, ..default() },
+        DirectionalLight { illuminance: FILL, shadow_maps_enabled: false, ..default() },
         Transform::from_xyz(6.0, 5.0, -7.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
 }
@@ -127,22 +133,32 @@ fn detail(
     commands.entity(e).insert((RenderTarget::Image(small), Fxaa::default()));
     commands.spawn((Enlarged, Camera2d, Camera { order: 1, ..default() }, Msaa::Off));
     let whole = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
-    commands.spawn((Enlarged, ImageNode::new(image), whole, GlobalZIndex(-1), Pickable::IGNORE));
+    commands.spawn((Enlarged, ImageNode::new(image), whole, GlobalZIndex(-2), Pickable::IGNORE));
 }
 
 fn mood(
     battle: Option<Res<Battle>>,
-    mut last: Local<Option<usize>>,
+    station: Res<Station>,
+    mut last: Local<Option<(usize, bool)>>,
     mut clear: ResMut<ClearColor>,
     mut ambient: ResMut<GlobalAmbientLight>,
     mut key: Single<&mut DirectionalLight, With<Key>>,
     mut fill: Single<&mut DirectionalLight, (With<Fill>, Without<Key>)>,
 ) {
     let Some(b) = battle else { return };
-    if *last == Some(b.sector()) {
+    let inside = station.show.is_some();
+    if *last == Some((b.sector(), inside)) {
         return;
     }
-    *last = Some(b.sector());
+    *last = Some((b.sector(), inside));
+    // the sun of the field doesn't shine into the rooms: they have lamps
+    (key.illuminance, fill.illuminance) = if inside { (0.0, 0.0) } else { (KEY, FILL) };
+    if inside {
+        clear.0 = NIGHT;
+        ambient.color = Color::srgb(0.80, 0.88, 1.0);
+        ambient.brightness = 140.0;
+        return;
+    }
     let m = &BIOMES[b.sector()];
     let c = |v: Vec3| Color::linear_rgb(v.x, v.y, v.z);
     clear.0 = c(m.sky);
@@ -205,7 +221,8 @@ fn place(
     battle: Option<Res<Battle>>,
     window: Single<&Window>,
     scale: Res<UiScale>,
-    mut camera: Single<&mut Transform, With<Camera3d>>,
+    camera: Single<(&mut Transform, &mut Projection, &mut Tonemapping), With<Camera3d>>,
+    (station, sets, places): (Res<Station>, Query<&station::Set>, Query<&GlobalTransform, Without<Camera3d>>),
     mut fx: ResMut<Effects>,
     progress: Res<Progress>,
     time: Res<Time>,
@@ -214,6 +231,19 @@ fn place(
 ) {
     let size = Vec2::new(window.width(), window.height());
     if size.x < 1.0 || size.y < 1.0 {
+        return;
+    }
+    let (mut camera, mut eye, mut tones) = camera.into_inner();
+    let inside = station::eye(&station, &sets, &places);
+    // the rooms are painted as they are to be seen
+    let want = if inside.is_some() { Tonemapping::Linear } else { Tonemapping::AcesFitted };
+    if *tones != want {
+        *tones = want;
+        let (fov, near) = if inside.is_some() { (station::FOV, 0.05) } else { (FOV, 1.0) };
+        *eye = Projection::from(PerspectiveProjection { fov: fov.to_radians(), near, far: 200.0, ..default() });
+    }
+    if let Some(at) = inside {
+        *camera = at;
         return;
     }
     let Some(b) = battle else { return };
@@ -237,7 +267,7 @@ fn place(
         let s = fx.shake * fx.shake * 0.22;
         at.translation += fx.any() * s;
     }
-    **camera = at;
+    *camera = at;
 }
 
 pub fn plugin(app: &mut App) {

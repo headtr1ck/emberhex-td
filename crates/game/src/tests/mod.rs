@@ -23,6 +23,7 @@ mod script;
 mod settings;
 mod shown;
 mod sound;
+mod station;
 mod story;
 mod tubes;
 mod workshop;
