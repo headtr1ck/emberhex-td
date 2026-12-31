@@ -1,5 +1,15 @@
 //! What has to be done for particular devices, and what is kept when the game dies.
 
+use std::collections::VecDeque;
+use std::fmt::{Debug, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use bevy::log::LogPlugin;
+use bevy::log::tracing::field::{Field, Visit};
+use bevy::log::tracing::{Event, Subscriber};
+use bevy::log::tracing_subscriber::Layer;
+use bevy::log::tracing_subscriber::layer::Context;
 use bevy::prelude::*;
 use bevy::render::batching::gpu_preprocessing::{GpuPreprocessingMode, GpuPreprocessingSupport};
 use bevy::render::{RenderApp, RenderStartup, init_gpu_resource};
@@ -33,16 +43,84 @@ impl Plugin for PlainMeshes {
     }
 }
 
-/// On Android, the words of a panic are kept for `MainActivity`, which shows them at the next start.
-pub fn keep_panics() {
+/// The last things that were logged, for the report.
+static RECENT: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
+const LINES: usize = 60;
+
+struct Keep;
+
+struct Words(String);
+
+impl Visit for Words {
+    fn record_debug(&mut self, field: &Field, value: &dyn Debug) {
+        if field.name() == "message" {
+            self.0 = format!("{value:?} {}", self.0);
+        } else if !field.name().starts_with("log.") {
+            let _ = write!(self.0, "{}={value:?} ", field.name());
+        }
+    }
+}
+
+impl<S: Subscriber> Layer<S> for Keep {
+    fn on_event(&self, event: &Event<'_>, _: Context<'_, S>) {
+        let mut words = Words(String::new());
+        event.record(&mut words);
+        let line = format!("{} {}: {}", event.metadata().level(), event.metadata().target(), words.0.trim_end());
+        if let Ok(mut recent) = RECENT.lock() {
+            // the same complaint each frame says no more than one
+            if recent.back() != Some(&line) {
+                recent.push_back(line);
+            }
+            while recent.len() > LINES {
+                recent.pop_front();
+            }
+        }
+    }
+}
+
+pub fn log() -> LogPlugin {
+    LogPlugin { custom_layer: |_| Some(Box::new(Keep)), ..default() }
+}
+
+/// Where the reason is written if the game gives up. `MainActivity` shows it at the next start.
+fn trouble() -> Option<PathBuf> {
     #[cfg(target_os = "android")]
     {
-        let Some(path) = bevy::android::ANDROID_APP.get().and_then(|a| a.internal_data_path()) else { return };
-        let usual = std::panic::take_hook();
-        std::panic::set_hook(Box::new(move |info| {
-            let thread = std::thread::current();
-            let _ = std::fs::write(path.join("panic.txt"), format!("{}: {info}", thread.name().unwrap_or("a thread")));
-            usual(info);
-        }));
+        bevy::android::ANDROID_APP.get()?.internal_data_path().map(|p| p.join("trouble.txt"))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        std::env::var_os("GAME3_TROUBLE").map(Into::into)
+    }
+}
+
+/// One trouble often makes another: the first comes first, and not more than a few are kept.
+fn note(path: &Path, what: &str) {
+    let mut all = std::fs::read_to_string(path).unwrap_or_default();
+    if all.len() > 20_000 {
+        return;
+    }
+    let recent: Vec<String> = RECENT.lock().map(|mut r| r.drain(..).collect()).unwrap_or_default();
+    let _ = write!(all, "{what}\n\nlast in the log:\n{}\n\n", recent.join("\n"));
+    let _ = std::fs::write(path, all);
+}
+
+/// Runs the game, and keeps the reason if it ends in any other way than it should.
+pub fn watch(game: impl FnOnce() -> AppExit) {
+    let Some(path) = trouble() else {
+        game();
+        return;
+    };
+    let usual = std::panic::take_hook();
+    let at = path.clone();
+    std::panic::set_hook(Box::new(move |info| {
+        let thread = std::thread::current();
+        let trace = std::backtrace::Backtrace::force_capture().to_string();
+        let trace: Vec<&str> = trace.lines().take(80).collect();
+        note(&at, &format!("panic in {}: {info}\n{}", thread.name().unwrap_or("a thread"), trace.join("\n")));
+        usual(info);
+    }));
+    if let AppExit::Error(code) = game() {
+        note(&path, &format!("the game gave up, code {code}"));
     }
 }

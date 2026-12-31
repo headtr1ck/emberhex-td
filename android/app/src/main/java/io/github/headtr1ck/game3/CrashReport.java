@@ -26,8 +26,10 @@ final class CrashReport {
             case ApplicationExitInfo.REASON_ANR:
             case ApplicationExitInfo.REASON_INITIALIZATION_FAILURE:
                 return true;
-            case ApplicationExitInfo.REASON_LOW_MEMORY:
             case ApplicationExitInfo.REASON_SIGNALED:
+                // 9 is how the game ends itself, and how Android ends what it needs no longer
+                return exit.getStatus() != 9;
+            case ApplicationExitInfo.REASON_LOW_MEMORY:
                 // quite usual for a game that waits in the background
                 return exit.getImportance() <= RunningAppProcessInfo.IMPORTANCE_FOREGROUND;
             default:
@@ -35,6 +37,12 @@ final class CrashReport {
         }
     }
 
+    /** What the game itself wrote before it ended. */
+    static File note(Context context) {
+        return new File(context.getFilesDir(), "trouble.txt");
+    }
+
+    /** `exit` is null if Android knows of no crash. */
     static String write(Context context, ApplicationExitInfo exit) {
         StringBuilder out = new StringBuilder();
         try {
@@ -44,21 +52,35 @@ final class CrashReport {
             out.append("Emberhex\n");
         }
         out.append(Build.MODEL).append(", Android ").append(Build.VERSION.RELEASE).append(", ").append(Build.ID).append('\n');
+        if (exit != null) {
+            describe(exit, out);
+        }
+        File note = note(context);
+        try {
+            if (note.exists()) {
+                out.append('\n').append(new Date(note.lastModified())).append('\n');
+                out.append(new String(Files.readAllBytes(note.toPath()), StandardCharsets.UTF_8));
+                note.delete();
+            }
+        } catch (IOException e) {
+            out.append("\nthe note can't be read: ").append(e).append('\n');
+        }
+        if (exit != null) {
+            trace(exit, out);
+        }
+        return out.toString();
+    }
+
+    private static void describe(ApplicationExitInfo exit, StringBuilder out) {
         out.append(new Date(exit.getTimestamp())).append('\n');
         out.append("reason ").append(exit.getReason()).append(", status ").append(exit.getStatus());
         out.append(", memory ").append(exit.getRss() / 1024).append(" MB\n");
         if (exit.getDescription() != null) {
             out.append(exit.getDescription()).append('\n');
         }
-        File panic = new File(context.getFilesDir(), "panic.txt");
-        try {
-            if (panic.exists()) {
-                out.append("\npanic in ").append(new String(Files.readAllBytes(panic.toPath()), StandardCharsets.UTF_8)).append('\n');
-                panic.delete();
-            }
-        } catch (IOException e) {
-            out.append("\npanic.txt can't be read: ").append(e).append('\n');
-        }
+    }
+
+    private static void trace(ApplicationExitInfo exit, StringBuilder out) {
         try (InputStream trace = exit.getTraceInputStream()) {
             if (trace != null) {
                 byte[] bytes = all(trace);
@@ -71,7 +93,6 @@ final class CrashReport {
         } catch (Exception e) {
             out.append("\nthe trace can't be read: ").append(e).append('\n');
         }
-        return out.toString();
     }
 
     private static byte[] all(InputStream in) throws IOException {
