@@ -75,8 +75,16 @@ def bearded(q):
     lip = np.hypot(q[:, 0] / 0.031, (q[:, 2] + 0.0805) / 0.0135)
     edge = np.interp(a, [0, 0.012, 0.03, 0.045, 0.06, 0.075], [-0.060, -0.060, -0.064, -0.066, -0.052, -0.020])
     k = step(edge + 0.006, edge - 0.012, q[:, 2]) * step(0.95, 1.25, lip) * step(-0.145, -0.118, q[:, 2]) * (0.55 + 0.45 * step(-0.085, -0.11, q[:, 2]))
-    return k * (q[:, 1] > -0.085)
+    return k * step(-0.078, -0.052, q[:, 1])
 
+
+def slim(v, neck):
+    """The neck widens towards the shoulders; the collar lies close to it there, so it stays slim instead."""
+    d = (v - (neck + [0, 0.045, -0.012])) @ (np.array([0, 0.42, 1.0]) / math.hypot(1, 0.42))
+    wide = 0.074 - 0.016 * step(0.045, -0.005, d)
+    x, start = np.abs(v[:, 0]), wide - 0.018
+    x = np.where((x > start) & (d < 0.045), start + 0.018 * np.tanh((x - start) / 0.018), x)
+    return np.column_stack([np.sign(v[:, 0]) * x, v[:, 1:]])
 
 def stubble(h, surface, mat):
     """Short hairs over jaw, lip and throat, dense enough to be a shadow."""
@@ -103,7 +111,7 @@ def stubble(h, surface, mat):
 
 def person():
     h = human()
-    h.moves = settle(h, lids=0.04, warm=0.08)
+    h.moves = settle(h, lids=0.04, warm=0.08, shut=0.30)
     m = marks(h)
     e = m["r-eye"]
     p = Person("reyes", h, Bones(h))
@@ -114,7 +122,7 @@ def person():
     grey = (base @ [0.3, 0.5, 0.2])[..., None]
     base = np.clip((grey + (base - grey) * 1.22) * [0.97, 0.90, 0.86], 0, 1)
     flesh = painted("flesh", image=picture("skin", base), bump=picture("rough", rough, False), relief=0.0012, grain=(1400, 0.00012))
-    soot = (0.50, 0.44, 0.40)
+    oil = (0.17, 0.16, 0.17)
     spots = (
         ((0, e[1] + 0.055, e[2] - 0.040), (0.022, 0.025, 0.018), (1.12, 0.88, 0.84)),
         ((0.047, e[1] + 0.01, e[2] - 0.042), (0.026, 0.03, 0.020), (1.14, 0.88, 0.82)),
@@ -127,20 +135,26 @@ def person():
 
     def smudges(v):
         c = np.ones((len(v), 3))
-        for at, r, k in (((0.052, 0.018, -0.030), (0.024, 0.03, 0.009), 1.0), ((0.060, 0.010, -0.045), (0.016, 0.03, 0.006), 0.8), ((-0.030, 0.03, 0.050), (0.020, 0.03, 0.008), 0.6), ((-0.050, 0.02, -0.075), (0.012, 0.03, 0.012), 0.5), ((0.008, 0.06, -0.020), (0.006, 0.03, 0.009), 0.5)):
-            d = (v - [0, e[1], e[2]] - np.array(at)) / np.array(r)
-            near = np.nonzero((np.abs(d) < 2.5).all(1))[0]
-            w = np.array([noise.noise(Vector(v[i]) * 160) * 0.7 + noise.noise(Vector(v[i]) * 420) * 0.4 for i in near])
+        # oil, wiped across the cheek with two fingers
+        q = v - [0, e[1], e[2]]
+        for (x0, z0), (x1, z1), wide, k in (((0.071, -0.036), (0.034, -0.052), 0.0042, 0.85), ((0.064, -0.047), (0.043, -0.057), 0.0034, 0.7), ((-0.044, 0.050), (-0.022, 0.055), 0.0040, 0.7)):
+            way = np.array([x1 - x0, z1 - z0])
+            long = np.linalg.norm(way)
+            t = ((q[:, [0, 2]] - [x0, z0]) @ way) / long**2
+            off = np.abs((q[:, 0] - x0) * way[1] - (q[:, 2] - z0) * way[0]) / long
+            near = np.nonzero((t > -0.3) & (t < 1.3) & (off < wide * 2) & (q[:, 1] > -0.05))[0]
+            w = np.array([noise.noise(Vector((t[i] * 2.5, off[i] * 900, k * 9))) * 0.55 + noise.noise(Vector(v[i]) * 500) * 0.25 for i in near])
             s = np.zeros(len(v))
-            s[near] = np.clip(np.exp(-(d[near] ** 2).sum(1)) * 1.5 + w - 0.25, 0, 1) * k * np.exp(-(d[near] ** 2).sum(1) * 0.5)
-            c *= 1 + (np.array(soot) - 1) * np.minimum(1, s * 1.4)[:, None]
-        c = c * under_hair(v, np.array([0, e[1] - 0.090, e[2] + 0.015]), hairline, (0.22, 0.20, 0.17))
+            s[near] = step(1.0, 0.55, off[near] / wide + 0.5 * w) * step(-0.10, 0.03, t[near]) * step(1.15, 0.35, t[near] + 0.7 * w) * k
+            c *= 1 + (np.array(oil) - 1) * s[:, None]
+        c = c * under_hair(v, np.array([0, e[1] - 0.090, e[2] + 0.015]), hairline, (0.21, 0.21, 0.19))
         beard = bearded(v - [0, e[1], e[2]])[:, None]
         return c * (1 + (np.array([0.66, 0.62, 0.62]) - 1) * beard)
 
     fine_hair = lambda s: fuzz(h, s, np.array([0, e[1] - 0.090, e[2] + 0.015]), hairline, (0.26, 0.16, 0.09), hairs, 3200, spread=3.0, long=0.012)
     extra = [fine_hair, lambda s: brows(h, s, (0.21, 0.13, 0.08), (0.34, 0.215, 0.125), line=((-0.98, 1.27), (-0.25, 1.46), (0.85, 1.66), (1.90, 1.20)), thick=0.0072, long=0.0098, n=330, mat=hairs, width=0.00042), lambda s: stubble(h, s, hairs)]
     light = face(p, h, flesh, spots, extra, count=5400, below=-0.060, paint=smudges)
+    moved(light, slim(points(light), m["neck"]))
 
     for o, shade in hair(h, skull):
         p.part(o, None, "hair", placed=True, bone="head", shades=shade)
@@ -172,12 +186,15 @@ def dress(p, h, m, light):
     p.part(fewer(o, 1050), tinted(fine, c), "cloth", 0.55)
     o = kept(h, shoes)
     o.data.materials.append(painted("boots", (0.24, 0.20, 0.17), grain=(160, 0.0010), stain=(((0.6, 0.5, 0.4), 14, 0.8),)))
-    p.part(fewer(o, 560), o, "leather", 0.30)
+    p.part(fewer(o, 500), o, "leather", 0.30)
 
     # the shirt, seen in the collar only
     shirt = tights(h, lambda c: (c[:, 2] > 1.24) & (np.abs(c[:, 0]) < 0.12) & (c[:, 1] > 0.0), 1, 0.005, "shirt")
     cut(shirt, neck + [0, 0.055, -0.018], (0, 0.5, 1))
     drop(shirt, lambda c: np.abs(c[:, 0]) > 0.030 + 0.062 * step(1.27, 1.42, c[:, 2]))
+    v = points(shirt)
+    k = step(neck[2] - 0.085, neck[2] - 0.040, v[:, 2])[:, None]
+    moved(shirt, v * (1 - k) + slim(v, neck) * k)
     fine = finer(shirt, 2)
     fine.data.materials.append(painted("shirt", SHIRT, grain=(500, 0.0008)))
     p.part(fewer(shirt, 260), fine, "cloth", 0.7)
@@ -208,7 +225,12 @@ def dress(p, h, m, light):
     v = v - n * (0.0022 * np.minimum(1, seam) + 0.003 * middle)[:, None] + n * (0.0014 * band)[:, None]
     moved(fine, v)
     fine.data.materials.append(orange)
-    p.part(fewer(o, 3150), tinted(fine, c), "cloth", 0.72)
+    low = fewer(o, 2880)
+    v = points(low)
+    up = np.array([0, 0.42, 1.0]) / math.hypot(1, 0.42)
+    high = (v - (neck + [0, 0.045, -0.012])) @ up  # nothing of it stands up through the collar
+    moved(low, v - up * (np.maximum(0, high + 0.004) * (np.abs(v[:, 0]) < 0.14))[:, None])
+    p.part(low, tinted(fine, c), "cloth", 0.72)
     coat, legs = tree(o), tree(bpy.data.objects["trousers_low"])
     def add(o, fine, kind, density=0.8, layer="gear", at=None, bone=None, **more):
         w = None if at is None else weights_at(p, o, at)
@@ -217,7 +239,7 @@ def dress(p, h, m, light):
     # a high collar, open, orange inside and out
     up = np.array([0, 0.42, 1.0]) / math.hypot(1, 0.42)
     a = np.linspace(math.radians(30), math.radians(330), 38)
-    band = collar("collar", coat, neck + [0, 0.045, -0.012], up, a, [(0.000, -0.010), (0.003, 0.010), (0.008, 0.032), (0.016, 0.054), (0.018, 0.0575), (0.013, 0.058), (0.007, 0.052), (0.000, 0.028), (-0.006, 0.004)], orange, loops=10)
+    band = collar("collar", coat, neck + [0, 0.045, -0.012], up, a, [(-0.004, -0.034), (0.002, 0.004), (0.008, 0.032), (0.016, 0.054), (0.018, 0.0575), (0.013, 0.058), (0.007, 0.052), (0.000, 0.028), (-0.006, 0.004)], orange, loops=10)
     facing_out(band, neck)
     add(band, finer(band), "cloth", 0.95, "collar")
     zipper = patch("zip", coat, lambda u, t: (0.007 * (u * 2 - 1), 0.5, 1.02 + 0.245 * t), 12, 2, 0.003, painted("zip", (0.55, 0.56, 0.56), grain=(900, 0.0016)), thick=0.003)
@@ -265,7 +287,7 @@ def dress(p, h, m, light):
 
     # harness: over both shoulders, across the chest and down to the belt
     for s in (1, -1):
-        b = webbing("strap", coat, over_shoulder(coat, (s * 0.114, s * 0.128, s * 0.050), hip[2] + 0.065, hip[2] + 0.065, neck[2] - 0.13), 0.036, brown, 0.0040, 24, over=0.006)
+        b = webbing("strap", coat, over_shoulder(coat, (s * 0.114, s * 0.128, s * 0.050), hip[2] + 0.065, hip[2] + 0.065, neck[2] - 0.13), 0.036, brown, 0.0040, 30, over=0.011)
         add(b, None, "leather", 0.72, "straps", ao=0.5)
     b = webbing("strap", coat, [(-0.115, 0.2, 1.235), (-0.05, 0.2, 1.232), (0.05, 0.2, 1.232), (0.115, 0.2, 1.235)], 0.026, brown, 0.0040, 9, over=0.007)
     add(b, None, "leather", 0.72, "straps2", ao=0.5)
