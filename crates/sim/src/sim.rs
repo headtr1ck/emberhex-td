@@ -1131,6 +1131,12 @@ impl Sim {
         self.setup.strength * self.setup.of(wave) * growth_of(kind, wave) * rise.powi(wave.saturating_sub(last) as i32)
     }
 
+    /// The health and the armour of one that comes with this wave, alphas aside.
+    pub fn strong(&self, kind: Enemy, wave: usize) -> (f32, f32) {
+        let (spec, more) = (kind.spec(), self.more(kind, wave));
+        (spec.health * more, spec.armour * more.powf(0.4))
+    }
+
     fn start_wave(&mut self) {
         let wave = self.wave;
         for g in &self.setup.waves[wave].0 {

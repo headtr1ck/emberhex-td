@@ -22,6 +22,7 @@ that of its release.
 - Creatures really walk out of their caves and hives, onto the first hex and not over it. Nothing hits
   them while they still are inside.
 - One sees more of the battle behind the menu.
+- The archive says that armour grows with the waves.
 
 ## 0.2.0 - 2026-12-31
 
