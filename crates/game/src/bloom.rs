@@ -381,6 +381,8 @@ fn move_petals(
         (node.left, node.top) = (px(at.x), px(at.y));
         let chosen = bloom.chosen == Some(petal.0);
         form.scale = Vec2::splat((0.3 + 0.7 * t) * if chosen { 1.13 } else { 1.0 });
+        // while one is looked at, the others make way for the view of the field
+        let pale = if bloom.chosen.is_some() && !chosen { 0.22 } else { 1.0 };
         let can = price(&b, bloom, *choice).is_ok();
         let accent = match choice {
             Choice::Sell => THEIRS,
@@ -394,12 +396,15 @@ fn move_petals(
         };
         for (n, colour) in [fill, line].into_iter().enumerate() {
             if let Some(mut i) = children.get(n).and_then(|c| images.get_mut(*c).ok()) {
-                i.color = colour;
+                i.color = colour.with_alpha(colour.alpha() * pale);
             }
         }
         for e in kids.iter_descendants(children[children.len() - 1]) {
             if let Ok(mut c) = prices.get_mut(e) {
-                c.0 = if can { INK } else { BAD };
+                c.0 = if can { INK } else { BAD }.with_alpha(pale);
+            }
+            if let Ok(mut i) = images.get_mut(e) {
+                i.color.set_alpha(pale);
             }
         }
     }
@@ -425,6 +430,8 @@ fn preview(battle: Option<Res<Battle>>, control: Res<Control>, mut canvas: ResMu
         };
         if let Some((kind, s)) = shown {
             canvas.pool(true, at, s.range * 1.35, CYAN * 0.10);
+            // solid as well, or it is lost on bright ground
+            canvas.ring(false, at + Vec3::Y * 0.02, s.range, 0.12, rgb(0.05, 0.6, 0.95));
             canvas.ring(true, at + Vec3::Y * 0.02, s.range, 0.09, CYAN * 1.3);
             if s.least > 0.0 {
                 canvas.ring(true, at + Vec3::Y * 0.02, s.least, 0.06, EMBER);
@@ -452,10 +459,11 @@ fn preview(battle: Option<Res<Battle>>, control: Res<Control>, mut canvas: ResMu
     for e in &map.entrances {
         let way: Vec<Vec3> = field.way(*e).iter().map(|h| world(h.centre(), height(map.cell(*h)) + 0.05)).collect();
         for (i, w) in way.windows(2).enumerate() {
+            canvas.strip(false, w[0], w[1], 0.12, rgb(0.75, 0.2, 0.03), rgb(0.75, 0.2, 0.03));
             canvas.strip(true, w[0], w[1], 0.10, EMBER * 0.35, EMBER * 0.35);
             // sparks run along it
             let t = (now * 1.6 - i as f32 * 0.25).rem_euclid(1.0);
-            canvas.pool(true, w[0].lerp(w[1], t), 0.13, EMBER * 1.6);
+            canvas.pool(true, w[0].lerp(w[1], t), 0.15, EMBER * 2.4);
         }
     }
 }

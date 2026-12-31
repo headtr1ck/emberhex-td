@@ -67,6 +67,7 @@ fn loaded(
     mut bar: Query<&mut Node, With<LoadBar>>,
     mut commands: Commands,
     begin: Option<Res<Begin>>,
+    mut progress: ResMut<Progress>,
 ) {
     for mut node in &mut bar {
         node.width = percent(100.0 * models.part);
@@ -74,6 +75,11 @@ fn loaded(
     if models.done && nav.screen == Screen::Loading {
         nav.screen = Screen::Menu;
         nav.dirty = true;
+        if !progress.settings.proven {
+            progress.settings.trying = true;
+            progress.save();
+            nav.trial = 4.0;
+        }
         if begin.is_none() {
             commands.insert_resource(demo(0));
         }
@@ -115,6 +121,7 @@ fn act(
         nav.trial -= time.delta_secs();
         if nav.trial <= 0.0 {
             progress.settings.trying = false;
+            progress.settings.proven = true;
             progress.save();
         }
     }

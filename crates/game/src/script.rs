@@ -2,7 +2,7 @@
 //!
 //! `GAME3_SCRIPT="wait 3; shot menu.png; tap 200 600; quit"`: positions are in units of the
 //! interface (412 wide). `hex COL ROW` touches a hex, `press`, `move` and `release` are single
-//! steps, `level N` starts a level, `bot N` lets the scripted player play for N seconds of the
+//! steps, `put ID COL ROW LEVEL FORM` builds a tower for nothing, `level N` starts a level, `bot N` lets the scripted player play for N seconds of the
 //! game, `crowd N` sends N creatures that don't die, `parade N` one of each kind every N seconds, `fps` prints how fast it runs.
 
 use bevy::input::touch::{TouchInput, TouchPhase};
@@ -104,6 +104,19 @@ fn play(
                     }
                 }
                 b.sim.events.clear();
+            }
+        }
+        "put" => {
+            // tower, column, row, level, form
+            if let Some(mut b) = battle
+                && let Some(kind) = Tower::from_id(words[1])
+            {
+                b.sim.ember += 3000;
+                if let Ok(id) = b.sim.build(kind, Hex::new(number(2) as i32, number(3) as i32)) {
+                    for _ in 1..number(4) as u32 {
+                        let _ = b.sim.better(id, number(5) as u8);
+                    }
+                }
             }
         }
         "give" => {

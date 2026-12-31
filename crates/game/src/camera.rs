@@ -27,20 +27,20 @@ fn start(mut commands: Commands) {
     commands.spawn((
         Camera3d::default(),
         Hdr,
-        Tonemapping::TonyMcMapface,
+        Tonemapping::AcesFitted,
         Msaa::Off,
         Projection::from(PerspectiveProjection { fov: FOV.to_radians(), near: 1.0, far: 200.0, ..default() }),
         Transform::from_xyz(0.0, 30.0, 18.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
     commands.spawn((
         Key,
-        DirectionalLight { illuminance: 5_600.0, shadow_maps_enabled: false, ..default() },
+        DirectionalLight { illuminance: 7_000.0, shadow_maps_enabled: false, ..default() },
         CascadeShadowConfigBuilder { num_cascades: 1, minimum_distance: 1.0, maximum_distance: 60.0, ..default() }.build(),
         Transform::from_xyz(-5.0, 10.0, 3.5).looking_at(Vec3::ZERO, Vec3::Y),
     ));
     commands.spawn((
         Fill,
-        DirectionalLight { illuminance: 1_700.0, shadow_maps_enabled: false, ..default() },
+        DirectionalLight { illuminance: 2_600.0, shadow_maps_enabled: false, ..default() },
         Transform::from_xyz(6.0, 5.0, -7.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
 }
@@ -87,7 +87,7 @@ fn mood(
     let c = |v: Vec3| Color::linear_rgb(v.x, v.y, v.z);
     clear.0 = c(m.sky);
     ambient.color = c(m.fill.lerp(Vec3::ONE, 0.4));
-    ambient.brightness = 190.0;
+    ambient.brightness = 300.0;
     key.color = c(m.lamp);
     fill.color = c(m.fill);
 }

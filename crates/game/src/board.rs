@@ -47,7 +47,7 @@ pub struct Biome {
 pub const BIOMES: [Biome; 5] = [
     Biome {
         ground: Vec3::new(0.0483, 0.0357, 0.0735),
-        path: Vec3::new(0.0156, 0.0109, 0.0221),
+        path: Vec3::new(0.0296, 0.0207, 0.0420),
         plateau: Vec3::new(0.0850, 0.0625, 0.1275),
         rock: Vec3::new(0.0441, 0.0294, 0.0630),
         sky: Vec3::new(0.012, 0.009, 0.024),
@@ -57,7 +57,7 @@ pub const BIOMES: [Biome; 5] = [
     },
     Biome {
         ground: Vec3::new(0.1260, 0.1638, 0.2016),
-        path: Vec3::new(0.0286, 0.0468, 0.0676),
+        path: Vec3::new(0.0543, 0.0889, 0.1284),
         plateau: Vec3::new(0.2150, 0.2600, 0.3000),
         rock: Vec3::new(0.0840, 0.1260, 0.1680),
         sky: Vec3::new(0.012, 0.022, 0.036),
@@ -67,7 +67,7 @@ pub const BIOMES: [Biome; 5] = [
     },
     Biome {
         ground: Vec3::new(0.0357, 0.0525, 0.0294),
-        path: Vec3::new(0.0091, 0.0156, 0.0088),
+        path: Vec3::new(0.0173, 0.0296, 0.0167),
         plateau: Vec3::new(0.0600, 0.0900, 0.0475),
         rock: Vec3::new(0.0294, 0.0399, 0.0315),
         sky: Vec3::new(0.006, 0.014, 0.010),
@@ -77,7 +77,7 @@ pub const BIOMES: [Biome; 5] = [
     },
     Biome {
         ground: Vec3::new(0.0441, 0.0244, 0.0185),
-        path: Vec3::new(0.0117, 0.0057, 0.0047),
+        path: Vec3::new(0.0222, 0.0108, 0.0089),
         plateau: Vec3::new(0.0800, 0.0460, 0.0340),
         rock: Vec3::new(0.0252, 0.0160, 0.0151),
         sky: Vec3::new(0.020, 0.007, 0.004),
@@ -87,7 +87,7 @@ pub const BIOMES: [Biome; 5] = [
     },
     Biome {
         ground: Vec3::new(0.0525, 0.0210, 0.0315),
-        path: Vec3::new(0.0130, 0.0044, 0.0083),
+        path: Vec3::new(0.0247, 0.0084, 0.0158),
         plateau: Vec3::new(0.0875, 0.0360, 0.0525),
         rock: Vec3::new(0.0357, 0.0126, 0.0231),
         sky: Vec3::new(0.016, 0.004, 0.012),

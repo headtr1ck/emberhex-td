@@ -19,6 +19,8 @@ pub struct Settings {
     pub shake: bool,
     /// Set while a change to the picture is being tried out: if the game dies, it starts plain.
     pub trying: bool,
+    /// These settings have run for a while on this device.
+    pub proven: bool,
 }
 
 impl Default for Settings {
@@ -31,6 +33,7 @@ impl Default for Settings {
             smooth: cfg!(not(target_os = "android")),
             shake: true,
             trying: false,
+            proven: false,
         }
     }
 }

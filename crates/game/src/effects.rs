@@ -10,7 +10,7 @@ pub fn rgb(r: f32, g: f32, b: f32) -> LinearRgba {
 
 pub const CYAN: LinearRgba = LinearRgba::rgb(0.1, 0.75, 1.0);
 pub const EMBER: LinearRgba = LinearRgba::rgb(1.0, 0.28, 0.04);
-pub const FIRE: LinearRgba = LinearRgba::rgb(1.0, 0.42, 0.08);
+pub const FIRE: LinearRgba = LinearRgba::rgb(1.0, 0.30, 0.03);
 pub const VIOLET: LinearRgba = LinearRgba::rgb(0.55, 0.4, 1.0);
 pub const POISON: LinearRgba = LinearRgba::rgb(0.35, 1.0, 0.12);
 pub const FROST: LinearRgba = LinearRgba::rgb(0.55, 0.88, 1.0);
@@ -127,7 +127,7 @@ impl Effects {
             at: at + Vec3::Y * 0.1,
             life: 0.16,
             size: (radius * 1.5, radius * 0.7),
-            colour: (colour + rgb(0.5, 0.4, 0.3)) * 2.5,
+            colour: (colour + rgb(0.35, 0.22, 0.12)) * 1.8,
             ..default()
         });
         for _ in 0..(5.0 + radius * 7.0) as u32 {

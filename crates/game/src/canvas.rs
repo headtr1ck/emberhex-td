@@ -56,6 +56,8 @@ impl Canvas {
     /// A soft spot that faces the eye.
     pub fn spot(&mut self, light: bool, at: Vec3, size: f32, colour: LinearRgba) {
         let (r, u) = (self.right * size, self.up * size);
+        // pulled out of the ground, which would cut it off in a straight line
+        let at = at + (self.eye - at).normalize_or_zero() * size * 0.9;
         self.sheet(light).quad([at - r - u, at + r - u, at + r + u, at - r + u], SPOT, [colour; 4]);
     }
 

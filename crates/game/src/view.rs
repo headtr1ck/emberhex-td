@@ -759,13 +759,13 @@ fn draw(
                 if b.demo.is_none() {
                     sounds.play("flame");
                 }
-                let n = (dt * 85.0 + fx.chance()) as u32;
-                for _ in 0..n.min(6) {
+                let n = (dt * 130.0 + fx.chance()) as u32;
+                for _ in 0..n.min(8) {
                     let side = (fx.chance() - 0.5) * t.stats.radius * 1.1;
                     let way = Vec3::new(t.way.x, -0.1, t.way.y) + Vec3::new(t.way.across().x, 0.0, t.way.across().y) * side;
                     let life = 0.32 + 0.14 * fx.chance();
                     let speed = way * t.stats.range / life * 1.35;
-                    let colour = if fx.chance() < 0.3 { rgb(1.0, 0.75, 0.3) } else { FIRE };
+                    let colour = if fx.chance() < 0.3 { rgb(1.0, 0.6, 0.12) } else { FIRE };
                     fx.bit(Bit { at: muzzle, speed, life, size: (0.07, 0.34), colour: colour * 1.5, ..default() });
                 }
             }
