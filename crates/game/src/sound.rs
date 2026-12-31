@@ -8,48 +8,60 @@ use bevy::window::AppLifecycle;
 
 use crate::save::Progress;
 
-/// Every sound, how loud it is among the others, and how soon it may come again, in seconds.
-const SOUNDS: [(&str, f32, f32); 34] = [
-    ("tap", 0.6, 0.03),
-    ("open", 0.6, 0.05),
-    ("refuse", 0.7, 0.1),
-    ("build", 0.9, 0.05),
-    ("upgrade", 0.8, 0.05),
-    ("sell", 0.8, 0.05),
-    ("pulse", 0.32, 0.07),
-    ("mortar", 0.7, 0.09),
-    ("burst", 0.65, 0.07),
-    ("burst_big", 0.8, 0.15),
-    ("flak", 0.45, 0.08),
-    ("rail", 0.75, 0.1),
-    ("tesla", 0.6, 0.1),
-    ("rocket", 0.5, 0.08),
-    ("glob", 0.6, 0.1),
-    ("freeze", 0.7, 0.2),
-    ("lay", 0.5, 0.1),
-    ("drone", 0.3, 0.07),
-    ("beam", 0.45, 0.42),
-    ("flame", 0.5, 0.42),
-    ("die", 0.4, 0.06),
-    ("die_big", 1.0, 0.3),
-    ("leak", 0.9, 0.25),
-    ("horn", 0.7, 0.5),
-    ("boss", 1.0, 1.0),
-    ("stamp", 1.0, 0.3),
-    ("lance_call", 0.8, 0.3),
-    ("lance", 1.0, 0.3),
-    ("stasis", 0.9, 0.3),
-    ("surge", 0.9, 0.3),
-    ("aegis", 0.9, 0.3),
-    ("ward", 0.7, 0.15),
-    ("win", 1.0, 1.0),
-    ("lose", 1.0, 1.0),
+/// Every sound, how loud it is among the others, how soon it may come again, in seconds, and how
+/// many of it there are to choose from.
+const SOUNDS: [(&str, f32, f32, usize); 43] = [
+    ("tap", 0.30, 0.03, 1),
+    ("type", 0.10, 0.045, 3),
+    ("open", 0.32, 0.05, 1),
+    ("refuse", 0.35, 0.1, 1),
+    ("build", 0.60, 0.05, 2),
+    ("upgrade", 0.50, 0.05, 1),
+    ("sell", 0.45, 0.05, 1),
+    ("gather", 0.16, 0.09, 4),
+    ("star", 0.60, 0.1, 1),
+    ("pulse", 0.14, 0.07, 4),
+    ("mortar", 0.42, 0.09, 3),
+    ("burst", 0.38, 0.07, 4),
+    ("burst_big", 0.65, 0.15, 3),
+    ("flak", 0.24, 0.08, 3),
+    ("rail", 0.50, 0.1, 2),
+    ("tesla", 0.32, 0.1, 3),
+    ("rocket", 0.28, 0.08, 3),
+    ("glob", 0.30, 0.1, 3),
+    ("freeze", 0.35, 0.2, 2),
+    ("lay", 0.22, 0.1, 2),
+    ("drone", 0.09, 0.07, 3),
+    ("beam", 0.16, 0.42, 1),
+    ("flame", 0.22, 0.42, 2),
+    ("die", 0.22, 0.06, 5),
+    ("die_glass", 0.26, 0.07, 4),
+    ("die_big", 0.95, 0.3, 1),
+    ("boss", 0.90, 1.0, 1),
+    ("stamp", 0.85, 0.3, 2),
+    ("shield", 0.35, 0.25, 2),
+    ("drain", 0.42, 0.3, 2),
+    ("rise", 0.36, 0.15, 2),
+    ("shed", 0.70, 0.3, 1),
+    ("close", 0.70, 0.5, 1),
+    ("leak", 0.60, 0.25, 1),
+    ("horn", 0.50, 0.5, 1),
+    ("win", 0.75, 1.0, 1),
+    ("lose", 0.75, 1.0, 1),
+    ("lance_call", 0.50, 0.3, 1),
+    ("lance", 1.00, 0.3, 1),
+    ("stasis", 0.70, 0.3, 1),
+    ("surge", 0.75, 0.3, 1),
+    ("aegis", 0.65, 0.3, 1),
+    ("ward", 0.45, 0.15, 2),
 ];
+
+const PIECES: [&str; 6] = ["menu", "field", "deep", "cold", "boss_music", "finale"];
 
 #[derive(Resource, Default)]
 pub struct Sounds {
-    handles: HashMap<&'static str, Handle<AudioSource>>,
-    last: HashMap<&'static str, f32>,
+    handles: HashMap<&'static str, Vec<Handle<AudioSource>>>,
+    last: HashMap<&'static str, (f32, usize)>,
     wanted: Vec<&'static str>,
     pub music: &'static str,
 }
@@ -72,13 +84,16 @@ struct Music {
 }
 
 fn start(mut sounds: ResMut<Sounds>, assets: Res<AssetServer>) {
-    for (name, loud, _) in SOUNDS {
-        if loud > 0.0 {
-            sounds.handles.insert(name, assets.load(format!("sounds/{name}.ogg")));
-        }
+    for (name, _, _, count) in SOUNDS {
+        let all = if count == 1 {
+            vec![assets.load(format!("sounds/{name}.ogg"))]
+        } else {
+            (0..count).map(|n| assets.load(format!("sounds/{name}_{n}.ogg"))).collect()
+        };
+        sounds.handles.insert(name, all);
     }
-    for name in ["menu", "field", "deep", "boss_music"] {
-        sounds.handles.insert(name, assets.load(format!("sounds/{name}.ogg")));
+    for name in PIECES {
+        sounds.handles.insert(name, vec![assets.load(format!("sounds/{name}.ogg"))]);
     }
 }
 
@@ -86,20 +101,23 @@ fn effects(mut commands: Commands, mut sounds: ResMut<Sounds>, playing: Query<&E
     let mut room = 20usize.saturating_sub(playing.iter().count());
     let volume = f32::from(progress.settings.sound) / 10.0;
     for name in std::mem::take(&mut sounds.wanted) {
-        let Some((_, loud, gap)) = SOUNDS.iter().find(|s| s.0 == name) else { continue };
+        let Some((_, loud, gap, count)) = SOUNDS.iter().find(|s| s.0 == name) else { continue };
         let now = time.elapsed_secs();
-        if room == 0 || volume == 0.0 || sounds.last.get(name).is_some_and(|t| now - t < *gap) {
+        let (before, turn) = sounds.last.get(name).copied().unwrap_or((f32::MIN, 0));
+        if room == 0 || volume == 0.0 || now - before < *gap {
             continue;
         }
-        let Some(handle) = sounds.handles.get(name) else { continue };
-        // never quite the same twice
-        let pitch = 0.94 + 0.12 * ((now * 7919.0).fract());
+        // never the same twice in a row, and never quite the same at all
+        let chance = (now * 7919.0).fract();
+        let turn = if *count > 1 { (turn + 1 + (chance * (*count - 1) as f32) as usize) % count } else { 0 };
+        let pitch = 0.94 + 0.12 * (now * 6101.0).fract();
+        let Some(handle) = sounds.handles.get(name).and_then(|all| all.get(turn)) else { continue };
         commands.spawn((
             Effect,
             AudioPlayer(handle.clone()),
             PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(volume * loud), speed: pitch, ..default() },
         ));
-        sounds.last.insert(name, now);
+        sounds.last.insert(name, (now, turn));
         room -= 1;
     }
 }
@@ -124,7 +142,7 @@ fn music(
             sink.set_volume(Volume::Linear(volume * music.now));
         }
     }
-    if !there && let Some(handle) = sounds.handles.get(sounds.music) {
+    if !there && let Some(handle) = sounds.handles.get(sounds.music).and_then(|all| all.first()) {
         commands.spawn((
             Music { name: sounds.music, now: 0.0 },
             AudioPlayer(handle.clone()),
