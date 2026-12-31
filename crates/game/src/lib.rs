@@ -19,6 +19,7 @@ mod powers;
 mod ragdoll;
 mod save;
 mod script;
+mod shells;
 mod sound;
 mod story;
 #[cfg(test)]
@@ -95,6 +96,7 @@ fn app(engine: PluginGroupBuilder) -> App {
             battle::plugin,
             view::plugin,
             corpses::plugin,
+            shells::plugin,
             bloom::plugin,
             hud::plugin,
             powers::plugin,

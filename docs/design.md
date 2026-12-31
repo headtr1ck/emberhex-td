@@ -247,11 +247,12 @@ Each writes a glTF file for the game and pictures to judge it by.
 - **Creatures:** at most about 4,000 triangles, since there can be hundreds. One skin on a skeleton,
   with its animations in the file. The finer detail is baked into textures from a detailed version.
 
-**The dead** are thrown by what killed them, fall limp and lie there until the next wave comes; then
-they sink into the ground as ash. What killed them can be seen: ash after fire, ice after cold, a
-puddle after poison, scorched skin after lightning. They are dark and matt, without eyes, glow or
-health bar, so nobody takes them for the living. After the last wave they stay. Only the look is
-concerned: the rules know nothing of them.
+**The dead** are thrown by what killed them, and fall limp. From the moment one
+lies still it is an empty shell, which fades within 45 seconds: it turns grey, then takes the colour
+of the ground, sinks in and breaks up. The next wave sweeps away what is left; after the last wave all
+stays as it is. What killed them can be seen: ice after cold, a puddle after poison, black skin after
+fire and lightning. They are matt, without glow or health bar, so nobody takes them for the living.
+Only the look is concerned: the rules know nothing of them.
 
 ## How it is built
 
@@ -263,9 +264,13 @@ concerned: the rules know nothing of them.
   (`crates/game/src/canvas.rs`): however much happens, that is two things to draw.
 - The dead (`crates/game/src/corpses.rs`) move by a small simulation of our own
   (`crates/game/src/ragdoll.rs`): the body is a box of eight points that keeps its shape, and each
-  limb hangs from it by a point at its tip. The names of the bones say what goes limp. At rest
-  they only cost being drawn. At most 40 lie there on a phone and 70 elsewhere; then the smallest and
-  oldest go first.
+  limb hangs from it by a point at its tip. The names of the bones say what goes limp. From their death
+  on they have the few triangles of their shell, on the bones they had.
+- Those shells (`crates/game/src/shells.rs`) are no entities and have no bones, textures or lights. Ten
+  lie in one mesh, and the light that falls on them is worked out once and kept in the colours of its
+  corners. That mesh is made anew ten times a second while they fade. Nothing is blended or cut out,
+  which would be dear on a phone. At most 40 fall and lie there on a phone and 70 elsewhere; then the
+  smallest and most faded go first.
 - Sounds, music, icons and interface pictures come from scripts in `tools`, like the models. What
   hits, breaks or screams is layered from CC0 recordings (`tools/samples`) and tones; the six pieces of
   music are computed, share one tune, and change with the sector and with bosses. What is heard often

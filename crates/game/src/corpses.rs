@@ -1,12 +1,12 @@
-//! How they die, and what is left of them until the next wave comes: bodies that are thrown by what
-//! killed them, fall limp and lie there, and stains on the ground. It is only seen: the rules know
-//! nothing of it.
+//! How they die: they are thrown by what killed them, fall limp, and leave a shell where they come to
+//! rest (`shells.rs`), and stains on the ground. It is only seen: the rules know nothing of it.
 
 use std::collections::HashMap;
 use std::f32::consts::TAU;
 
 use bevy::animation::{AnimatedBy, AnimationTargetId};
-use bevy::camera::visibility::DynamicSkinnedMeshBounds;
+use bevy::camera::primitives::Aabb;
+use bevy::camera::visibility::{DynamicSkinnedMeshBounds, NoFrustumCulling};
 use bevy::ecs::system::SystemParam;
 use bevy::math::Affine3A;
 use bevy::mesh::VertexAttributeValues;
@@ -22,19 +22,17 @@ use crate::canvas::{Canvas, Look};
 use crate::effects::*;
 use crate::models::{Models, Moves};
 use crate::ragdoll::{Body, Limb, Pillar, Solid};
+use crate::shells::{FADES, GOES, Lamps, Moulds, Rest, Shells, WAITS};
 use crate::view::{HIGH, model_of};
 
-/// So many lie there at most. Then the smallest and oldest go.
+/// So many fall and lie there at most. Then the smallest and oldest go.
 pub const MOST: usize = if cfg!(target_os = "android") { 40 } else { 70 };
 /// So many more there may be while some of them go.
 pub const SPARE: usize = MOST / 2;
+/// So many fall at once at most. Of more of them nothing is left but light and splinters.
+pub const FALLING: usize = if cfg!(target_os = "android") { 24 } else { 60 };
 /// So many stains there are at most.
-const MOST_STAINS: usize = 90;
-/// So long each is seen at least, whenever the next wave comes, in seconds.
-pub const LINGERS: f32 = 6.0;
-/// When the next wave comes, each waits up to so long before it goes, and then takes so long, in seconds.
-const WAITS: f32 = 1.3;
-const GOES: f32 = 3.0;
+const MOST_STAINS: usize = if cfg!(target_os = "android") { 40 } else { 80 };
 /// So long it stands there as ice before it breaks or falls.
 const FROZEN: f32 = 0.28;
 /// So long a boss takes to die.
@@ -108,42 +106,14 @@ pub struct Corpse {
     begun: bool,
     /// Nothing moves on it any more.
     rests: bool,
-    /// Seconds since it began to go. Less than nothing while it waits for that.
-    going: Option<f32>,
-    /// How deep it has sunk into the ground.
-    sunk: f32,
+    /// The next wave has come before it lay still.
+    late: bool,
 }
 
 impl Corpse {
-    #[cfg(test)]
-    pub fn rests(&self) -> bool {
-        self.rests
-    }
-    #[cfg(test)]
-    pub fn goes(&self) -> bool {
-        self.going.is_some()
-    }
-    /// The middle of its body.
-    #[cfg(test)]
-    pub fn middle(&self) -> Option<Vec3> {
-        self.body.as_ref().map(|b| b.at)
-    }
-    #[cfg(test)]
-    pub fn lowest(&self) -> Option<f32> {
-        self.body.as_ref().map(|b| b.lowest())
-    }
-
-    /// It lies somewhere else.
-    #[cfg(test)]
-    pub fn put(&mut self, at: Vec3) {
-        if let Some(body) = &mut self.body {
-            body.put(at);
-        }
-    }
-
-    /// Who is worth the least goes first when there are too many.
-    fn worth(&self) -> f32 {
-        self.size * 100.0 - self.age * 0.2
+    /// Its model is still the whole one: bosses take their time to break.
+    fn whole(&self) -> bool {
+        self.end == End::Huge && self.age < BOSS_DIES
     }
 }
 
@@ -237,8 +207,7 @@ pub fn begin(fx: &mut Effects, b: &Battle, death: &Death, place: Option<Transfor
         worn: None,
         begun: false,
         rests: false,
-        going: None,
-        sunk: 0.0,
+        late: false,
     })
 }
 
@@ -305,7 +274,7 @@ fn blow(b: &Battle, death: &Death) -> Vec3 {
 }
 
 /// What runs in its veins.
-fn ichor(enemy: Enemy) -> LinearRgba {
+pub fn ichor(enemy: Enemy) -> LinearRgba {
     match enemy {
         Enemy::Wraith => VIOLET,
         Enemy::Mender => HEAL,
@@ -450,10 +419,24 @@ pub struct Bones<'w, 's> {
     nodes: Query<'w, 's, (&'static mut Transform, &'static ChildOf, Option<&'static Name>), Without<Corpse>>,
     meshes: Res<'w, Assets<Mesh>>,
     binds: Res<'w, Assets<SkinnedMeshInverseBindposes>>,
+    places: Query<'w, 's, &'static GlobalTransform>,
     forms: Local<'s, HashMap<Enemy, Form>>,
 }
 
 impl Bones<'_, '_> {
+    /// The parts of a model that hang on bones.
+    fn skins(&self, model: Entity) -> Vec<Entity> {
+        self.children.iter_descendants(model).filter(|e| self.skins.contains(*e)).collect()
+    }
+
+    /// What takes the skin of a model to where its bones were in the last picture.
+    fn pose(&self, model: Entity) -> Option<Vec<Affine3A>> {
+        let (skin, _) = self.skins.get(*self.skins(model).first()?).ok()?;
+        let binds = self.binds.get(&skin.inverse_bindposes)?;
+        let bone = |(joint, bind): (&Entity, &Mat4)| Some(self.places.get(*joint).ok()?.affine() * Affine3A::from_mat4(*bind));
+        skin.joints.iter().zip(binds.iter()).map(bone).collect()
+    }
+
     /// Where a node is, seen from the model it belongs to.
     fn seen_from(&self, model: Entity, mut node: Entity) -> Affine3A {
         let mut all = Affine3A::IDENTITY;
@@ -468,7 +451,7 @@ impl Bones<'_, '_> {
 
     /// The limp body of a creature, in the pose it is in. None as long as its model isn't there.
     fn body(&mut self, model: Entity, kind: Enemy, place: &Transform, stiff: bool) -> Option<(Body, Vec<(Entity, Quat)>)> {
-        let skins: Vec<Entity> = self.children.iter_descendants(model).filter(|e| self.skins.contains(*e)).collect();
+        let skins = self.skins(model);
         let joints = self.skins.get(*skins.first()?).ok()?.0.joints.clone();
         // which bone each hangs on, and those before it first
         let on: Vec<Option<usize>> =
@@ -560,6 +543,9 @@ fn lie(
     mut players: Query<&mut AnimationPlayer>,
     mut land: ResMut<Land>,
     mut stains: ResMut<Stains>,
+    mut shells: Shells,
+    moulds: Res<Moulds>,
+    light: (Query<(&DirectionalLight, &GlobalTransform)>, Res<GlobalAmbientLight>, Single<&GlobalTransform, With<Camera3d>>),
     mut fx: ResMut<Effects>,
     time: Res<Time>,
 ) {
@@ -568,6 +554,7 @@ fn lie(
     let step = if b.paused { 0.0 } else { time.delta_secs().min(0.1) * if playing { f32::from(b.speed) } else { 1.0 } };
     if stains.battle != b.number {
         *stains = Stains { battle: b.number, wave: b.sim.wave, ..default() };
+        shells.clear();
     }
     let next = b.sim.wave != stains.wave;
     stains.wave = b.sim.wave;
@@ -575,90 +562,104 @@ fn lie(
         for s in &mut stains.all {
             s.going.get_or_insert(-WAITS * fx.chance());
         }
+        shells.hurry(&mut fx);
     }
-    // a tower that was built on somebody pushes them aside
+    // what lies where a tower is built makes room
     let map = &b.sim.setup.map;
     let built =
         land.build(b.sim.towers.iter().map(|t| Pillar { at: world(t.at, 0.0).xz(), radius: 0.36, top: height(map.cell(t.hex)) + 0.7 }));
+    if built {
+        shells.clear_away(|at, radius| land.pillars().iter().any(|p| p.at.distance(at.xz()) < p.radius + radius * 0.5));
+    }
 
-    let all: Vec<(Entity, Vec3, f32)> = corpses.iter().filter_map(|(e, c, _)| c.body.as_ref().map(|b| (e, b.at, b.radius))).collect();
-    let (mut lying, mut leaving) = (vec![], vec![]);
+    // too many at once: the smallest are gone in the flash
+    let mut all: Vec<(f32, Entity)> = corpses.iter().map(|(e, c, _)| (c.size, e)).collect();
+    if all.len() > FALLING {
+        all.sort_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)));
+        all.drain(..all.len() - FALLING).for_each(|(_, e)| commands.entity(e).try_despawn());
+    }
+    let falling = all.len();
+    let falls = |e: Entity| falling < FALLING || all.iter().any(|a| a.1 == e);
+    let bodies = corpses.iter().filter_map(|(e, c, _)| c.body.as_ref().map(|b| (Some(e), b.at, b.radius)));
+    let near: Vec<(Option<Entity>, Vec3, f32)> = bodies.chain(shells.places().map(|(at, radius)| (None, at, radius))).collect();
+    let mut lamps = None;
     for (e, mut corpse, mut place) in &mut corpses {
+        if !falls(e) {
+            continue;
+        }
         let c = &mut *corpse;
-        if next && c.age > 0.0 && c.going.is_none() {
-            c.going = Some(-WAITS * fx.chance() - (LINGERS - c.age).max(0.0));
-        }
-        if let Some(gone) = &mut c.going {
-            *gone += step;
-            if *gone >= GOES {
-                commands.entity(e).try_despawn();
-                continue;
+        c.late |= next && c.age > 0.0;
+        if c.rests {
+            // (its bones are where they should be only after the picture in which it came to rest)
+            if let Some(pose) = bones.pose(e) {
+                let lamps = lamps.get_or_insert_with(|| Lamps::new(light.0.iter(), &light.1, light.2.translation()));
+                let (at, radius) = c.body.as_ref().map_or((place.translation, c.size * 0.4), |b| (b.at, b.radius));
+                let worn = c.worn.unwrap_or(Worn::Dead);
+                shells.leave(&Rest { kind: c.kind, size: c.size, at, radius, worn, bones: &pose, late: c.late }, lamps, &land);
             }
-            leaving.push((-*gone, e));
-        } else {
-            lying.push((c.worth(), e));
+            commands.entity(e).try_despawn();
+            continue;
         }
-        if built
-            && let Some(body) = &mut c.body
-            && land.pillars().iter().any(|p| p.at.distance(body.at.xz()) < p.radius + body.radius)
-        {
-            body.wake();
-            c.rests = false;
-        }
-        let before = c.age;
+        let (before, whole) = (c.age, c.whole() || !c.begun);
         c.age += step;
         if !c.begun {
             c.begun = true;
             stop(c, &mut players, model_of(&models, c.kind).and_then(|m| m.moves.as_ref()));
             stain(&mut fx, &mut stains, &land, c, place.translation);
         }
-        if !c.rests {
-            let held = c.end.held();
-            if c.age < held {
-                shiver(&mut fx, c, &mut place, step, time.elapsed_secs() + e.index_u32() as f32);
-            } else if before < held && !let_go(&mut fx, c, &mut place) {
-                commands.entity(e).try_despawn();
-                continue;
-            }
-            burn(&mut fx, c, &place, step);
-            if c.end == End::Melts {
-                melt(&mut fx, c, &mut place, &land, step);
-                c.rests = c.age > MELTS;
-            } else {
-                let limp = c.body.is_some();
-                fall(&mut fx, c, &mut place, e, &mut bones, &all, &land, step);
-                if !limp && c.body.is_some() {
-                    // no animation moves these bones any more
-                    for part in bones.children.iter_descendants(e) {
-                        commands.entity(part).try_remove::<(AnimationTargetId, AnimatedBy, AnimationPlayer)>();
-                    }
-                }
-            }
-            if c.rests {
-                // from here on it costs nothing but being drawn
+        if whole && !c.whole() {
+            // from here on it is only as fine as its shell will be
+            thin(&mut commands, &bones, &moulds, e, c);
+        }
+        let held = c.end.held();
+        if c.age < held {
+            shiver(&mut fx, c, &mut place, step, time.elapsed_secs() + e.index_u32() as f32);
+        } else if before < held && !let_go(&mut fx, c, &mut place) {
+            commands.entity(e).try_despawn();
+            continue;
+        }
+        burn(&mut fx, c, &place, step);
+        if c.end == End::Melts {
+            melt(&mut fx, c, &mut place, &land, step);
+            c.rests = c.age > MELTS;
+        } else {
+            let limp = c.body.is_some();
+            fall(&mut fx, c, &mut place, e, &mut bones, &near, &land, step);
+            if !limp && c.body.is_some() {
+                // no animation moves these bones any more
                 for part in bones.children.iter_descendants(e) {
-                    commands.entity(part).try_remove::<(AnimationTargetId, AnimatedBy, AnimationPlayer, DynamicSkinnedMeshBounds)>();
+                    commands.entity(part).try_remove::<(AnimationTargetId, AnimatedBy, AnimationPlayer)>();
                 }
             }
         }
-        if let Some(gone) = c.going.filter(|g| *g > 0.0) {
-            go(&mut fx, c, &mut place, gone / GOES, step);
-        }
     }
-    let extra = lying.len().saturating_sub(MOST);
-    let all = lying.len() + leaving.len();
-    lying.sort_by(|a, b| a.0.total_cmp(&b.0));
-    for (_, e) in &lying[..extra] {
-        if let Ok((_, mut c, _)) = corpses.get_mut(*e) {
-            c.going = Some(0.0);
-        }
-    }
-    // whoever has gone furthest is hardly seen any more
-    leaving.sort_by(|a, b| a.0.total_cmp(&b.0));
-    for (_, e) in leaving.iter().take(all.saturating_sub(MOST + SPARE)) {
-        commands.entity(*e).try_despawn();
-    }
+    // when it is over they stay as they are
+    shells.fade(&mut fx, step, b.sim.phase != Phase::Fighting);
+    shells.thin_out((falling + shells.count()).saturating_sub(MOST));
 }
+
+/// Takes the light shell of its kind instead of the skin it had, on the same bones.
+fn thin(commands: &mut Commands, bones: &Bones, moulds: &Moulds, e: Entity, c: &mut Corpse) {
+    let Some(mould) = moulds.get(c.kind) else { return };
+    let plain = matches!(c.end, End::Burnt | End::Shocked | End::Topples | End::Shatters);
+    let mesh = if plain { &mould.bare } else { &mould.limp };
+    for (n, part) in bones.skins(e).into_iter().enumerate() {
+        if n > 0 {
+            // (all is in one)
+            commands.entity(part).try_despawn();
+            continue;
+        }
+        commands
+            .entity(part)
+            .try_insert((Mesh3d(mesh.clone()), MeshMaterial3d(moulds.coat.clone()), NoFrustumCulling, Thin))
+            .try_remove::<(DynamicSkinnedMeshBounds, Aabb)>();
+    }
+    c.worn = None;
+}
+
+/// A part of a model that is now a shell.
+#[derive(Component)]
+struct Thin;
 
 /// Its animation ends here, except for those that still play their part.
 fn stop(c: &Corpse, players: &mut Query<&mut AnimationPlayer>, moves: Option<&Moves>) {
@@ -768,7 +769,7 @@ fn burn(fx: &mut Effects, c: &Corpse, place: &Transform, step: f32) {
 }
 
 /// A flake of ash that rises.
-fn flake(fx: &mut Effects, middle: Vec3, size: f32) {
+pub fn flake(fx: &mut Effects, middle: Vec3, size: f32) {
     let at = middle + fx.any() * size * 0.6;
     let speed = Vec3::Y * 0.7 + fx.any() * 0.4;
     let colour = LinearRgba::new(0.02, 0.018, 0.02, 1.0);
@@ -800,7 +801,7 @@ fn fall(
     place: &mut Transform,
     e: Entity,
     bones: &mut Bones,
-    all: &[(Entity, Vec3, f32)],
+    near: &[(Option<Entity>, Vec3, f32)],
     land: &Land,
     step: f32,
 ) {
@@ -823,7 +824,7 @@ fn fall(
     }
     let Some(body) = &mut c.body else { return };
     if !held {
-        for (_, at, radius) in all.iter().filter(|o| o.0 != e) {
+        for (_, at, radius) in near.iter().filter(|o| o.0 != Some(e)) {
             body.yield_to(*at, *radius, step);
         }
     }
@@ -839,7 +840,7 @@ fn fall(
     }
     if !held {
         let (at, turn) = body.place();
-        (place.translation, place.rotation) = (at - Vec3::Y * c.sunk, turn);
+        (place.translation, place.rotation) = (at, turn);
     }
     for (limb, (bone, back)) in body.limbs.iter().zip(&c.bones) {
         if let Ok((mut t, _, _)) = bones.nodes.get_mut(*bone) {
@@ -849,38 +850,17 @@ fn fall(
     c.rests = body.still;
 }
 
-/// The next wave has come: it falls to ash that glows a last time, and sinks into the ground.
-fn go(fx: &mut Effects, c: &mut Corpse, place: &mut Transform, part: f32, step: f32) {
-    let middle = c.body.as_ref().map_or(place.translation, |b| b.at.with_y(b.lowest()));
-    if c.end == End::Melts {
-        // a puddle dries up
-        place.scale *= 1.0 - 0.8 * step * part;
-        place.translation.y -= 0.05 * step;
-        return;
-    }
-    let deep = c.body.as_ref().map_or(0.3, |b| b.radius) * 2.0 + 0.1;
-    let down = deep * 2.0 * part / GOES * step;
-    c.sunk += down;
-    place.translation.y -= down;
-    place.scale *= 1.0 - 0.12 * step;
-    let around = |fx: &mut Effects| middle + fx.any().with_y(0.0) * c.size * 0.7;
-    if c.end != End::Topples && fx.chance() < (4.0 + 12.0 * c.size) * (1.0 - part) * step {
-        let (at, speed) = (around(fx), Vec3::Y * fx.between(0.3, 0.8));
-        fx.bit(Bit { at, speed, life: 0.9, size: (0.05, 0.0), colour: ichor(c.kind) * 1.6, drag: 0.4, ..default() });
-    }
-    if c.end != End::Topples && fx.chance() < (5.0 + 20.0 * c.size) * (1.0 - part) * step {
-        flake(fx, middle, c.size);
-    }
-}
-
+/// They dry up like the shells that lie on them.
 fn draw_stains(mut stains: ResMut<Stains>, mut canvas: ResMut<Canvas>, battle: Option<Res<Battle>>, time: Res<Time>) {
-    let dt = if battle.is_none_or(|b| b.paused) { 0.0 } else { time.delta_secs() };
+    let playing = battle.is_some_and(|b| !b.paused && (b.sim.phase == Phase::Fighting || stains.all.iter().any(|s| s.age < 0.5)));
+    let dt = if playing { time.delta_secs() } else { 0.0 };
     stains.all.retain_mut(|s| {
         s.age += dt;
-        let left = s.going.as_mut().map_or(1.0, |g| {
+        let fast = s.going.as_mut().map_or(1.0, |g| {
             *g += dt;
             1.0 - (*g / GOES).max(0.0)
         });
+        let left = fast * (1.0 - s.age / FADES);
         let there = (s.age * 2.0).min(1.0);
         canvas.decal(
             false,
@@ -898,9 +878,10 @@ fn draw_stains(mut stains: ResMut<Stains>, mut canvas: ResMut<Canvas>, battle: O
 fn dress(
     mut corpses: Query<(Entity, &mut Corpse)>,
     children: Query<&Children>,
-    mut worn: Query<&mut MeshMaterial3d<StandardMaterial>>,
+    mut worn: Query<(&mut MeshMaterial3d<StandardMaterial>, Has<Thin>)>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut wardrobe: ResMut<Wardrobe>,
+    moulds: Res<Moulds>,
 ) {
     for (e, mut c) in &mut corpses {
         let t = c.age;
@@ -923,7 +904,10 @@ fn dress(
         }
         let mut done = false;
         for part in children.iter_descendants(e) {
-            if let Ok(mut m) = worn.get_mut(part) {
+            if let Ok((mut m, thin)) = worn.get_mut(part) {
+                if thin {
+                    wardrobe.own.insert(part, moulds.coat.clone());
+                }
                 wardrobe.dress(part, &mut m, Some(how), &mut materials);
                 done = true;
             }
@@ -986,61 +970,63 @@ impl Wardrobe {
     }
 }
 
-/// Nothing on it shines.
-fn matt(m: &mut StandardMaterial) {
-    m.metallic_roughness_texture = None;
-    (m.metallic, m.perceptual_roughness, m.reflectance) = (0.0, 0.95, 0.15);
+/// How the skin of a dead one looks.
+pub struct Skin {
+    /// All of it has this colour, or its own one times the tint.
+    pub of: Option<Vec3>,
+    pub tint: Vec3,
+    pub glow: Vec3,
+    pub shine: f32,
+}
+
+impl Worn {
+    pub fn skin(self) -> Skin {
+        let plain = Skin { of: None, tint: Vec3::ONE, glow: Vec3::ZERO, shine: 0.0 };
+        let of = |r, g, b| Some(Vec3::new(r, g, b));
+        match self {
+            Self::Out | Self::Hot => Skin { tint: Vec3::splat(0.65), ..plain },
+            // (with less of red, or their eyes would seem to glow)
+            Self::Dead => Skin { tint: Vec3::new(0.38, 0.66, 0.84), ..plain },
+            Self::Pale => Skin { tint: Vec3::new(0.17, 0.24, 0.27), ..plain },
+            Self::Coal => Skin { of: of(0.015, 0.013, 0.014), ..plain },
+            // (grey with ash, or nobody would see it on dark ground)
+            Self::Black => Skin { of: of(0.060, 0.056, 0.060), ..plain },
+            Self::Green => Skin { tint: Vec3::new(0.30, 0.62, 0.16), glow: Vec3::new(0.012, 0.07, 0.003), shine: 0.10, ..plain },
+            Self::Lit => Skin { glow: Vec3::new(0.42, 0.20, 1.0) * 0.9, ..plain },
+            Self::Ice => Skin { of: of(0.50, 0.85, 1.0), glow: Vec3::new(0.05, 0.16, 0.24), shine: 0.12, ..plain },
+            Self::Rime => Skin { of: of(0.10, 0.24, 0.33), glow: Vec3::new(0.004, 0.014, 0.022), shine: 0.10, ..plain },
+        }
+    }
 }
 
 fn tinted(mut copy: StandardMaterial, how: Worn) -> StandardMaterial {
-    let mut dark = |by: Vec3| {
-        let c = copy.base_color.to_linear();
-        copy.base_color = Color::linear_rgba(c.red * by.x, c.green * by.y, c.blue * by.z, c.alpha);
-    };
+    let skin = how.skin();
+    let was = copy.base_color.to_linear().to_vec3();
+    // (a shell without colours is white)
+    let was = if how == Worn::Lit && copy.base_color_texture.is_none() { Vec3::splat(0.06) } else { was };
+    let now = skin.of.unwrap_or(was * skin.tint);
+    copy.base_color = Color::linear_rgba(now.x, now.y, now.z, if skin.of.is_some() { 1.0 } else { copy.base_color.alpha() });
+    if skin.of.is_some() {
+        copy.base_color_texture = None;
+    }
     match how {
-        Worn::Out => {
-            dark(Vec3::splat(0.65));
-            copy.emissive *= 0.10;
-        }
-        Worn::Dead | Worn::Pale => {
-            // (with less of red, or their eyes would seem to glow)
-            dark(if how == Worn::Dead { Vec3::new(0.38, 0.66, 0.84) } else { Vec3::new(0.17, 0.24, 0.27) });
-            copy.emissive = LinearRgba::BLACK;
-            matt(&mut copy);
-        }
-        Worn::Coal | Worn::Black => {
-            // (grey with ash in the end, or nobody would see it on dark ground)
-            copy.base_color =
-                if how == Worn::Coal { Color::linear_rgb(0.015, 0.013, 0.014) } else { Color::linear_rgb(0.060, 0.056, 0.060) };
-            copy.base_color_texture = None;
-            copy.emissive *= if how == Worn::Coal { 0.25 } else { 0.0 };
-            matt(&mut copy);
-        }
-        Worn::Green => {
-            copy.base_color = Color::linear_rgb(0.30, 0.62, 0.16);
-            copy.emissive = LinearRgba::rgb(0.012, 0.07, 0.003);
-            copy.emissive_texture = None;
-            copy.perceptual_roughness = 0.2;
-        }
-        Worn::Lit => {
-            copy.emissive = LinearRgba::rgb(0.42, 0.20, 1.0) * 0.9;
-            copy.emissive_texture = None;
-        }
-        Worn::Ice => {
-            copy.base_color = Color::linear_rgb(0.50, 0.85, 1.0);
-            copy.base_color_texture = None;
-            copy.emissive = LinearRgba::rgb(0.05, 0.16, 0.24);
-            copy.emissive_texture = None;
-            copy.perceptual_roughness = 0.12;
-        }
-        Worn::Rime => {
-            copy.base_color = Color::linear_rgb(0.10, 0.24, 0.33);
-            copy.base_color_texture = None;
-            copy.emissive = LinearRgba::rgb(0.004, 0.014, 0.022);
-            copy.emissive_texture = None;
-            copy.perceptual_roughness = 0.25;
-        }
+        Worn::Out => copy.emissive *= 0.10,
         Worn::Hot => copy.emissive *= 5.0,
+        Worn::Coal => copy.emissive *= 0.25,
+        _ => {
+            copy.emissive = LinearRgba::from_vec3(skin.glow);
+            copy.emissive_texture = None;
+        }
+    }
+    match how {
+        Worn::Dead | Worn::Pale | Worn::Coal | Worn::Black => {
+            // nothing on it shines
+            copy.metallic_roughness_texture = None;
+            (copy.metallic, copy.perceptual_roughness, copy.reflectance) = (0.0, 0.95, 0.15);
+        }
+        Worn::Green | Worn::Rime => copy.perceptual_roughness = 0.25,
+        Worn::Ice => copy.perceptual_roughness = 0.12,
+        Worn::Out | Worn::Lit | Worn::Hot => {}
     }
     copy
 }

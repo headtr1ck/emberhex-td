@@ -181,11 +181,6 @@ impl Body {
         }
     }
 
-    /// It moves on from here, as something has changed round it.
-    pub fn wake(&mut self) {
-        (self.still, self.calm, self.age) = (false, 0.0, 0.0);
-    }
-
     /// Kept from lying in the ball of another body.
     pub fn yield_to(&mut self, at: Vec3, radius: f32, dt: f32) {
         let off = self.at - at;
@@ -288,14 +283,6 @@ impl Body {
         }
     }
 
-    #[cfg(test)]
-    pub fn put(&mut self, at: Vec3) {
-        let by = at - self.at;
-        self.at = at;
-        self.corners.iter_mut().for_each(|c| c.at += by);
-        self.limbs.iter_mut().for_each(|l| l.tip += by);
-    }
-
     /// How fast it goes down.
     pub fn falls(&self) -> f32 {
         -self.corners.iter().map(|c| c.speed.y).sum::<f32>() / 8.0
@@ -368,7 +355,7 @@ mod tests {
         let place = b.place();
         b.go(1.0, false, &floor);
         assert_eq!(b.place(), place);
-        b.wake();
+        b.push(Vec3::Y * 0.5, Vec3::ZERO);
         assert!(!b.still);
         settle(&mut b, &floor);
         assert!(b.place().0.distance(place.0) < 0.02);

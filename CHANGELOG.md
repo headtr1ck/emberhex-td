@@ -12,9 +12,9 @@ that of its release.
 - **Five sorts of alphas:** large ones, slow ones under thick plates, slow ones that fly, some whose
   young come out when they are wounded, and some whose wounds close unless they burn. From the seventh
   level on, up to three of them lead the waves.
-- **The fallen stay on the field.** Creatures are thrown by what kills them, tumble, go limp and lie
-  where they come to rest: charred, frozen or molten, down a step or a shaft. When the next wave
-  comes they crumble to ash.
+- **The fallen stay on the field.** Creatures are thrown by what kills them, tumble and go limp.
+  Where they come to rest, down a step or a shaft, only an empty shell is left of them: grey, frozen or
+  molten. It slowly crumbles and fades into the ground, and is gone when the next wave comes.
 - **Rockets fly out of their tubes.** The one you see in the launcher is the one that is fired, whether hornet,
   fat bomb or red lance, and the next one slides in behind it in time for the next shot. The bombs of the
   mortar do the same.

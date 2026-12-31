@@ -292,6 +292,8 @@ const AROUND: (i32, i32) = (6, 7);
 pub struct Land {
     /// The height of each hex, and of the stones in its middle.
     tops: Vec<(f32, f32)>,
+    /// The colour of each.
+    tones: Vec<Vec3>,
     /// Where a shaft begins, and which way it goes from there.
     shafts: Vec<(Vec2, Vec2)>,
     /// The reactor, the mounds, and the towers of the moment.
@@ -315,6 +317,22 @@ impl Land {
         }
         land.always = land.pillars.len();
         land
+    }
+
+    /// The hex at a place, and which of all it is.
+    fn hex(at: Vec2) -> (Hex, Option<usize>) {
+        let hex = Hex::at(on_map(Vec3::new(at.x, 0.0, at.y)));
+        let wide = COLS + 2 * AROUND.0;
+        let (col, row) = (hex.col + AROUND.0, hex.row + AROUND.1);
+        (hex, (0..wide).contains(&col).then(|| usize::try_from(row * wide + col).ok()).flatten())
+    }
+
+    /// The colour of the ground, before any light falls on it.
+    pub fn colour(&self, at: Vec2) -> Vec3 {
+        if self.in_shaft(at).is_some() {
+            return Vec3::splat(0.01);
+        }
+        Self::hex(at).1.and_then(|n| self.tones.get(n)).copied().unwrap_or(Vec3::splat(0.02))
     }
 
     /// Where the towers are now. Says whether that is news.
@@ -352,11 +370,8 @@ impl Solid for Land {
         if let Some(low) = self.in_shaft(at) {
             return low;
         }
-        let hex = Hex::at(on_map(Vec3::new(at.x, 0.0, at.y)));
-        let wide = COLS + 2 * AROUND.0;
-        let (col, row) = (hex.col + AROUND.0, hex.row + AROUND.1);
-        let there = if (0..wide).contains(&col) { self.tops.get((row * wide + col) as usize) } else { None };
-        let (top, stone) = there.copied().unwrap_or((0.1, 0.0));
+        let (hex, n) = Self::hex(at);
+        let (top, stone) = n.and_then(|n| self.tops.get(n)).copied().unwrap_or((0.1, 0.0));
         let off = world(hex.centre(), 0.0).xz().distance(at);
         top + stone * (1.0 - off / 0.42).max(0.0)
     }
@@ -389,6 +404,7 @@ pub fn lay(
             if free && shaft < 0.95 && !open {
                 // (the heap round the shaft)
                 land.tops.push((0.2, 0.0));
+                land.tones.push(biome.rock * 0.6);
                 continue;
             }
             let base = middle_of_reactor(map).distance(hex.centre());
@@ -420,6 +436,7 @@ pub fn lay(
             for i in (0..6).filter(|i| !wall && walked(*i) != walked(*i + 1)) {
                 ground.nook(at, i, if walked(i) { (i + 1) % 6 } else { i }, tone * 0.9);
             }
+            land.tones.push(tone);
             let stones = match cell {
                 _ if level => 0,
                 Some(Cell::Rock) => 4,

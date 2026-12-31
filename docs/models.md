@@ -119,6 +119,10 @@ stop glowing: turn down `emissive`, on a copy of its material, as all of a kind 
 Only bosses and those that melt still play `death`. All others fall limp, and the names of their bones
 say what hangs and how far it bends: see `bends` in `crates/game/src/corpses.rs`.
 
+What is left of them is in `shells.glb`: a mesh of 240 to 1,100 triangles for each, named after it,
+with the same bones in the same order and a colour for each corner instead of textures. **Run
+`tools/models/shells.py` again whenever a creature has changed**; it makes them all from the finished files.
+
 `wraith` has two materials, the blended one being its veil; its transparency is in the vertex colours.
 
 Also where they come from, still things, baked, up to 8,000 triangles:

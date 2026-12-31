@@ -9,6 +9,8 @@ use bevy::world_serialization::WorldAsset;
 use game3_sim::kinds::{ENEMIES, Enemy, TOWERS};
 
 const OTHERS: [&str; 6] = ["drone", "mine", "reactor", "cave", "nest", "rift"];
+/// What is left of the creatures: only meshes, see `shells.rs`.
+const SHELLS: &str = "shells";
 
 #[derive(Clone)]
 pub struct Moves {
@@ -35,6 +37,10 @@ pub struct Models {
 impl Models {
     pub fn get(&self, id: &str) -> Option<&Model> {
         self.ready.get(id)
+    }
+    /// The file it came from.
+    pub fn file(&self, id: &str) -> Option<&Handle<Gltf>> {
+        self.loading.get(id)
     }
 }
 
@@ -64,7 +70,7 @@ pub fn stride(enemy: Enemy) -> f32 {
 }
 
 fn start(mut models: ResMut<Models>, assets: Res<AssetServer>) {
-    let ids = TOWERS.iter().map(|t| t.spec().id).chain(ENEMIES.iter().map(|e| e.spec().id)).chain(OTHERS);
+    let ids = TOWERS.iter().map(|t| t.spec().id).chain(ENEMIES.iter().map(|e| e.spec().id)).chain(OTHERS).chain([SHELLS]);
     models.loading = ids.map(|id| (id, assets.load(format!("models/{id}.glb")))).collect();
 }
 
