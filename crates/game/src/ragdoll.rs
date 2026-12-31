@@ -198,9 +198,11 @@ impl Body {
         }
     }
 
-    /// It loses most of its speed.
-    pub fn dull(&mut self, left: f32) {
-        self.corners.iter_mut().for_each(|c| c.speed *= left);
+    /// What was its upper side pulls down, and its lower side up, until it lies on its back.
+    pub fn turn_over(&mut self, dt: f32) {
+        if !self.still {
+            self.corners.iter_mut().for_each(|c| c.speed.y -= c.rest.y.signum() * 1.6 * GRAVITY * dt);
+        }
     }
 
     /// Kept from lying in the ball of another body.

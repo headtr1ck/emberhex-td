@@ -933,6 +933,8 @@ fn melt(fx: &mut Effects, c: &Corpse, place: &mut Transform, land: &Land, step: 
     let ground = c.from.translation.y.lerp(land.height(place.translation.xz()), down);
     // (the models of flyers have their height built in)
     let high = if c.kind.spec().flies { HIGH * ((1.0 - down * down) - tall) + 0.03 } else { 0.0 };
+    // (a shadow lies over the soot and the ash round it, and those lie level with the hexes even where a path is lower)
+    let ground = if c.end == End::Shadow { ground.max(0.0) + 0.10 } else { ground };
     place.translation.y = ground + high * c.from.scale.x;
     let colour = match c.end {
         End::Melts | End::Swells => POISON * 0.8,
@@ -982,12 +984,11 @@ fn fall(
             body.yield_to(*at, *radius, step);
         }
     }
+    if c.end == End::Flipped {
+        body.turn_over(step);
+    }
     let fast = body.falls();
     body.go(step, held, land);
-    if c.end == End::Flipped && fast > 1.0 && body.falls() < 0.3 {
-        // on its back it stays
-        body.dull(0.25);
-    }
     if fast > 2.0 && body.falls() < fast * 0.5 && c.size > 0.18 {
         // it hits the ground
         let foot = body.at.with_y(body.lowest() + 0.05);

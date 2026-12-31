@@ -985,7 +985,7 @@ pub fn shine(corpses: Query<(&Corpse, &Transform)>, mut canvas: ResMut<Canvas>, 
                     // the face of the cut glows, and its upper edge, which is what one sees of it from above
                     let p = |x: f32, y: f32| place.transform_point(Vec3::new(c.heart.x + x * w, c.heart.y + y * h, 0.0));
                     let (middle, wide) = (p(0.0, 0.0), 0.02 + 0.05 * c.size);
-                    canvas.face(middle, (p(1.0, 0.0) - middle) * 1.5, (p(0.0, 1.0) - middle) * 1.5, light);
+                    canvas.face(middle, (p(1.0, 0.0) - middle) * 1.5, (p(0.0, 1.0) - middle) * 1.5, light * 0.4);
                     for (a, b) in [((-1.0, 0.1), (-0.6, 0.8)), ((-0.6, 0.8), (0.6, 0.8)), ((0.6, 0.8), (1.0, 0.1))] {
                         canvas.line(true, p(a.0, a.1), p(b.0, b.1), wide, light, light);
                     }

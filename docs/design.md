@@ -270,8 +270,8 @@ stays as it is. They are matt, without glow or health bar, so nobody takes them 
 | Tesla coil | They jerk, their bones shine through, sparks jump to the ground | Black, with twigs burnt round it |
 | Mortar | Thrown high with dirt. Earthshaker: up and down flat. Bunker Buster: driven into the ground | Turned-up earth |
 | Rockets | Blown apart, the parts trail white smoke. Headhunter: carried off first | Two halves, soot |
-| Cataclysm | White for a moment, then gone | Their shadow, burnt into the ground |
-| Minelayer | Flipped up from below | On their back |
+| Cataclysm | White for a moment, then gone | Their shadow, burnt into the ground in pale ash |
+| Minelayer | Flipped up from below | Most of them on their back |
 | Flak | With a torn wing they spiral down | A shell with one wing less |
 | Drones | Small stings from everywhere, until their legs give way | A shell where it stood |
 | Fire of any kind | They run on for a few steps | Black, with soot |

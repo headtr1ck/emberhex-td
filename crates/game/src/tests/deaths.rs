@@ -9,6 +9,7 @@ use super::game::*;
 use crate::battle::Battle;
 use crate::corpses::Corpse;
 use crate::deaths::{End, HALVES, MANY, tone};
+use crate::effects::Effects;
 use crate::shells::{Heap, Seen};
 
 fn weapon(kind: Tower, level: u8, form: u8) -> Weapon {
@@ -177,7 +178,10 @@ fn of_a_cataclysm_only_a_shadow_is_left() {
     g.seconds(0.6);
     let left = shells(&mut g);
     assert_eq!(left.len(), 2);
-    assert!(left.iter().all(|s| s.tall < 0.12), "{left:?}");
+    // (over the edge of a hex one lies partly deeper)
+    assert!(left.iter().any(|s| s.tall - s.above < 0.02) && left.iter().all(|s| s.at.y < 0.2), "{left:?}");
+    // and it is seen: the soot of the blast and the ash round it don't cover it
+    assert!(left.iter().all(|s| s.at.y > 0.08), "{left:?}");
 }
 
 #[test]
@@ -257,4 +261,61 @@ fn the_lance_lifts_them_into_its_light() {
     assert!(corpses(&mut g).iter().all(|c| c.0 == End::Lifted), "{:?}", corpses(&mut g));
     g.seconds(0.4);
     assert!(corpses(&mut g)[0].2.translation.y > 0.2);
+}
+
+/// The most pieces that are in the air at once within a second and a half.
+fn most_bits(g: &mut Game) -> usize {
+    (0..45)
+        .map(|_| {
+            g.frames(2);
+            g.get::<Effects>().bits()
+        })
+        .max()
+        .unwrap()
+}
+
+#[test]
+fn a_death_is_cheap() {
+    for (by, harm) in weapons().into_iter().skip(1) {
+        let mut g = dead(&[(Enemy::Crawler, 1)], 4.0, by.unwrap(), harm);
+        let most = most_bits(&mut g);
+        assert!(most < 90, "{by:?}, {harm:?}: {most}");
+    }
+}
+
+#[test]
+fn thirty_deaths_within_two_seconds_are_cheap() {
+    let mut g = Game::with(&veteran(5));
+    at_level(&mut g, 0, &[Tower::Pulse]);
+    send(&mut g, &[(Enemy::Crawler, 40)]);
+    g.seconds(11.0);
+    let all = weapons();
+    let mut most = 0;
+    for i in 0..30 {
+        let (by, harm) = all[1 + i * 5 % (all.len() - 1)];
+        let sim = &mut g.change::<Battle>().sim;
+        let c = sim.creatures.iter_mut().find(|c| c.health > 0.0).unwrap();
+        (c.health, c.by, c.last) = (0.0, by, harm);
+        g.frames(4);
+        most = most.max(g.get::<Effects>().bits());
+    }
+    assert!(most < 600, "{most}");
+}
+
+#[test]
+fn a_mine_leaves_most_of_them_on_their_backs() {
+    let mut g = dead(&[(Enemy::Crawler, 10)], 5.0, weapon(Tower::Minelayer, 1, 0), Harm::Blast);
+    let n = corpses(&mut g).len();
+    let mut up = std::collections::HashMap::new();
+    for _ in 0..180 {
+        g.frame();
+        let world = g.app.world_mut();
+        for (e, c, t) in world.query::<(Entity, &Corpse, &Transform)>().iter(world) {
+            assert_eq!(c.end, End::Flipped);
+            up.insert(e, (t.rotation * Vec3::Y).y);
+        }
+    }
+    let over = up.values().filter(|y| **y < 0.0).count();
+    println!("{over} of {n}: {:?}", up.values().collect::<Vec<_>>());
+    assert!(over * 10 >= n * 7, "{over} of {n}");
 }
