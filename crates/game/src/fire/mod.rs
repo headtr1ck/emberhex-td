@@ -25,6 +25,7 @@ pub mod pulse;
 pub mod railgun;
 pub mod relay;
 pub mod rockets;
+pub mod smoke;
 pub mod tesla;
 pub mod toxin;
 pub mod way;
@@ -64,6 +65,40 @@ pub struct Fired<'a> {
     pub fx: &'a mut Effects,
 }
 
+/// Whose shot it is. The shot keeps it: its tower may be another one, or gone, before it lands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Make {
+    pub kind: Tower,
+    pub level: u8,
+    pub path: Option<u8>,
+    pub ending: Option<Ending>,
+    /// How wide it bursts.
+    pub radius: f32,
+}
+
+impl Make {
+    pub fn of(t: &Built) -> Self {
+        let path = (t.level >= TOP).then_some(path(t.form));
+        Self { kind: t.kind, level: t.level, path, ending: t.stats.ending, radius: t.stats.radius }
+    }
+
+    /// What such a bomb or rocket leaves behind it in the air.
+    pub fn trail(&self) -> Vec<smoke::Strand> {
+        if self.kind == Tower::Rockets { rockets::trail(self) } else { mortar::trail(self) }
+    }
+}
+
+/// A bomb, a rocket or a mine that is gone since the last step.
+#[derive(Clone, Copy, Debug)]
+pub struct Landed {
+    pub make: Make,
+    pub at: Pos,
+    pub high: bool,
+    /// Which way it flew.
+    pub way: Vec3,
+    pub mine: bool,
+}
+
 /// Where a hit lands: flyers are up there, also those that died of it.
 pub fn aim(b: &Battle, at: Pos) -> Vec3 {
     let dead = |e: &Event| matches!(e, Event::Died { enemy, at: there, .. } if enemy.spec().flies && there.distance(at) < 0.12);
@@ -83,14 +118,14 @@ pub fn luck(n: u32) -> f32 {
     ((n ^ (n >> 15)).wrapping_mul(0x85eb_ca77) >> 8) as f32 / (1u32 << 24) as f32
 }
 
-/// A tower fired, and this is heard of it. `hung` says that its shot is one that hung in it.
-pub fn fired(shot: &mut Fired, hung: bool) -> Option<&'static str> {
+/// A tower fired, and this is heard of it.
+pub fn fired(shot: &mut Fired) -> Option<&'static str> {
     match shot.t.kind {
         Tower::Pulse => pulse::fires(shot),
         Tower::Flak => flak::fires(shot),
-        Tower::Mortar => mortar::fires(shot, hung),
         Tower::Toxin => toxin::fires(shot),
-        // (what is seen of these is where each rocket leaves its tube, and the mine on its way)
+        // (what is seen of these is where each bomb, rocket or mine leaves its tower)
+        Tower::Mortar => return Some("mortar"),
         Tower::Rockets => return Some("rocket"),
         Tower::Minelayer => return Some("lay"),
         _ => return None,
@@ -98,7 +133,6 @@ pub fn fired(shot: &mut Fired, hung: bool) -> Option<&'static str> {
     Some(match shot.t.kind {
         Tower::Pulse => "pulse",
         Tower::Flak => "flak",
-        Tower::Mortar => "mortar",
         _ => "glob",
     })
 }
@@ -120,19 +154,18 @@ pub fn own_burst(b: &Battle, fx: &mut Effects, n: usize) -> bool {
     keg
 }
 
-/// What an ending adds to the blast of its shots.
-pub fn burst(fx: &mut Effects, by: Ending, at: Vec3, radius: f32) {
-    match by {
-        Ending::Earthshaker | Ending::BunkerBuster => mortar::bursts(fx, by, at, radius),
-        Ending::Cataclysm | Ending::Headhunter => rockets::bursts(fx, by, at, radius),
-        _ => {}
+/// What has landed bursts, each in its own way.
+pub fn lands(fx: &mut Effects, l: &Landed, at: Vec3, radius: f32) {
+    match l.make.kind {
+        Tower::Rockets => rockets::bursts(fx, l, at, radius),
+        _ if l.mine => minelayer::bursts(fx, l, at, radius),
+        _ => mortar::bursts(fx, l, at, radius),
     }
 }
 
 /// A shot in the air that has no model, and how much of its way it has flown.
-pub fn flies(canvas: &mut Canvas, fx: &mut Effects, s: &Shot, at: Vec3, flown: f32, dt: f32, going: bool) {
-    match s.kind {
-        ShotKind::Glob => toxin::flies(canvas, fx, s, flown, dt, going),
-        _ => mortar::flies(canvas, fx, s, at, dt, going),
+pub fn flies(canvas: &mut Canvas, fx: &mut Effects, s: &Shot, flown: f32, dt: f32, going: bool) {
+    if s.kind == ShotKind::Glob {
+        toxin::flies(canvas, fx, s, flown, dt, going);
     }
 }

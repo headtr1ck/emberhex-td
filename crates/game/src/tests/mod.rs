@@ -5,6 +5,7 @@
 
 mod archive;
 mod battle;
+mod blasts;
 mod briefing;
 mod clouds;
 mod corpses;

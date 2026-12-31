@@ -111,7 +111,7 @@ struct Mote {
 }
 
 /// Light on the ground is drawn this high up: over the raised hexes, which would cut it off.
-const OVER: f32 = 0.24;
+pub const OVER: f32 = 0.24;
 
 /// More than this many at once and new ones are left out.
 const MOST: usize = 1300;
@@ -177,7 +177,6 @@ impl Effects {
     }
 
     /// How many sparks, puffs and splinters there are now.
-    #[cfg(test)]
     pub fn bits(&self) -> usize {
         self.bits.len()
     }

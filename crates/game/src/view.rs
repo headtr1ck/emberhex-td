@@ -1,6 +1,7 @@
 //! Shows the mission: towers, creatures and all that flies between them.
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
@@ -13,12 +14,12 @@ use game3_sim::sim::{Breed, Built, DT, Event, Group, Phase, RISING, Shot, ShotKi
 
 use crate::aim::{self, Arm, FLIES, Mount, Muzzle};
 use crate::battle::{Advance, Battle};
-use crate::board::{BIOMES, OnField, deep, den, height, into_ground, middle_of_reactor, world};
+use crate::board::{BIOMES, OnField, deep, den, height, into_ground, middle_of_reactor, on_map, world};
 use crate::canvas::{Canvas, Look};
 use crate::corpses::{self, Dead, Death, Wardrobe, Worn};
 use crate::dress;
 use crate::effects::*;
-use crate::fire;
+use crate::fire::{self, Landed, Make, minelayer::Laid, smoke::Trail};
 use crate::models::{Models, stride};
 use crate::save::Progress;
 use crate::sound::Sounds;
@@ -34,7 +35,12 @@ pub(crate) struct Shown {
     pub(crate) others: HashMap<u32, Entity>,
     /// Shots that are a rocket or a bomb from the model of their tower.
     flights: HashMap<u32, Flight>,
-    /// Where all other shots and the mines left their tower, and which way.
+    /// What they leave behind them in the air, which is there longer than they are.
+    trails: HashMap<u32, Trail>,
+    mines: HashMap<u32, Laid>,
+    /// Those that are gone since the last step.
+    landed: Vec<Landed>,
+    /// Where shots and mines left their tower, and which way.
     pub(crate) starts: HashMap<u32, (Vec3, Vec3)>,
     battle: u32,
 }
@@ -79,9 +85,17 @@ pub(crate) struct Tube {
 
 /// A shot that has left its tube, or is about to.
 struct Flight {
+    make: Make,
     turn: usize,
-    tube: Entity,
+    /// What it hung in, if it was seen before it flew.
+    tube: Option<Entity>,
+    size: f32,
     long: f32,
+    /// How long it has flown, and where to.
+    age: f32,
+    goal: Pos,
+    high: bool,
+    way: Vec3,
     wears: (Handle<Mesh>, Handle<StandardMaterial>),
     /// Where it hung, once it is gone from there.
     start: Option<Transform>,
@@ -709,10 +723,12 @@ pub(crate) fn on_its_way(s: &Shot, start: Option<(Vec3, Vec3)>, ahead: f32) -> V
     // (its first step is already behind it)
     let first = |flown: f32| (flown - DT + ahead).max(0.0);
     let (way, age, speed, turned) = if s.kind == ShotKind::Rocket {
-        let flown = (s.flown + 2.0 * ahead).min(1.0);
-        let high = if s.high { HIGH } else { 0.15 };
-        let up = 0.6 + (high - 0.6) * flown + 0.5 * (flown * PI).sin();
         let age = first(s.flown / 2.0);
+        // what it has flown, of all that it has to: so it comes down on whoever it is for, however near that is
+        let (done, left) = (s.from.distance(s.at) + 5.5 * ahead, (s.at.distance(s.goal) - 5.5 * ahead).max(0.0));
+        let flown = done / (done + left).max(0.01);
+        let high = if s.high { HIGH } else { 0.15 };
+        let up = 0.6 + (high - 0.6) * flown + (0.2 * (done + left)).min(0.5) * (flown * PI).sin();
         (world(s.at + (s.goal - s.at).unit() * (5.5 * ahead), up), age, 5.5, 5.5 * age / (0.75 * whole).clamp(0.5, 2.0))
     } else {
         let age = first(s.flown * s.time);
@@ -741,13 +757,16 @@ fn others(
     mut guns: Query<&mut Mount, Without<TowerView>>,
     mut hung: Query<&mut Visibility>,
     mut fx: ResMut<Effects>,
+    mut canvas: ResMut<Canvas>,
     mut sounds: ResMut<Sounds>,
     time: Res<Time>,
 ) {
     let Some(b) = battle else { return };
-    let dt = time.delta_secs();
+    let (dt, now) = (time.delta_secs(), time.elapsed_secs());
     let sim = &b.sim;
     let ahead = b.part * DT;
+    let shown = &mut *shown;
+    shown.landed.clear();
     let mut seen: Vec<(u32, &str, Transform)> = vec![];
     for s in sim.shots.iter().filter(|_| sim.phase == Phase::Fighting) {
         // the next tube is its own, as soon as there is one
@@ -755,107 +774,153 @@ fn others(
         let mut tower = tower.and_then(|(t, e)| Some((t, towers.get_mut(e).ok()?)));
         if !shown.flights.contains_key(&s.id)
             && let Some((t, (_, parts, _))) = &mut tower
+            && s.kind != ShotKind::Glob
         {
-            let given = parts.given;
+            let (make, given) = (Make::of(t), parts.given);
+            // out of a barrel comes one like those that other mortars show
+            let other = parts.tubes.first().map(|t| (t.long, t.wears.clone()));
             let (tubes, ..) = parts.tubes(t.level, t.form);
-            if !tubes.is_empty() {
+            let from = if tubes.is_empty() {
+                other.map(|(long, wears)| (None, fire::mortar::size(&make), long, wears))
+            } else {
                 let tube = &tubes[given % tubes.len()];
-                shown
-                    .flights
-                    .insert(s.id, Flight { turn: given, tube: tube.node, long: tube.long, wears: tube.wears.clone(), start: None });
+                let from = (Some(tube.node), 1.0, tube.long, tube.wears.clone());
                 parts.given += 1;
+                Some(from)
+            };
+            if let Some((tube, size, long, wears)) = from {
+                let (goal, high) = (s.goal, s.high);
+                let new =
+                    Flight { make, turn: given, tube, size, long: long * size, age: 0.0, goal, high, way: Vec3::ZERO, wears, start: None };
+                shown.flights.insert(s.id, new);
             }
         }
         if s.flown <= 0.0 {
             continue;
         }
         let rocket = s.kind == ShotKind::Rocket;
-        let mut flight = shown.flights.get_mut(&s.id);
-        let big = match (s.ending(), &flight) {
-            (Some(Ending::Hornets), _) => 0.8,
-            (Some(Ending::Cataclysm), _) => 3.0,
-            (Some(Ending::Headhunter), _) => 1.2,
-            (None, Some(f)) if f.long > 0.9 => 1.8,
-            _ => 1.0,
-        };
-        if let Some(f) = &mut flight
-            && f.start.is_none()
-        {
+        let Some(f) = shown.flights.get_mut(&s.id) else { continue };
+        let hung = f.start.unwrap_or_else(|| {
             // now it goes
-            let hung_there = tower.as_ref().and_then(|(_, (_, parts, _))| parts.tubes.iter().find(|t| t.node == f.tube));
-            let spot = hung_there.map_or(Transform::from_translation(world(s.from, 0.6)), |t| t.now);
-            f.start = Some(spot.with_scale(Vec3::ONE));
-            if let Ok(mut v) = hung.get_mut(f.tube) {
+            // (one that hung nowhere comes out of the muzzle that fires now)
+            let spot = tower.as_ref().and_then(|(_, (_, parts, mount))| match f.tube {
+                Some(tube) => parts.tubes.iter().find(|t| t.node == tube).map(|t| t.now),
+                None => mount.fired.last().map(|f| mount.muzzles[f.muzzle].now),
+            });
+            let up = Transform::from_translation(world(s.from, 0.6)).looking_to(Vec3::Y, Vec3::Z);
+            let spot = spot.unwrap_or(up);
+            let tail = spot.translation - if f.tube.is_some() { Vec3::ZERO } else { spot.forward() * f.long };
+            if let Some(tube) = f.tube
+                && let Ok(mut v) = hung.get_mut(tube)
+            {
                 *v = Visibility::Hidden;
             }
             if let Some((t, (view, parts, _))) = &mut tower {
                 view.kick = view.kick.max(0.6);
                 // (a tower that became better meanwhile has other tubes)
-                if let Some(tube) = parts.tubes(t.level, t.form).0.iter_mut().find(|t| t.node == f.tube) {
+                if let Some(tube) = parts.tubes(t.level, t.form).0.iter_mut().find(|t| Some(t.node) == f.tube) {
                     tube.full = 0.0;
                     parts.next = f.turn + 1;
                 }
             }
-            let tip = spot.translation + spot.forward() * f.long;
             if rocket {
-                fire::rockets::leaves(&mut fx, tip, big);
+                fire::rockets::leaves(&mut fx, &f.make, tail, *spot.forward(), f.long);
             } else {
-                fire::mortar::leaves(&mut fx, tip, big);
+                fire::mortar::leaves(&mut fx, &f.make, tail + spot.forward() * f.long, *spot.forward());
             }
-        }
-        let flight = flight.and_then(|f| Some((f.start?, f.long / 2.0)));
-        if flight.is_none() && s.kind != ShotKind::Glob && !shown.starts.contains_key(&s.id) {
-            // it has just left a muzzle
-            let left = tower.as_ref().and_then(|(_, (_, _, mount))| mount.fired.last().map(|f| mount.muzzles[f.muzzle].now));
-            let start = left.map_or((world(s.from, 0.6), Vec3::Y), |m| (m.translation, *m.forward()));
-            shown.starts.insert(s.id, start);
-        }
-        let start = flight.map(|(hung, half)| (hung.translation + hung.forward() * half, *hung.forward()));
+            shown.trails.insert(s.id, Trail::new(f.make.trail(), tail, s.id as f32));
+            spot.with_translation(tail).with_scale(Vec3::ONE)
+        });
+        f.start = Some(hung);
+        let half = f.long / 2.0;
+        let start = (hung.translation + hung.forward() * half, *hung.forward());
+        shown.starts.insert(s.id, start);
+        let start = Some(start);
         let at = on_its_way(s, start, ahead);
         // it looks where it goes, but takes a moment to turn there
-        let mut tail = at;
-        if let Some((hung, half)) = flight {
-            let old = shown.others.get(&s.id).and_then(|e| places.get(*e).ok()).copied();
-            let from = old.map_or(hung.rotation, |t| t.rotation);
-            let to = (on_its_way(s, start, ahead + 0.02) - at).normalize_or_zero();
-            let look = if to == Vec3::ZERO { from } else { Quat::from_rotation_arc(from * Vec3::NEG_Z, to) * from };
-            let look = from.rotate_towards(look, 11.0 * b.passes(dt));
-            tail = at + look * Vec3::Z * half;
-            seen.push((s.id, "", Transform::from_translation(tail).with_rotation(look)));
+        let from = shown.others.get(&s.id).and_then(|e| places.get(*e).ok()).map_or(hung.rotation, |t| t.rotation);
+        let to = (on_its_way(s, start, ahead + 0.02) - at).normalize_or_zero();
+        let look = if to == Vec3::ZERO { from } else { Quat::from_rotation_arc(from * Vec3::NEG_Z, to) * from };
+        let look = from.rotate_towards(look, 11.0 * b.passes(dt));
+        let (back, before) = (look * Vec3::Z, f.age);
+        let tail = at + back * half;
+        f.age += b.passes(dt);
+        (f.goal, f.high, f.way) = (s.goal, s.high, -back);
+        if let Some(trail) = shown.trails.get_mut(&s.id) {
+            trail.to(tail);
         }
-        if !b.paused && rocket {
-            // (a fast one leaves a trail, not dots)
-            let last = shown.others.get(&s.id).and_then(|e| places.get(*e).ok()).map_or(tail, |t| t.translation);
-            fire::rockets::trails(&mut fx, last, tail, big);
-        }
-    }
-    shown.flights.retain(|id, _| sim.shots.iter().any(|s| s.id == *id));
-    shown.starts.retain(|id, _| sim.shots.iter().any(|s| s.id == *id) || sim.mines.iter().any(|m| m.id == *id));
-    for m in &sim.mines {
-        let low = height(sim.setup.map.cell(game3_sim::hex::Hex::at(m.at)));
-        let lies = world(m.at, low);
-        if m.from == m.at && !shown.starts.contains_key(&m.id) {
-            // a bomb that fell there and stays
-            shown.starts.insert(m.id, (lies, Vec3::Y));
-        }
-        if !shown.starts.contains_key(&m.id) {
-            if m.arming > FLIES {
-                continue; // it is still on its slip, which turns there
+        let goal = world(s.goal, if s.high { HIGH } else { 0.05 });
+        if rocket {
+            if before < fire::rockets::COASTS && f.age >= fire::rockets::COASTS {
+                fire::rockets::ignites(&mut fx, &f.make, tail, back);
             }
-            let tower = shown.towers.get(&m.tower).and_then(|e| towers.get_mut(*e).ok()).zip(sim.tower(m.tower));
-            let left = tower.and_then(|((mut view, _, mut mount), t)| {
-                view.kick = 1.0;
-                let from = mount.next(t).map(|m| (m.now.translation, *m.now.forward()));
-                mount.turn += 1;
-                from
-            });
-            shown.starts.insert(m.id, left.unwrap_or((world(m.from, 0.5), Vec3::Y)));
+            fire::rockets::burns(&mut canvas, &f.make, (tail, back), f.age, (goal, at.distance(goal)), now);
+        } else {
+            let flown = (s.flown + ahead / s.time).min(1.0);
+            fire::mortar::flies(&mut canvas, &f.make, (at, tail), (goal, flown), now);
         }
-        let from = shown.starts[&m.id].0;
-        let t = 1.0 - (m.arming / FLIES).clamp(0.0, 1.0);
-        let at = from.lerp(lies, t) + Vec3::Y * (t * PI).sin() * 0.6 * from.distance(lies).min(1.0);
-        seen.push((m.id, "mine", Transform::from_translation(at).with_rotation(Quat::from_rotation_y(m.id as f32 + (1.0 - t) * 6.0))));
+        let size = if fire::mortar::molten(&f.make) { 0.0 } else { f.size };
+        seen.push((s.id, "", Transform::from_translation(tail).with_rotation(look).with_scale(Vec3::splat(size))));
     }
+    let Shown { towers: standing, flights, trails, landed, mines, starts, .. } = &mut *shown;
+    flights.retain(|id, f| {
+        let there = sim.shots.iter().any(|s| s.id == *id);
+        if !there && f.start.is_some() {
+            landed.push(Landed { make: f.make, at: f.goal, high: f.high, way: f.way, mine: false });
+            // (its last step is longer than what is seen of it)
+            if let Some(trail) = trails.get_mut(id) {
+                trail.to(world(f.goal, if f.high { HIGH } else { 0.05 }));
+            }
+        }
+        there
+    });
+    // (when it is all over the smoke drifts off nevertheless)
+    let gone = if sim.phase == Phase::Fighting { b.passes(dt) } else { dt };
+    trails.retain(|_, t| {
+        let there = t.passes(gone);
+        t.draw(&mut canvas);
+        there
+    });
+    starts.retain(|id, _| sim.shots.iter().any(|s| s.id == *id) || sim.mines.iter().any(|m| m.id == *id));
+    for m in &sim.mines {
+        let laid = match mines.entry(m.id) {
+            Entry::Occupied(e) => e.into_mut(),
+            // it is still on its slip, which turns there
+            Entry::Vacant(_) if m.from != m.at && m.arming > FLIES => continue,
+            Entry::Vacant(e) => {
+                let lies = world(m.at, height(sim.setup.map.cell(game3_sim::hex::Hex::at(m.at))));
+                let mut tower = standing.get(&m.tower).and_then(|e| towers.get_mut(*e).ok()).zip(sim.tower(m.tower));
+                let plain = Make { kind: Tower::Minelayer, level: 1, path: None, ending: None, radius: 0.8 };
+                let make = tower.as_ref().map_or(plain, |(_, t)| Make::of(t));
+                let thrown = (m.from != m.at).then(|| {
+                    let left = tower.as_mut().and_then(|((view, _, mount), t)| {
+                        view.kick = 1.0;
+                        let from = mount.next(t).map(|m| (m.now.translation, *m.now.forward()));
+                        mount.turn += 1;
+                        from
+                    });
+                    left.unwrap_or((world(m.from, 0.5), Vec3::Y))
+                });
+                if let Some((from, _)) = thrown {
+                    fire::minelayer::fires(&mut fx, from, lies, &make);
+                }
+                // (a bomb that stays where it fell is there at once)
+                starts.insert(m.id, thrown.unwrap_or((lies, Vec3::Y)));
+                e.insert(Laid::new(make, thrown.map(|t| t.0), lies))
+            }
+        };
+        let arming = m.arming - ahead;
+        laid.moves(&mut fx, arming);
+        laid.draw(&mut canvas, arming);
+        seen.push((m.id, "mine", laid.place(arming)));
+    }
+    mines.retain(|id, l| {
+        let there = sim.mines.iter().any(|m| m.id == *id);
+        if !there {
+            landed.push(Landed { make: l.make, at: on_map(l.at), high: false, way: Vec3::NEG_Y, mine: true });
+        }
+        there
+    });
     for d in &sim.drones {
         let at = b.at(d.id, d.at);
         let up = if d.target.is_some() { 1.1 } else { 0.75 } + (time.elapsed_secs() * 3.0 + d.id as f32).sin() * 0.03;
@@ -971,9 +1036,7 @@ fn events(
             Event::Fired { tower, at } => {
                 let Some((t, from)) = muzzle(tower) else { continue };
                 jumps = 0;
-                // (a bomb that hung there makes its own smoke)
-                let hung = b.sim.shots.iter().any(|s| s.tower == tower && shown.flights.contains_key(&s.id));
-                if let Some(heard) = fire::fired(&mut fire::Fired { b: &b, sim: &b.sim, t, from, to: at, fx: &mut fx }, hung) {
+                if let Some(heard) = fire::fired(&mut fire::Fired { b: &b, sim: &b.sim, t, from, to: at, fx: &mut fx }) {
                     play(heard);
                 }
             }
@@ -997,7 +1060,10 @@ fn events(
                     fx.glance(at);
                     fx.glance(at);
                 }
-                if fire::own_burst(&b, &mut fx, n) {
+                // what flew there, or lay there
+                let ours = shown.landed.iter().filter(|l| l.make.ending == by && l.high == high && harm == Harm::Blast);
+                let landed = ours.map(|l| (l.at.distance(at), l)).filter(|l| l.0 < 0.4).min_by(|a, b| a.0.total_cmp(&b.0)).map(|l| l.1);
+                if landed.is_none() && fire::own_burst(&b, &mut fx, n) {
                     if radius > 1.05 {
                         play("burst_big");
                     } else if !high {
@@ -1006,10 +1072,11 @@ fn events(
                     continue;
                 }
                 let at = world(at, if high { HIGH } else { 0.05 });
-                if let Some(by) = by {
-                    fire::burst(&mut fx, by, at, radius);
+                if let Some(l) = landed {
+                    fire::lands(&mut fx, l, at, radius);
+                } else {
+                    fx.explosion(at, radius.max(0.35), if harm == Harm::Toxin { POISON } else { FIRE });
                 }
-                fx.explosion(at, radius.max(0.35), if harm == Harm::Toxin { POISON } else { FIRE });
                 if radius > 1.05 {
                     fx.shake = fx.shake.max(0.25);
                     play("burst_big");
@@ -1311,10 +1378,12 @@ fn draw(
         if shown.flights.contains_key(&s.id) {
             continue;
         }
-        fire::flies(&mut canvas, &mut fx, s, at, glob_flown(s, b.part * DT), dt, going);
+        fire::flies(&mut canvas, &mut fx, s, glob_flown(s, b.part * DT), dt, going);
     }
     for m in sim.mines.iter().filter(|m| m.arming <= 0.0) {
-        fire::minelayer::waits(&mut canvas, m, now);
+        if let Some(l) = shown.mines.get(&m.id) {
+            fire::minelayer::waits(&mut canvas, m, &l.make, now);
+        }
     }
 
     for c in sim.creatures.iter().filter(|c| !c.under && c.inside <= 0.0 && c.health > 0.0) {

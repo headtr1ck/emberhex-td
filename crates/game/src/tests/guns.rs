@@ -15,7 +15,7 @@ use crate::fire::{aim, own_burst};
 use crate::view::HIGH;
 
 /// How many corners all that glows or covers has now.
-fn drawn(g: &mut Game) -> usize {
+pub fn drawn(g: &mut Game) -> usize {
     let world = g.app.world_mut();
     let sheets: Vec<_> = world.query::<(&Shown, &Mesh3d)>().iter(world).map(|(s, m)| (*s, m.0.clone())).collect();
     let meshes = world.resource::<Assets<Mesh>>();
@@ -24,7 +24,7 @@ fn drawn(g: &mut Game) -> usize {
 }
 
 /// One tower beside the way, and nobody there yet.
-fn alone(kind: Tower, level: u8, form: u8) -> Game {
+pub fn alone(kind: Tower, level: u8, form: u8) -> Game {
     let mut g = Game::with(&veteran(3));
     at_level(&mut g, 0, &[kind]);
     g.change::<Battle>().sim.setup.perks.mastery = [MASTERY; 13];
@@ -34,7 +34,7 @@ fn alone(kind: Tower, level: u8, form: u8) -> Game {
 }
 
 /// Every level, path and ending.
-fn forms(kind: Tower) -> Vec<(u8, u8)> {
+pub fn forms(kind: Tower) -> Vec<(u8, u8)> {
     let ends = [(0, 0), (0, 1), (1, 0), (1, 1), (2, 0)].map(|(path, end)| (LAST, ending(path, end)));
     let below = [(1, 0), (2, 0), (3, 0), (TOP, 0), (TOP, 1), (TOP, 2)];
     below.into_iter().chain(ends).filter(|(level, _)| *level <= kind.last()).collect()
