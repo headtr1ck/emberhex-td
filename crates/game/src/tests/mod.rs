@@ -5,6 +5,7 @@
 
 mod archive;
 mod battle;
+mod blasts;
 mod briefing;
 mod clouds;
 mod corpses;
@@ -19,6 +20,7 @@ mod guns;
 mod menus;
 mod places;
 mod powers;
+mod rays;
 mod save;
 mod script;
 mod settings;

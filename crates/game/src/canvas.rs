@@ -162,6 +162,30 @@ impl Canvas {
         self.sheet(light).quad([a - side, b - side, b + side, a + side], BAND, [from, to, to, from]);
     }
 
+    /// A line of light that is as wide as the first of `width` where it begins, and as the second at its end.
+    pub fn taper(&mut self, a: Vec3, b: Vec3, width: (f32, f32), from: LinearRgba, to: LinearRgba) {
+        self.glow(1, |i| if i == 0 { (a, width.0, from) } else { (b, width.1, to) });
+    }
+
+    /// Light along a crooked way of `n` pieces, without gaps where it bends: where each of its points is, how
+    /// wide it is there and in which colour.
+    pub fn glow(&mut self, n: usize, point: impl Fn(usize) -> (Vec3, f32, LinearRgba)) {
+        let near = |i: usize| {
+            let (p, width, colour) = point(i);
+            (p + (self.eye - p).normalize_or_zero() * 1.3, width, colour)
+        };
+        let all: Vec<_> = (0..=n).map(near).collect();
+        let side = |i: usize| {
+            let way = all[(i + 1).min(n)].0 - all[i.saturating_sub(1)].0;
+            way.cross(self.eye - all[i].0).normalize_or_zero() * all[i].1 * 0.5
+        };
+        let sides: Vec<Vec3> = (0..=n).map(side).collect();
+        for i in 0..n {
+            let ((a, _, from), (b, _, to)) = (all[i], all[i + 1]);
+            self.light.quad([a - sides[i], b - sides[i + 1], b + sides[i + 1], a + sides[i]], BAND, [from, to, to, from]);
+        }
+    }
+
     /// Like a line, but it comes to a point.
     pub fn ray(&mut self, a: Vec3, b: Vec3, width: f32, colour: LinearRgba) {
         let near = |p: Vec3| p + (self.eye - p).normalize_or_zero() * 1.3;
@@ -169,6 +193,30 @@ impl Canvas {
         let side = (b - a).cross(self.eye - (a + b) * 0.5).normalize_or_zero() * width * 0.5;
         let out = LinearRgba::BLACK;
         self.sheet(true).quad([a - side, b - side * 0.05, b + side * 0.05, a + side], BAND, [colour, out, out, colour]);
+    }
+
+    /// A band whose broad side faces the eye, through all these points: how wide it is at each, and its
+    /// colour. Unlike single lines it has no gaps where it bends.
+    pub fn ribbon(&mut self, light: bool, points: &[(Vec3, f32, LinearRgba)]) {
+        let last = points.len().saturating_sub(1);
+        let edge = |i: usize| {
+            let (at, wide, colour) = points[i];
+            let along = points[(i + 1).min(last)].0 - points[i.saturating_sub(1)].0;
+            let side = along.cross(self.eye - at).normalize_or_zero() * wide * 0.5;
+            let at = if light { at + (self.eye - at).normalize_or_zero() * 1.3 } else { at };
+            (at - side, at + side, colour)
+        };
+        let edges: Vec<_> = (0..points.len()).map(edge).collect();
+        for w in edges.windows(2) {
+            self.sheet(light).quad([w[0].0, w[1].0, w[1].1, w[0].1], BAND, [w[0].2, w[1].2, w[1].2, w[0].2]);
+        }
+    }
+
+    /// A picture drawn out from here to there, so wide. It faces the eye, and lies where it is: what is
+    /// before it hides it.
+    pub fn plume(&mut self, look: Look, a: Vec3, b: Vec3, width: f32, from: LinearRgba, to: LinearRgba) {
+        let side = (b - a).cross(self.eye - (a + b) * 0.5).normalize_or_zero() * width * 0.5;
+        self.sheet(false).quad([a - side, a + side, b + side, b - side], look.corners(), [from, from, to, to]);
     }
 
     /// A line lying on the ground.
@@ -184,8 +232,12 @@ impl Canvas {
             let a = i as f32 / n as f32 * std::f32::consts::TAU;
             at + Vec3::new(a.cos(), 0.0, a.sin()) * radius
         };
+        // (its pieces share their corners, or one would see where they meet)
+        let half = (width * 0.5 / radius.max(0.001)).min(1.0);
         for i in 0..n {
-            self.strip(light, point(i), point(i + 1), width, colour, colour);
+            let (a, b) = (point(i) - at, point(i + 1) - at);
+            let corners = [a * (1.0 - half), b * (1.0 - half), b * (1.0 + half), a * (1.0 + half)].map(|p| at + p);
+            self.sheet(light).quad(corners, BAND, [colour; 4]);
         }
     }
 

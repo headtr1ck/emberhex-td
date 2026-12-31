@@ -1,11 +1,13 @@
 //! How the towers fire: each has a file of its own for what is seen of it. `view.rs` finds out where its
 //! muzzles are and calls these.
 
+use std::f32::consts::TAU;
+
 use bevy::prelude::*;
 use game3_sim::hex::{Hex, Pos};
 use game3_sim::kinds::*;
 use game3_sim::map::Map;
-use game3_sim::sim::{Built, Event, Shot, ShotKind, Sim};
+use game3_sim::sim::{Built, DT, Event, Shot, ShotKind, Sim};
 
 use crate::battle::Battle;
 use crate::board::{height, on_map, world};
@@ -25,6 +27,7 @@ pub mod pulse;
 pub mod railgun;
 pub mod relay;
 pub mod rockets;
+pub mod smoke;
 pub mod tesla;
 pub mod toxin;
 pub mod way;
@@ -37,6 +40,8 @@ pub struct Stage<'a> {
     pub at: Vec3,
     /// Those it uses now, in their order.
     pub muzzles: Vec<Vec3>,
+    /// Where its barrels point, tilted as they are.
+    pub ahead: Vec3,
     pub now: f32,
     pub dt: f32,
     /// Whether time goes on.
@@ -49,6 +54,11 @@ pub struct Stage<'a> {
 impl Stage<'_> {
     pub fn muzzle(&self) -> Vec3 {
         self.muzzles.first().copied().unwrap_or(self.at + Vec3::Y * 0.6)
+    }
+
+    /// Seconds until it fires again, between two steps of the rules too.
+    pub fn waits(&self) -> f32 {
+        (self.t.waits() - self.b.part * DT).max(0.0)
     }
 }
 
@@ -64,12 +74,61 @@ pub struct Fired<'a> {
     pub fx: &'a mut Effects,
 }
 
+/// Whose shot it is. The shot keeps it: its tower may be another one, or gone, before it lands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Make {
+    pub kind: Tower,
+    pub level: u8,
+    pub path: Option<u8>,
+    pub ending: Option<Ending>,
+    /// How wide it bursts.
+    pub radius: f32,
+}
+
+impl Make {
+    pub fn of(t: &Built) -> Self {
+        let path = (t.level >= TOP).then_some(path(t.form));
+        Self { kind: t.kind, level: t.level, path, ending: t.stats.ending, radius: t.stats.radius }
+    }
+
+    /// What such a bomb or rocket leaves behind it in the air.
+    pub fn trail(&self) -> Vec<smoke::Strand> {
+        if self.kind == Tower::Rockets { rockets::trail(self) } else { mortar::trail(self) }
+    }
+}
+
+/// A bomb, a rocket or a mine that is gone since the last step.
+#[derive(Clone, Copy, Debug)]
+pub struct Landed {
+    pub make: Make,
+    pub at: Pos,
+    pub high: bool,
+    /// Which way it flew.
+    pub way: Vec3,
+    pub mine: bool,
+}
+
 /// Where a hit lands: flyers are up there, also those that died of it.
 pub fn aim(b: &Battle, at: Pos) -> Vec3 {
     let dead = |e: &Event| matches!(e, Event::Died { enemy, at: there, .. } if enemy.spec().flies && there.distance(at) < 0.12);
     let there = b.sim.creatures.iter().find(|c| c.at.distance(at) < 0.12);
     let up = there.map_or_else(|| b.events.iter().any(dead), |c| c.spec().flies);
     world(at, if up { HIGH } else { 0.12 })
+}
+
+/// The directions to the side of a way and across that, for what winds round it.
+pub fn round(way: Vec3) -> (Vec3, Vec3) {
+    let side = way.cross(Vec3::Y).normalize_or(Vec3::X);
+    (side, side.cross(way).normalize_or(Vec3::Y))
+}
+
+/// A ring across a way: `side` and `up` as `round` gives them.
+pub fn hoop(canvas: &mut Canvas, at: Vec3, (side, up): (Vec3, Vec3), radius: f32, width: f32, colour: LinearRgba) {
+    const N: usize = 18;
+    canvas.glow(N, |i| {
+        let (sin, cos) = (i as f32 / N as f32 * TAU).sin_cos();
+        (at + (side * cos + up * sin) * radius, width, colour)
+    });
 }
 
 /// The ground below or above that place, for what lies on it.
@@ -83,14 +142,14 @@ pub fn luck(n: u32) -> f32 {
     ((n ^ (n >> 15)).wrapping_mul(0x85eb_ca77) >> 8) as f32 / (1u32 << 24) as f32
 }
 
-/// A tower fired, and this is heard of it. `hung` says that its shot is one that hung in it.
-pub fn fired(shot: &mut Fired, hung: bool) -> Option<&'static str> {
+/// A tower fired, and this is heard of it.
+pub fn fired(shot: &mut Fired) -> Option<&'static str> {
     match shot.t.kind {
         Tower::Pulse => pulse::fires(shot),
         Tower::Flak => flak::fires(shot),
-        Tower::Mortar => mortar::fires(shot, hung),
         Tower::Toxin => toxin::fires(shot),
-        // (what is seen of these is where each rocket leaves its tube, and the mine on its way)
+        // (what is seen of these is where each bomb, rocket or mine leaves its tower)
+        Tower::Mortar => return Some("mortar"),
         Tower::Rockets => return Some("rocket"),
         Tower::Minelayer => return Some("lay"),
         _ => return None,
@@ -98,7 +157,6 @@ pub fn fired(shot: &mut Fired, hung: bool) -> Option<&'static str> {
     Some(match shot.t.kind {
         Tower::Pulse => "pulse",
         Tower::Flak => "flak",
-        Tower::Mortar => "mortar",
         _ => "glob",
     })
 }
@@ -115,19 +173,18 @@ pub fn own_burst(b: &Battle, fx: &mut Effects, n: usize) -> bool {
     by.is_none() && matches!(b.events.get(n + 1), Some(Event::Fired { tower, at: goal }) if *goal == at && flak(*tower))
 }
 
-/// What an ending adds to the blast of its shots.
-pub fn burst(fx: &mut Effects, by: Ending, at: Vec3, radius: f32) {
-    match by {
-        Ending::Earthshaker | Ending::BunkerBuster => mortar::bursts(fx, by, at, radius),
-        Ending::Cataclysm | Ending::Headhunter => rockets::bursts(fx, by, at, radius),
-        _ => {}
+/// What has landed bursts, each in its own way.
+pub fn lands(fx: &mut Effects, l: &Landed, at: Vec3, radius: f32) {
+    match l.make.kind {
+        Tower::Rockets => rockets::bursts(fx, l, at, radius),
+        _ if l.mine => minelayer::bursts(fx, l, at, radius),
+        _ => mortar::bursts(fx, l, at, radius),
     }
 }
 
 /// A shot in the air that has no model, and how much of its way it has flown.
-pub fn flies(canvas: &mut Canvas, fx: &mut Effects, s: &Shot, at: Vec3, flown: f32, dt: f32, going: bool) {
-    match s.kind {
-        ShotKind::Glob => toxin::flies(canvas, fx, s, flown, dt, going),
-        _ => mortar::flies(canvas, fx, s, at, dt, going),
+pub fn flies(canvas: &mut Canvas, fx: &mut Effects, s: &Shot, flown: f32, dt: f32, going: bool) {
+    if s.kind == ShotKind::Glob {
+        toxin::flies(canvas, fx, s, flown, dt, going);
     }
 }

@@ -3,13 +3,14 @@
 //! `GAME3_SCRIPT="wait 3; shot menu.png; tap 200 600; quit"`: positions are in units of the
 //! interface (412 wide). `hex COL ROW` touches a hex, `press`, `move` and `release` are single
 //! steps, `put ID COL ROW LEVEL FORM` builds a tower for nothing, `level N` starts a level, `endless N` the same without an end, `bot N` lets the scripted player play for N seconds of the
-//! game, `crowd N` sends N creatures that don't die, `parade N` one of each kind every N seconds, `row KIND N SECONDS`
+//! game, `crowd N` sends N creatures that don't die (`crowd N KIND` all of one kind), `parade N` one of each kind every N seconds, `row KIND N SECONDS`
 //! N of one kind so far apart, and `giants` the same as alphas, `alpha KIND BREED` an alpha of that sort (more pairs send
 //! more of them, one behind the other), `wound PART` leaves all alphas that much of their health and `burn N` sets them on
 //! fire for N seconds, `kill HARM COLD` lets the first one die of a harm (its number), `kill ID LEVEL FORM COLD HARM` as if
 //! that tower had done it, or `kill lance`, `until COL ROW` waits until one is at a hex, `weak` leaves none of them any
 //! health, `strike COL ROW N` the lance's fireball in its Nth shape, `look COL ROW FAR DOWN` looks at a hex
-//! from close by (so many degrees down, or as usual), `skip N` lets N seconds of the game go by at once, `fired` waits until a tower fires,
+//! from close by (so many degrees down, or as usual), `skip N` lets N seconds of the game go by at once, `fired` waits until a tower fires
+//! and `bursts` for a blast, `hold N` lets nobody move for so long,
 //! `fps` prints how fast it runs, and with `GAME3_FAST` how long the graphics chip needs for each step.
 //! `GAME3_SIZE=1280x2856` gives the window that size.
 
@@ -281,21 +282,28 @@ fn play(
                 }
             }
         }
+        "hold" => {
+            if let Some(mut b) = battle {
+                b.sim.creatures.iter_mut().for_each(|c| c.stun = number(1));
+            }
+        }
         "crowd" => {
             // so many of all kinds at once, and none of them dies
             if let Some(mut b) = battle {
                 let kinds = [Enemy::Crawler, Enemy::Skitterer, Enemy::Swarmling, Enemy::Shellback, Enemy::Spore, Enemy::Mender];
-                let count = number(1) as u32 / 6;
-                let groups = kinds.map(|enemy| Group {
+                let only = words.get(2).map(|_| ENEMIES[number(2) as usize]);
+                let kinds = only.map_or(kinds.to_vec(), |k| vec![k]);
+                let count = number(1) as u32 / kinds.len() as u32;
+                let group = |enemy| Group {
                     enemy,
                     count,
-                    gap: 12.0 / count as f32,
+                    gap: if only.is_some() { 0.5 } else { 12.0 / count as f32 },
                     start: 0.0,
                     entrance: 0,
                     alpha: 1.0,
                     breed: Breed::Leader,
-                });
-                b.sim.setup.waves = vec![Wave(groups.to_vec())];
+                };
+                b.sim.setup.waves = vec![Wave(kinds.into_iter().map(group).collect())];
                 b.sim.setup.strength = 1e6;
                 (b.sim.integrity, b.sim.most_integrity) = (1_000_000, 1_000_000);
                 b.sim.call_wave();
@@ -314,8 +322,11 @@ fn play(
             strike::strike(&mut fx, ground, Power::Lance.radius(1), strike::FORMS[number(3) as usize % strike::FORMS.len()]);
         }
         // to take pictures of one shot from its beginning
-        "fired" => {
-            if !battle.is_some_and(|b| b.events.iter().any(|e| matches!(e, Event::Fired { .. }))) {
+        "fired" | "bursts" => {
+            let fires = |e: &Event| matches!(e, Event::Fired { .. } | Event::Ray { .. } | Event::Arc { .. });
+            let is = |e: &Event| if words[0] == "fired" { fires(e) } else { matches!(e, Event::Burst { .. }) };
+            let drones = |b: &Battle| words[0] == "fired" && b.sim.drones.iter().any(|d| d.shot);
+            if !battle.is_some_and(|b| b.events.iter().any(is) || drones(&b)) {
                 script.lines.push_front(line);
             }
         }

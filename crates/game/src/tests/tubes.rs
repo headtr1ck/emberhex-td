@@ -13,7 +13,7 @@ use crate::battle::Battle;
 use crate::view::Parts;
 
 /// One tower, and a crowd before it that doesn't die.
-fn range(kind: Tower, level: u8, form: u8) -> Game {
+pub fn range(kind: Tower, level: u8, form: u8) -> Game {
     let mut g = Game::with(&veteran(3));
     at_level(&mut g, 0, &[kind]);
     {
@@ -47,7 +47,7 @@ fn tubes(g: &mut Game) -> HashMap<Entity, Seen> {
 }
 
 /// What flies and looks like something from a tube: where it is, and its shape.
-fn flying(g: &mut Game) -> HashMap<Entity, (Vec3, AssetId<Mesh>)> {
+pub fn flying(g: &mut Game) -> HashMap<Entity, (Vec3, AssetId<Mesh>)> {
     let world = g.app.world_mut();
     let mut all = world.query_filtered::<(Entity, &Transform, &Mesh3d), (Without<Name>, Without<ChildOf>)>();
     let shapes: Vec<_> = world.query::<&Parts>().iter(world).flat_map(|p| p.tubes.iter().map(|t| t.wears.0.id())).collect();
