@@ -55,7 +55,7 @@ fn a_script_sends_whom_it_wants() {
 
 #[test]
 fn a_script_looks_closely_at_a_giant() {
-    let mut g = told("level 1; wait 0.3; giants 3 1 1; skip 9; look 4 4 9", &veteran(5));
+    let mut g = told("level 1; wait 0.3; giants 3 1 1; skip 12; look 4 4 9", &veteran(5));
     g.until("a look at it", |g| g.app.world().contains_resource::<Near>());
     g.frames(2);
     let c = g.get::<Battle>().sim.creatures[0].clone();

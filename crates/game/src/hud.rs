@@ -652,7 +652,7 @@ pub fn traits(enemy: Enemy) -> Vec<(String, Color)> {
         all.push(("Flies".into(), OURS));
     }
     if s.armour > 0.0 {
-        all.push((format!("Armour {:.0}", s.armour), DIM));
+        all.push((format!("Armour {:.0}, more each wave", s.armour), DIM));
     }
     if s.speed >= 1.3 {
         all.push(("Fast".into(), THEIRS));

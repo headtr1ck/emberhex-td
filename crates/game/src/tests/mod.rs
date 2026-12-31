@@ -13,6 +13,7 @@ mod ends;
 mod field;
 mod fire;
 mod game;
+mod guns;
 mod menus;
 mod places;
 mod powers;

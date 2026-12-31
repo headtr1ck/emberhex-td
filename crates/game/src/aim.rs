@@ -199,12 +199,11 @@ pub(crate) fn ours(event: &Event, id: u32) -> bool {
 }
 
 /// Where a tower sends what it fires at a place on the map.
-pub(crate) fn sent(b: &Battle, kind: Tower, event: &Event) -> Option<Vec3> {
+pub(crate) fn sent(b: &Battle, event: &Event) -> Option<Vec3> {
     match event {
-        Event::Fired { at, .. } if kind == Tower::Flak => Some(world(*at, HIGH)),
-        Event::Fired { at, .. } => Some(fire::aim(&b.sim, *at)),
+        Event::Fired { at, .. } => Some(fire::aim(b, *at)),
         Event::Ray { to, .. } => Some(world(*to, 0.3)),
-        Event::Arc { points, .. } => points.get(1).map(|p| fire::aim(&b.sim, *p)),
+        Event::Arc { points, .. } => points.get(1).map(|p| fire::aim(b, *p)),
         _ => None,
     }
 }
@@ -239,8 +238,8 @@ fn next(b: &Battle, t: &Built, mine: Option<(Vec3, f32)>) -> (Vec<Vec3>, Pace) {
     }
     let goals = found.into_iter().take(if several(t) { t.stats.count as usize } else { 1 }).map(|c| match t.kind {
         // the shot goes to where it will be, and a ray through it as far as it reaches
-        Tower::Mortar => fire::aim(sim, sim.ahead(c, SHELL)),
-        Tower::Toxin => fire::aim(sim, sim.ahead(c, GLOB)),
+        Tower::Mortar => fire::aim(b, sim.ahead(c, SHELL)),
+        Tower::Toxin => fire::aim(b, sim.ahead(c, GLOB)),
         Tower::Railgun => world(t.at + (c.at - t.at).unit() * t.stats.range, 0.3),
         _ => spot(c),
     });
@@ -280,7 +279,7 @@ pub(crate) fn turns(
         if active.is_empty() {
             continue;
         }
-        let shots: Vec<Vec3> = b.events.iter().filter(|e| ours(e, t.id)).filter_map(|e| sent(&b, t.kind, e)).collect();
+        let shots: Vec<Vec3> = b.events.iter().filter(|e| ours(e, t.id)).filter_map(|e| sent(&b, e)).collect();
         // in the frame of the tower, which may still be springing up
         let own = |at: Vec3| (at - place.translation) / place.scale.max(Vec3::splat(0.05));
 
