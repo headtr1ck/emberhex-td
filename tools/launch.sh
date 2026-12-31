@@ -1,6 +1,7 @@
 #!/bin/bash
 # launch.sh game.apk: installs the game on a fresh emulator, plays, comes back to it, kills it and
-# reads the crash report; logs and pictures go to launch/. For the runners of GitHub.
+# reads the crash report; logs and pictures go to launch/. Fails if the game does not stay alive. For the
+# runners of GitHub.
 set -u
 apk=$1
 app=io.github.headtr1ck.game3
@@ -16,12 +17,21 @@ adb shell getprop ro.product.cpu.abilist
 adb shell settings put secure immersive_mode_confirmations confirmed
 adb install "$apk" || exit 1
 shot() { adb exec-out screencap -p > launch/$1.png; echo "$1: pid $(adb shell pidof $app || echo gone), $(adb shell dumpsys activity activities | grep -m1 -oE 'topResumedActivity.*' )"; }
+wrong=0
+# must PID WHEN: the game still runs, and in the process it began with
+must() {
+  now=$(adb shell pidof $app)
+  [ -n "$now" ] && [ "$now" = "$1" ] || { echo "::error::$2: the game is gone (it was $1, now it is ${now:-nothing})"; wrong=1; }
+}
 adb logcat -c
 adb shell am start -W -n $app/.MainActivity
+sleep 5; first=$(adb shell pidof $app)
 for t in 1 2 3 4 5; do sleep 40; shot play$t; done
+must "$first" "In the menu"
 echo "== back from the home screen by its icon"
 adb shell input keyevent HOME; sleep 6
 adb shell monkey -p $app -c android.intent.category.LAUNCHER 1 > /dev/null; sleep 25; shot back
+must "$first" "Back from the home screen"
 echo "== killed like by a fault in the driver"
 adb root > /dev/null; sleep 4; adb wait-for-device
 adb shell kill -11 $(adb shell pidof $app); sleep 15
@@ -30,7 +40,11 @@ adb shell am start -W -n $app/.MainActivity; sleep 8; shot report
 adb shell uiautomator dump /sdcard/ui.xml > /dev/null; adb shell cat /sdcard/ui.xml | grep -oE 'text="[^"]*"' | sed 's/&#10;/\n/g' | head -80
 echo "== and on to the game"
 at=$(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -i 'text="play"' | grep -oE 'bounds="[^"]*"' | grep -oE '[0-9]+' | tr '\n' ' ')
-set -- $at; adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 60; shot after
+set -- $at; adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 5; second=$(adb shell pidof $app)
+sleep 60; shot after
+must "$second" "After a crash"
 adb logcat -d > launch/log.txt
+grep -q "panicked at" launch/log.txt && { echo "::error::The game panicked"; wrong=1; }
 grep -E "RustStdoutStderr|AndroidRuntime|F DEBUG|F libc" launch/log.txt | cut -c1-300 | tail -90
 adb shell dumpsys activity exit-info $app | tee launch/exit.txt
+exit $wrong

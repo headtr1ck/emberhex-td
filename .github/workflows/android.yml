@@ -1,26 +1,66 @@
-name: Android
+name: Release
 
-# Started by hand (or `gh workflow run android.yml`) when there is something worth playing. Each run
-# becomes a release, which Obtainium then offers on the phone.
+# Makes a release of the newest version in CHANGELOG.md, which Obtainium then offers on the phone:
+#
+#   tools/release.py 0.2.0          the version, everywhere it is named; then commit and push
+#   gh workflow run android.yml     builds it, starts it on an emulator, and only then releases it
+#
+# (Don't push changes to workflows while this runs: GitHub then refuses to make the tag. And the name of
+# this file has to stay, since Android tells newer builds by the number of the run.)
 on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: android
   cancel-in-progress: false
 
 jobs:
+  ready:
+    name: Ready to be released
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: A version that isn't out yet
+        id: version
+        run: |
+          version="$(python3 tools/release.py --version)"
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "::error::$version is out already: make a new one with tools/release.py"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          { echo "## $version"; python3 tools/release.py --notes; } >> "$GITHUB_STEP_SUMMARY"
+      - name: All checks of this commit passed
+        run: |
+          for _ in 1 2 3 4 5 6; do
+            run="$(gh run list --workflow check.yml --commit "$GITHUB_SHA" --limit 1 --json databaseId --jq '.[].databaseId')"
+            [ -n "$run" ] && break
+            sleep 10
+          done
+          [ -n "$run" ] || { echo "::error::This commit was never checked"; exit 1; }
+          gh run watch "$run" --exit-status --interval 15 > /dev/null
+
   apk:
+    name: Build
+    needs: ready
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
       GAME3_BUILD: ${{ github.run_number }}
+      GAME3_VERSION: ${{ needs.ready.outputs.version }}
     steps:
       - uses: actions/checkout@v7
-
       - uses: actions/cache@v6
         with:
           path: |
@@ -31,19 +71,16 @@ jobs:
           restore-keys: |
             android-${{ hashFiles('Cargo.lock') }}-
             android-
-
       - name: Rust for Android
         run: |
           rustup target add aarch64-linux-android
           command -v cargo-ndk || cargo install cargo-ndk --locked
-
-      - name: Build the game library
+      - name: The game's library
         run: |
           export ANDROID_NDK_HOME="$(ls -d "$ANDROID_HOME"/ndk/29.*)"
           export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
           cargo ndk -t arm64-v8a -P 31 -o android/app/src/main/jniLibs build --release --locked -p game3 --lib
-
-      - name: Build and sign the APK
+      - name: The APK, signed
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           GAME3_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -53,11 +90,54 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$GAME3_KEYSTORE"
           (cd android && ./gradlew --no-daemon assembleRelease)
           rm "$GAME3_KEYSTORE"
-          mv android/app/build/outputs/apk/release/app-release.apk "game3-0.1.$GAME3_BUILD.apk"
-          "$(ls -d "$ANDROID_HOME"/build-tools/36.* | tail -1)/apksigner" verify --print-certs game3-*.apk
-          ls -lh game3-*.apk
+          apk="emberhex-td-$GAME3_VERSION.apk"
+          mv android/app/build/outputs/apk/release/app-release.apk "$apk"
+          "$(ls -d "$ANDROID_HOME"/build-tools/36.* | tail -1)/apksigner" verify --print-certs "$apk"
+          ls -lh "$apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: apk
+          path: emberhex-td-*.apk
+          compression-level: 0
+          if-no-files-found: error
 
-      - name: Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "v0.1.$GAME3_BUILD" game3-*.apk --target "$GITHUB_SHA" --title "0.1.$GAME3_BUILD" --notes "$(git log -1 --format=%s)"
+  emulator:
+    name: Start it on an emulator
+    needs: apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: apk
+      - name: Allow KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - run: bash tools/launch.sh emberhex-td-*.apk
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: launch
+          path: launch/
+
+  release:
+    name: Release
+    needs: [ready, emulator]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.ready.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: apk
+      - run: |
+          python3 tools/release.py --notes > notes.md
+          gh release create "v$VERSION" emberhex-td-*.apk --target "$GITHUB_SHA" --title "Emberhex TD $VERSION" --notes-file notes.md

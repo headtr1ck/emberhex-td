@@ -1,0 +1,74 @@
+# Changelog
+
+What each version brings to those who play. The newest is at the top; the text of a version is also
+that of its release.
+
+## Unreleased
+
+## 0.1.9 - 2026-12-31
+
+### New
+
+- **See before you build.** The first touch on a tower shows its reach, the part of the way it covers
+  and what it can do. The second touch builds it. Sliding onto it still builds in one move.
+- **Longer levels, 5 to 16 minutes.** Waves grow through a level. From the fifth on they bring armour
+  and helpers, and they are led by alphas and bosses.
+- **Stars that ask for skill.** One for holding out, one for a reactor that lost nothing, and one for
+  doing that with few towers. The next wave comes by itself, and there is nothing to gain by haste.
+- **Caves.** They climb out of deep openings, three hexes wide. The reactor is as large, stands in the
+  middle of some levels, and is attacked from whichever side is nearest.
+- **Every step and form of a tower looks different,** and each final form has a portrait of its own.
+- **Real flames.** The flamethrower becomes a Ring of Fire on all sides, or lays a Wall of Fire.
+- The cryo tower chooses between a short deep freeze and a long winter over the whole map.
+- A new icon, and a horn when a wave begins.
+
+### Changed
+
+- Rockets come earlier, the cryo tower later.
+- The Gatling and the last step of the railgun no longer win a level alone. Laser Focus, the Reclaimer
+  and Long Winter are stronger.
+- Later waves leave less ember, so there is something to decide to the end.
+- Aegis stops only half of what a real boss does to the reactor.
+- The first ten levels forgive more.
+
+### Fixed
+
+- Caves at the edge of the screen are seen whole, and nothing lies under the buttons any more.
+- The petals no longer cover the values of a tower.
+
+## 0.1.7 - 2026-12-31
+
+### New
+
+- The game has its name: Emberhex TD.
+- Twenty more levels in two new sectors, with seven hollow creatures.
+- A story in short talks, and an archive to read more.
+- Four powers, mastery of towers, and a third final form for each.
+- Endless missions: any level that was won can be held for as long as it goes.
+- Creatures die by what kills them: burnt, frozen, shocked, melted or blown away.
+- New sounds, and six new pieces of music.
+
+### Fixed
+
+- The game no longer closes itself after some seconds on phones with a Mali graphics chip, such as the
+  Pixel 9 Pro.
+
+## 0.1.6 - 2026-12-31
+
+- A counter of frames per second, to be turned on in the settings.
+- After a crash the next start tells what happened.
+
+## 0.1.5 - 2026-12-31
+
+- Arrows over towers that a relay makes stronger, and beams that no rock cuts off.
+- Mines, drones and flak are easier to tell apart.
+
+## 0.1.4 - 2026-12-31
+
+- Richer light and fire.
+- Petals make way for the view of the field.
+- Fixed: a mission begun from the menu has its reactor and nests again.
+
+## 0.1.3 - 2026-12-31
+
+- The first version to play: fifty levels, thirteen towers and thirteen creatures.

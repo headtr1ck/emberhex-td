@@ -930,7 +930,7 @@ fn settings(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Ve
         }
         let build = option_env!("GAME3_BUILD").unwrap_or("local");
         l.spawn(art.text(
-            format!("{}, build {build}. Free and open source under the MIT license: github.com/headtr1ck/emberhex-td", crate::NAME),
+            format!("{} {}, build {build}. Free and open source under the MIT license: github.com/headtr1ck/emberhex-td", crate::NAME, env!("CARGO_PKG_VERSION")),
             13.0,
             DIM,
         ));

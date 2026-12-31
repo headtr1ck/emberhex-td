@@ -34,7 +34,7 @@ heal, burst, burrow or get up again.
 
 Add this repository's address in [Obtainium](https://github.com/ImranR98/Obtainium), or download
 the APK from the [latest release](../../releases/latest). It needs Android 12 or later on a 64-bit
-ARM phone. Releases are built by the *Android* workflow, started by hand.
+ARM phone. What each version brings is in the [changelog](CHANGELOG.md).
 
 ## On the desktop
 
@@ -50,6 +50,16 @@ you see, `tools` the scripts that make the models, sounds and pictures. More in 
 cargo test --release                                             # also proves that every level can be won
 cargo run --release -p game3-sim --example balance               # how hard each level is, and for whom
 GAME3_SCRIPT="wait 3; shot menu.png; quit" cargo run --release   # pictures without a hand, see script.rs
+```
+
+### A new version
+
+What changes for players goes under "Unreleased" in the [changelog](CHANGELOG.md) along with the change
+itself. When it is worth playing:
+
+```sh
+tools/release.py 0.2.0          # makes a version of it; commit and push that
+gh workflow run android.yml     # waits for the checks, builds, starts it on an emulator, releases it
 ```
 
 ## License
