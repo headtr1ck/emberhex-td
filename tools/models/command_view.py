@@ -23,7 +23,7 @@ LOW, HIGH = -25.0, 15.0
 CACHE = ROOT / "target/scratch/command"
 MOON, WIDTH = (4.0, -42.0), 35.0  # where the middle of the moon is, and half as wide as it looks
 ROUND = 27.0  # its radius; a hexagon is 0.8 wide, as large beside the towers as in the game
-VOLCANO = (7.9, -8.35)
+VOLCANO = (8.5, -8.35)
 # who stands where on it: the model, azimuth and elevation, which way it looks (0: away from us, 90: to the right), how
 # large, how high in the air, the pose of its walk
 HOME = [("reactor", 0.1, -11.3, 180, 1.35, 0, None), ("nest", 9.3, -10.6, 0, 1.75, 0, None), ("cave", -8.6, -11.6, 200, 1.0, 0, None), ("rift", 21.0, -14.0, 160, 1.0, 0, None)]
@@ -36,7 +36,7 @@ TURRETS = [
 CREATURES = [
     ("shellback", 8.0, -10.9, -95, 1.15, 0, 6), ("crawler", 7.2, -11.15, -100, 1.2, 0, 5), ("crawler", 6.75, -11.45, -95, 1.2, 0, 14), ("skitterer", 6.25, -11.15, -85, 1.2, 0, 9),
     ("crawler", 5.7, -11.25, -80, 1.2, 0, 2), ("shellback", 5.0, -11.0, -75, 1.15, 0, 12), ("skitterer", 4.35, -10.85, -90, 1.2, 0, 3), ("crawler", 3.8, -11.05, -110, 1.2, 0, 8), ("skitterer", 3.1, -11.35, -110, 1.2, 0, 12),
-    ("manta", 6.3, -9.9, -95, 1.25, 1.3, 4), ("manta", 7.5, -9.6, -100, 1.2, 1.9, 12), ("manta", 4.4, -9.4, -90, 1.2, 1.7, 8), ("titan", 4.6, -8.2, -115, 1.9, 0, 10),
+    ("manta", 6.3, -9.9, -95, 1.25, 1.3, 4), ("manta", 7.5, -9.6, -100, 1.2, 1.9, 12), ("manta", 4.4, -9.4, -90, 1.2, 1.7, 8), ("titan", 4.0, -8.2, -115, 1.9, 0, 10),
     ("crawler", -7.4, -12.2, 100, 1.2, 0, 4), ("skitterer", -6.7, -12.5, 100, 1.2, 0, 7), ("crawler", -6.0, -12.4, 95, 1.2, 0, 11), ("crawler", 18.8, -14.6, -90, 1.2, 0, 4), ("shellback", 17.5, -14.3, -100, 1.2, 0, 4), ("manta", -9.0, -11.0, 100, 1.2, 1.8, 6),
 ]
 # shots: from a turret to a creature, how high above the ground they begin, the colour, how thick
@@ -457,7 +457,7 @@ def shots():
             bpy.context.collection.objects.link(q)
 
 
-PLANET = (2.2, -0.2, 4.8)  # azimuth, elevation and radius in degrees
+PLANET = (7.4, 0.3, 3.5)  # azimuth, elevation and radius in degrees
 
 
 def planet():
@@ -497,7 +497,7 @@ def planet():
     air.data.materials.append(s.m)
     # the rings
     bm = bmesh.new()
-    inner, outer, n = 1.32, 2.25, 256
+    inner, outer, n = 1.28, 1.95, 256
     a = [bm.verts.new((inner * math.cos(2 * math.pi * i / n), inner * math.sin(2 * math.pi * i / n), 0)) for i in range(n)]
     b = [bm.verts.new((outer * math.cos(2 * math.pi * i / n), outer * math.sin(2 * math.pi * i / n), 0)) for i in range(n)]
     for i in range(n):
@@ -519,7 +519,7 @@ def planet():
     s.set(colour=s.mix(bands, (0.95, 0.72, 0.52), (0.62, 0.44, 0.42)), rough=1.0, alpha=thick, glow=(0.9, 0.62, 0.45), power=0.05)
     mesh.materials.append(s.m)
     # two small moons
-    for azimuth, elevation, wide in ((-6.6, -1.6, 0.42), (8.3, 1.9, 0.60)):
+    for azimuth, elevation, wide in ((1.6, 3.6, 0.40), (1.9, -4.4, 0.28)):
         bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=32, radius=300 * math.tan(math.radians(wide)), location=direction(azimuth, elevation) * 300)
         o = bpy.context.object
         o.name = "small_moon"
@@ -709,7 +709,7 @@ def make_view(quick=False):
     # the sky behind it: blue-black, two far clouds of dust, stars
     sky = np.zeros((SIZE, SIZE, 3)) + np.array((0.0045, 0.0055, 0.022))
     dust = sum(soft_noise(x.shape, cell, cell) * w for cell, w in ((420, 0.45), (180, 0.28), (70, 0.17), (26, 0.10)))
-    for (ax, ex, wx, wy, lean), tint, core in (((7.0, 5.0, 9.0, 4.0, 0.5), (0.030, 0.050, 0.150), (0.16, 0.10, 0.42)), ((9.5, -4.0, 6.0, 2.6, -0.3), (0.060, 0.022, 0.110), (0.42, 0.10, 0.26)), ((-10.0, 1.0, 11.0, 4.5, 0.4), (0.022, 0.030, 0.110), (0.10, 0.12, 0.36))):
+    for (ax, ex, wx, wy, lean), tint, core in (((7.0, 5.0, 9.0, 4.0, 0.5), (0.030, 0.050, 0.150), (0.16, 0.10, 0.42)), ((9.5, -4.0, 6.0, 2.6, -0.3), (0.060, 0.022, 0.110), (0.42, 0.10, 0.26)), ((-10.0, 1.0, 11.0, 4.5, 0.4), (0.010, 0.014, 0.055), (0.035, 0.045, 0.15))):
         u, w = azimuth - ax, elevation - ex
         u, w = u * math.cos(lean) + w * math.sin(lean), w * math.cos(lean) - u * math.sin(lean)
         k = np.exp(-0.5 * ((u / wx) ** 2 + (w / wy) ** 2))

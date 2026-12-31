@@ -314,17 +314,17 @@ def surge(root, moves):
     size = 0.185
     lines, veil = Ink(), Ink()
     places = [p for p in hexes(1, size) if p != (0.0, 0.0)]
-    field(lines, veil, 2, size, gold, lit=hexes(1, size), strong=0.45)
+    field(lines, veil, 2, size, linear("3fd8ff"), lit=hexes(1, size), strong=0.45)
     for at in places:
         lines.line(corners(at, size, 0.003, 0.90), 0.0020, gold, closed=True)
     lines.object("surge_field", "glow", root)
     veil.object("surge_ground", "veil", root)
     bodies = Ink()
-    bodies.body(model("reactor", 1500, None, 0, 0.150, (0, 0, 0.003)), linear("ffa21c"), 1.0, (0.70, 1.0), 0.10)
+    bodies.body(model("reactor", 1500, None, 0, 0.150, (0, 0, 0.003)), linear("6fe0ff"), 1.25, (0.60, 1.0), 0.30)
     kinds = ["tesla", "laser", "pulse", "cryo", "pulse", "tesla"]
     for i, at in enumerate(places):
         away = math.atan2(-at[0], at[1])
-        bodies.body(model(kinds[i], 560, None, away, 0.150, (*at, 0.003)), linear("ff9410"), 0.62, (0.60, 1.0), 0.06)
+        bodies.body(model(kinds[i], 560, None, away, 0.150, (*at, 0.003)), linear("35c4f0"), 0.95, (0.50, 1.0), 0.20)
     bodies.object("surge_towers", "ghost", root)
     chance = random.Random(21)
     top = (0, 0, 0.205)

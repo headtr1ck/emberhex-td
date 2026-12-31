@@ -26,7 +26,7 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 EYE, DOWN = Vector((0, -4.2, 1.85)), -15.0
-NEAR, NEAR_DOWN, NEAR_LEFT = Vector((-0.05, -3.12, 1.83)), -16.0, 2.5
+NEAR, NEAR_DOWN, NEAR_LEFT = Vector((-0.125, -2.76, 1.87)), -15.5, 2.5
 TABLE, LARGE = Vector((0.445, 0.30, 0.80)), 0.86  # the holo table, and how large it is beside the one it was drawn as
 STAND = Vector((-0.20, -1.465, 0))  # where a person stands, and the floor below Tally
 PROJECTOR = Vector((-0.20, -1.495, 1.183))  # the lens of the projector
@@ -112,7 +112,9 @@ def materials():
     light_of("green", linear("5dff9a"), 3.0)
     light_of("alarm", linear("ff4a2c"), 4.0)
     light_of("lamp", linear("ffd9a0"), 14.0)
-    light_of("crystal", (1.0, 0.25, 0.03), 5.0)
+    ember = stuff("crystal", (0.80, 0.235, 0.020), (0.52, 0.110, 0.012), (1.0, 0.62, 0.22), 0.0, 0.22, 9, dirt=0.0)
+    ember.b.inputs["Emission Color"].default_value = (1.0, 0.20, 0.012, 1)
+    ember.b.inputs["Emission Strength"].default_value = 0.32
     off = stuff("glass", (0.006, 0.009, 0.018), (0.010, 0.014, 0.026), None, 0.0, 0.10, 3, dirt=0.1)
     off.b.inputs["Specular IOR Level"].default_value = 0.06
     off.set(rough=0.35)
@@ -741,12 +743,12 @@ def consoles():
     # the row before the window, a step lower; the ones beside it only on wide screens
     row = [(-2.35, 0.92, 24, (15, 11)), (-1.42, 1.22, 10, (8, 14)), (-0.44, 1.36, 3, (12, 3)), (0.54, 1.36, -3, (11, 9)), (1.52, 1.22, -10, (10, 13)), (2.45, 0.92, -24, (8, 1))]
     for i, (x, y, turn, which) in enumerate(row):
-        station((x, y), turn, 0.90, which, -0.33, chance, scan=i in (3, 4))
+        station((x, y), turn, 0.90, which, -0.47, chance, scan=i in (3, 4))
     for x, y, turn in ((-1.30, 0.52, 14), (-0.02, 0.62, -22), (1.33, 0.40, -26), (2.10, 0.30, 12), (-2.05, 0.35, 30)):
-        chair((x, y, -0.36), turn, 1.15)
+        chair((x, y, -0.50), turn, 1.15)
     # one nearer on each side, turned to the seat
     global DESK
-    DESK = station((-0.93, -0.72), 21, 0.84, (9, 11), 0.075, chance, scan=True)
+    DESK = station((-0.77, -0.62), 15, 0.84, (9, 11), 0.075, chance, scan=True)
     station((1.95, -0.75), -27, 0.90, (13, 12), 0.0, chance)
     chair((-1.35, -1.55, 0.0), 40, 1.0)
     chair((1.55, -1.45, 0.0), -35, 1.0)
@@ -808,7 +810,7 @@ def seat():
         q.translation = q.translation + q.to_3x3() @ Vector((0, 0, lift))
         return m @ q
 
-    screen(on_it(-0.06, 0.55), 0.62, 0.44, 11)
+    screen(on_it(-0.12, 0.58), 0.42, 0.30, 11)
     screen(on_it(0.50, 0.66), 0.34, 0.24, 9)
     for i in range(4):
         lever(on_it(-0.62 + 0.055 * i, 0.72), chance, ["yellow", "white", "red", "white"][i])
@@ -883,7 +885,7 @@ def things():
     """What lies about: on a desk a drone in its cradle and the empty husk of a crawler, on the table's rim a mine that
     holds down papers, and a piece of ember."""
     top = DESK @ Matrix.Translation((0, 0.585, LEDGE + 0.002))
-    m = top @ Matrix.Translation((0.255, 0, 0))
+    m = top @ Matrix.Translation((0.285, 0, 0))
     put(rings([(0, 0.075), (0.012, 0.075), (0.020, 0.060)], 8), "dark", m)
     put(rings([(0.020, 0.052), (0.026, 0.052)], 24), "cyan", m)
     for s in (-1, 1):
@@ -976,7 +978,7 @@ def of_the_station():
         put(box((0.030, 0.012, 0.036), (0, -0.171, -0.012)), "steel", face, small=True)
     top = DESK @ Matrix.Translation((0, 0.585, LEDGE + 0.002))
     mug(top @ Matrix.Translation((0.075, -0.02, 0)) @ Matrix.Rotation(math.radians(-40), 4, "Z") @ Matrix.Scale(0.95, 4), True)
-    plant(Matrix.Translation((0.10, 1.95, LEDGE - 0.33)) @ Matrix.Scale(1.35, 4))
+    plant(Matrix.Translation((0.175, 1.955, LEDGE - 0.47)) @ Matrix.Scale(0.95, 4))
     note(DESK @ Matrix.Translation((0.350, 0.485, 1.030)) @ Matrix.Rotation(math.radians(72), 4, "X"), ["4012", "+ 1"], 0.10)
     now["group"] = "room"
 
@@ -991,7 +993,7 @@ def of_the_ship():
     top = DESK @ Matrix.Translation((0, 0.585, LEDGE + 0.002))
     mug(top @ Matrix.Translation((0.075, -0.02, 0)) @ Matrix.Rotation(math.radians(-40), 4, "Z"), False, "steel")
     note(DESK @ Matrix.Translation((0.350, 0.485, 1.030)) @ Matrix.Rotation(math.radians(72), 4, "X"), ["DAD", "WAKE US"], -0.08)
-    put(rings([(0.0, 0.050), (0.20, 0.050), (0.215, 0.038), (0.26, 0.036)], 16), "red", Matrix.Translation((0.10, 1.95, LEDGE - 0.33)), smooth=True)
+    put(rings([(0.0, 0.050), (0.20, 0.050), (0.215, 0.038), (0.26, 0.036)], 16), "red", Matrix.Translation((0.175, 1.955, LEDGE - 0.47)), smooth=True)
     now["group"] = "room"
 
 
@@ -1011,21 +1013,21 @@ def lights():
         return o
 
     # through the window: the sky, the giant's pale light from high on the left, and the glow of the moon from below
-    sky = area((0.2, 5.0, 3.6), (0, -2, 0.8), 5.0, (0.36, 0.34, 1.0), 170)
+    sky = area((0.2, 5.0, 3.6), (0, -2, 0.8), 5.0, (0.30, 0.36, 1.0), 120)
     sky.visible_glossy = False  # (or the desks shine like water)
-    area((1.4, 6.5, 4.4), (-0.4, -1.6, 0.8), 1.2, (1.0, 0.82, 0.70), 520, 60)
+    pale = area((1.4, 6.5, 4.4), (-0.4, -1.6, 0.8), 1.2, (1.0, 0.82, 0.70), 130, 60)
+    pale.visible_glossy = False
     area((0.4, 3.2, -0.6), (0, -0.6, 1.6), 2.6, (0.70, 0.34, 1.0), 60)
     # lamps in the ceiling: cool ones over the desks, warm ones at the sides
-    area((-1.35, 0.2, 2.75), (-1.0, -0.2, 0.9), 0.35, (0.55, 0.85, 1.0), 26, 110)
-    area((1.15, 1.0, 2.75), (0.9, 0.6, 0.7), 0.35, (0.55, 0.85, 1.0), 22, 110)
+    area((-1.35, 0.2, 2.75), (-1.0, -0.2, 0.9), 0.35, (0.45, 0.80, 1.0), 20, 110)
+    area((1.9, 1.2, 2.75), (1.6, 0.8, 0.7), 0.35, (0.45, 0.80, 1.0), 9, 110)
     area((-1.9, -1.4, 2.5), (-1.2, 0.6, 1.0), 0.25, (1.0, 0.58, 0.26), 16, 120)
-    area((2.1, -0.8, 2.5), (1.4, 0.8, 0.7), 0.25, (1.0, 0.58, 0.26), 18, 120)
+    area((2.1, -0.8, 2.5), (1.4, 0.8, 0.7), 0.25, (1.0, 0.58, 0.26), 11, 120)
     # from behind the seat, so that what faces one is not black
-    area((-0.6, -5.8, 2.9), (0.0, 0.2, 0.9), 1.8, (0.36, 0.56, 1.0), 46)
+    area((-0.6, -5.8, 2.9), (0.0, 0.2, 0.9), 1.8, (0.36, 0.56, 1.0), 52)
     area((1.6, -5.2, 2.8), (0.3, 1.0, 1.0), 0.8, (1.0, 0.78, 0.55), 12)
     # the light of the holo table and of the projector on what is about them
-    area(TABLE + Vector((0, 0, 0.03)), TABLE + Vector((0, 0, 2)), 0.55, (0.25, 0.80, 1.0), 12)
-    area(TABLE + Vector((0, 0, 0.55)), TABLE, 0.5, (0.25, 0.80, 1.0), 5)
+    area(TABLE + Vector((0, 0, 0.03)), TABLE + Vector((0, 0, 2)), 0.55, (0.25, 0.80, 1.0), 7)
     area(PROJECTOR + Vector((0, 0, 0.42)), PROJECTOR, 0.32, (0.25, 0.80, 1.0), 5)
     world = bpy.data.worlds.new("dark")
     world.use_nodes = True
