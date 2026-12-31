@@ -219,6 +219,14 @@ impl Canvas {
         self.sheet(false).quad([a - side, a + side, b + side, b - side], look.corners(), [from, from, to, to]);
     }
 
+    /// A small flame that lies where it is: so wide at its foot, and it comes to a tip.
+    pub fn tongue(&mut self, foot: Vec3, tip: Vec3, width: f32, low: LinearRgba, high: LinearRgba) {
+        let side = (tip - foot).cross(self.eye - foot).normalize_or_zero() * width;
+        // (the picture is soft, also at its foot)
+        let foot = foot - (tip - foot) * 0.35;
+        self.light.quad([foot - side, foot + side, tip + side * 0.3, tip - side * 0.3], Look::Soft.corners(), [low, low, high, high]);
+    }
+
     /// A line lying on the ground.
     pub fn strip(&mut self, light: bool, a: Vec3, b: Vec3, width: f32, from: LinearRgba, to: LinearRgba) {
         let side = (b - a).cross(Vec3::Y).normalize_or_zero() * width * 0.5;

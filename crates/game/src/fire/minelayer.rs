@@ -8,7 +8,7 @@ use game3_sim::kinds::*;
 use game3_sim::sim::Mine;
 
 use super::smoke::{self, EARTH, HOT};
-use super::{Landed, Make};
+use super::{Landed, Make, mortar};
 use crate::aim;
 use crate::board::world;
 use crate::canvas::{Canvas, Look};
@@ -16,9 +16,10 @@ use crate::effects::*;
 
 const AMBER: LinearRgba = LinearRgba::rgb(1.0, 0.45, 0.04);
 const RED: LinearRgba = LinearRgba::rgb(1.0, 0.08, 0.03);
-/// The spark of the ones that stun: warm, so that nobody takes it for the coil's.
-const SPARK: LinearRgba = LinearRgba::rgb(1.0, 0.90, 0.45);
+/// The spark of the ones that stun. (What tells it from the coil's is that it runs over the ground, in a ring.)
+const SPARK: LinearRgba = LinearRgba::rgb(0.62, 0.30, 1.0);
 const ICE: LinearRgba = LinearRgba::rgb(0.74, 0.92, 1.0);
+const RIME: LinearRgba = LinearRgba::new(0.50, 0.78, 0.95, 0.26);
 
 /// Seconds from where it is first seen until it is armed: thrown, or a bomb that stays where it fell. And the
 /// part of the first that it flies.
@@ -85,7 +86,9 @@ impl Laid {
         let flown = part / FLIES;
         let over = (self.at - from).with_y(0.0).cross(Vec3::Y).normalize_or(Vec3::X);
         let tumble = Quat::from_axis_angle(over, -(1.0 - flown) * turns * TAU);
-        Transform { translation: self.arc(from, flown), rotation: tumble * still.rotation, ..still }
+        // (it is nearer up there, and should be seen)
+        let scale = still.scale * (1.0 + 0.45 * (flown * PI).sin());
+        Transform { translation: self.arc(from, flown), rotation: tumble * still.rotation, scale }
     }
 
     /// What is seen round it until it is armed: the dots of its arc, and the ring that closes on it.
@@ -99,7 +102,7 @@ impl Laid {
                 let ago = flown - dot;
                 if ago > 0.0 && ago < 0.62 {
                     let left = 1.0 - ago / 0.62;
-                    canvas.spot(true, self.arc(from, dot), 0.075 * size.sqrt() * (0.4 + 0.6 * left), light * (2.6 * left));
+                    canvas.spot(true, self.arc(from, dot), 0.095 * size.sqrt() * (0.4 + 0.6 * left), light * (2.6 * left));
                 }
             }
             if flown < 1.0 {
@@ -128,8 +131,16 @@ impl Laid {
         let size = body(&self.make).0;
         if self.stage == 0 && (part >= FLIES || self.from.is_none()) {
             self.stage = 1;
-            smoke::earth(fx, self.at, 0.20 * size, 0.24 * size, 5, EARTH);
-            smoke::blown(fx, self.at + Vec3::Y * 0.05, Vec3::Y * 0.10, 2, 0.17 * size, EARTH.with_alpha(0.45));
+            if (self.make.kind, self.make.path) == (Tower::Minelayer, Some(2)) {
+                // the ground freezes round it
+                crystals(fx, self.at, 0.26, 7);
+                fx.mark(Look::Soot, self.at, 0.36, RIME, 1.6);
+                smoke::blown(fx, self.at + Vec3::Y * 0.05, Vec3::Y * 0.12, 2, 0.20, LinearRgba::new(0.62, 0.76, 0.86, 0.35));
+                fx.shards(self.at, 3, 1.4, 0.035, LinearRgba::new(0.62, 0.80, 0.90, 0.9));
+            } else {
+                smoke::earth(fx, self.at, 0.20 * size, 0.24 * size, 5, EARTH);
+                smoke::blown(fx, self.at + Vec3::Y * 0.05, Vec3::Y * 0.10, 2, 0.17 * size, EARTH.with_alpha(0.45));
+            }
         }
         if self.stage == 1 && arming <= 0.0 {
             self.stage = 2;
@@ -182,25 +193,41 @@ pub fn bursts(fx: &mut Effects, l: &Landed, at: Vec3, radius: f32) {
             smoke::shock(fx, at, radius * 1.15, FIRE * 1.3, 0.39);
         }
         (Tower::Minelayer, Some(1)) => {
-            smoke::blast(fx, at, radius * 0.6, 2, true);
-            // what it holds jumps out over the ground, twice
+            // no fire: what it holds jumps out over the ground, twice, and runs round it
+            let turn = fx.chance() * TAU;
+            let calm = smoke::calm(fx.bits());
+            let heart = at + Vec3::Y * 0.1;
+            fx.bit(Bit {
+                at: heart,
+                life: 0.15,
+                size: (radius * 0.75, 0.15),
+                colour: SPARK * (2.6 * calm),
+                look: Look::Star,
+                turn,
+                ..default()
+            });
+            fx.flash(at, radius, SPARK * (0.45 * calm), 0.35);
             for when in [0.0, 0.10] {
                 fx.after(when, move |fx| crackles(fx, at, radius, 6));
             }
-            smoke::shock(fx, at, radius * 1.1, SPARK * 1.3, 0.31);
+            for (when, part) in [(0.04, 0.6), (0.13, 0.95), (0.21, 1.0)] {
+                fx.after(when, move |fx| fence(fx, at, radius * part));
+            }
             fx.sparks(at, 7, 3.0, SPARK);
-            smoke::earth(fx, at, radius * 0.4, 0.45, 5, EARTH);
+            smoke::dust(fx, at, radius * 0.7, 5, LinearRgba::new(0.30, 0.24, 0.40, 0.30));
+            fx.mark(Look::Soot, at, radius * 0.6, LinearRgba::new(0.008, 0.005, 0.014, 0.8), 6.0);
         }
         (Tower::Minelayer, Some(_)) => {
             let turn = fx.chance() * TAU;
             fx.bit(Bit { at: at + Vec3::Y * 0.1, life: 0.14, size: (radius, 0.3), colour: ICE * 2.4, look: Look::Star, turn, ..default() });
-            crystals(fx, at, radius);
+            crystals(fx, at, radius, 11);
             smoke::shock(fx, at, radius * 1.1, ICE * 1.0, 0.45);
             fx.flash(at, radius * 1.2, ICE * 0.4, 0.4);
-            fx.mark(Look::Soot, at, radius * 0.95, LinearRgba::new(0.50, 0.78, 0.95, 0.26), 2.2);
+            fx.mark(Look::Soot, at, radius * 0.95, RIME, 2.2);
             smoke::dust(fx, at, radius * 0.9, 7, LinearRgba::new(0.62, 0.72, 0.80, 0.22));
             fx.shards(at, 9, 2.8, 0.07, LinearRgba::new(0.62, 0.80, 0.90, 0.9));
         }
+        (Tower::Mortar, _) => mortar::wakes(fx, at, radius),
         _ => {
             let n = u32::from(l.make.level.min(3));
             smoke::blast(fx, at, radius * 0.85, 3 + n, true);
@@ -226,19 +253,33 @@ fn crackles(fx: &mut Effects, at: Vec3, radius: f32, n: u32) {
             points.push(at.lerp(to, part) + hop + off);
         }
         points.push(to);
-        fx.beam(points, 0.055, SPARK * 1.7, 0.13);
+        fx.beam(points, 0.060, SPARK * 2.2, 0.14);
     }
 }
 
-/// Needles of ice that shoot out of the ground, stand there, and break off.
-fn crystals(fx: &mut Effects, at: Vec3, radius: f32) {
+/// Lightning that runs round a place, once.
+fn fence(fx: &mut Effects, at: Vec3, radius: f32) {
     let turn = fx.chance() * TAU;
-    let needles: Vec<(Vec3, Vec3, f32)> = (0..11)
+    let at = at.with_y(at.y.max(OVER));
+    let mut points: Vec<Vec3> = (0..16)
+        .map(|i| {
+            let (z, x) = (turn + i as f32 / 16.0 * TAU).sin_cos();
+            at + Vec3::new(x, 0.0, z) * radius * fx.between(0.86, 1.12)
+        })
+        .collect();
+    points.push(points[0]);
+    fx.beam(points, 0.050, SPARK * 1.8, 0.11);
+}
+
+/// Needles of ice that shoot out of the ground, stand there, and break off.
+fn crystals(fx: &mut Effects, at: Vec3, radius: f32, n: u32) {
+    let turn = fx.chance() * TAU;
+    let needles: Vec<(Vec3, Vec3, f32)> = (0..n)
         .map(|i| {
             let a = turn + i as f32 * 2.4;
-            let far = radius * 0.78 * ((i as f32 + 0.6) / 11.0).sqrt();
+            let far = radius * 0.78 * ((i as f32 + 0.6) / n as f32).sqrt();
             let way = Vec3::new(a.cos(), 0.0, a.sin());
-            let tall = fx.between(0.35, 0.62) * (1.15 - 0.5 * far / radius);
+            let tall = fx.between(0.35, 0.62) * (radius * 1.6).min(1.0) * (1.15 - 0.5 * far / radius);
             (at + way * far, (way * 0.55 + Vec3::Y) * tall, far / radius)
         })
         .collect();

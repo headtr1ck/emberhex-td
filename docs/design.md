@@ -274,7 +274,9 @@ better for it, and a spark now and then.
 
 **What is thrown** goes from the tube to the crater without a gap: the bomb or rocket that hung there is the one that
 flies, draws a ribbon behind it (`fire/smoke.rs`) and bursts as its tower was made, even if that is gone by then. What it
-throws up is earth more than fire, and soon over, so that creatures and health bars stay in sight.
+throws up is earth more than fire, and soon over, so that creatures and health bars stay in sight. Ground that burns is
+one floor for all fires on it (`fire/ground.rs`): lava that crusts over as it cools, or a low carpet of flames, and only on
+the way.
 
 **The dead** die as the weapon kills that hit them last: the last beat of its shot, in its colours. From the
 moment one lies still it is an empty shell, which fades within 45 seconds: it turns grey, then takes the colour

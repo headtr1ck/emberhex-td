@@ -10,7 +10,7 @@ use game3_sim::perks::MASTERY;
 use super::field::*;
 use super::game::*;
 use crate::battle::Battle;
-use crate::view::Parts;
+use crate::view::{Parts, suits};
 
 /// One tower, and a crowd before it that doesn't die.
 pub fn range(kind: Tower, level: u8, form: u8) -> Game {
@@ -88,6 +88,16 @@ fn every_rocket_that_flies_was_in_its_tube() {
         let left = watch(&mut g, 8.0);
         assert!(left > 0, "nothing left in form {form} of level {level}");
     }
+}
+
+#[test]
+fn the_ways_of_a_salvo_do_not_cross() {
+    let way = |degrees: f32| Quat::from_rotation_y((150.0 + degrees).to_radians()) * Vec3::X;
+    let tubes = [-40.0, -24.0, -8.0, 8.0, 24.0, 40.0].map(way);
+    // each takes the goal that lies as it does, also where the angles start anew
+    assert_eq!(suits(&tubes, &[60.0, -50.0, 10.0, 35.0, -5.0, -20.0].map(way)), [1, 5, 4, 2, 3, 0]);
+    // some go to the same one
+    assert_eq!(suits(&tubes, &[-30.0, 30.0, 0.0, -30.0, 30.0, 0.0].map(way)), [0, 3, 2, 5, 1, 4]);
 }
 
 #[test]

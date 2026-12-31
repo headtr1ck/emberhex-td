@@ -20,6 +20,7 @@ pub mod cryo;
 pub mod drones;
 pub mod flak;
 pub mod flamer;
+pub mod ground;
 pub mod laser;
 pub mod minelayer;
 pub mod mortar;
@@ -103,6 +104,8 @@ pub struct Landed {
     pub make: Make,
     pub at: Pos,
     pub high: bool,
+    /// How high the ground is there.
+    pub low: f32,
     /// Which way it flew.
     pub way: Vec3,
     pub mine: bool,
@@ -166,6 +169,10 @@ pub fn own_burst(b: &Battle, fx: &mut Effects, n: usize) -> bool {
     let Event::Burst { at, high, radius, harm: Harm::Blast, by } = b.events[n] else { return false };
     if by == Some(Ending::PowderKeg) {
         pulse::blows_up(fx, world(at, if high { HIGH } else { 0.05 }), radius);
+        return true;
+    }
+    if by.is_none() && drones::dropped(&b.sim, at, radius) {
+        drones::bombed(fx, world(at, if high { HIGH } else { 0.05 }), radius);
         return true;
     }
     // the flak's shells are there at once: the rules tell of the shot right after, and that one is drawn with its burst
