@@ -955,7 +955,7 @@ def area(o):
 STRIP = 0.125  # of the picture, at its top, is painted and not baked: eyes, strands of hair
 KINDS = {  # roughness, metallic. Each is a material in the game, and all share the two pictures
     "skin": (0.55, 0.0),
-    "wet": (0.16, 0.0),
+    "wet": (0.30, 0.0),
     "eye": (0.07, 0.0),
     "hair": (0.88, 0.0),
     "cloth": (0.82, 0.0),
@@ -1347,8 +1347,8 @@ def settle(h, lids=0.17, warm=0.10, speech=1.0, shut=0.0):
         return out
 
     both = lambda n: h.unit(n + "Left") + h.unit(n + "Right")
-    h.v = h.v + both("eyeBlink") * lids + both("mouthSmile") * warm + both("eyeSquint") * lids * 1.2 + both("cheekSquint") * warm + both("mouthPress") * shut
-    h.cage = h.v
+    h.v = h.v + both("eyeBlink") * lids + both("mouthSmile") * warm + both("eyeSquint") * lids * 1.2 + both("cheekSquint") * warm + both("mouthPress") * shut * 0.5
+    h.cage, h.shut = h.v, shut
     h.on = smooth(h.v)
     blink = both("eyeBlink")
     # so far that the lids just meet
@@ -1648,13 +1648,13 @@ def fitted(h, path):
     return out, [f for f, _, _ in faces], np.array([vt[i] for _, t, _ in faces for i in t]), (at, w)
 
 
-def arch(v, f, moves, name):
+def arch(v, f, moves, name, round_=72):
     """A smooth band laid over one row of teeth, gum to edge and a little inwards; what the teeth look like is baked on it."""
     t = tree(mesh("t", v, f))
     bpy.data.objects.remove(bpy.data.objects["t"])
     up = v[:, 2].mean() if name == "upper" else 0
     c = np.array([0, v[:, 1].max() - 0.026, 0])
-    turns = np.radians(np.linspace(-72, 72, 17))
+    turns = np.radians(np.linspace(-round_, round_, 17))
     q = v - c
     r, a = np.hypot(q[:, 0], q[:, 1]), np.arctan2(q[:, 0], q[:, 1])
     rows = []
@@ -1695,14 +1695,20 @@ def mouth(h):
     for name, k in (("upper", ~below), ("lower", below)):
         new = np.cumsum(k) - 1
         part = [tuple(new[i] for i in q) for q in f if all(k[i] for i in q)]
-        o = arch(v[k], part, moves, name)
+        o = arch(v[k], part, moves, name, 72 - 50 * h.shut)  # shorter, or the lamp from behind gleams on its ends in the corners of closed lips
         shift = [0, -0.0008, -0.0020] if name == "upper" else [0, -0.0010, -0.0006]  # the upper ones show a little below the lip
         b = Skin(v[k], part).bind(points(o))
         row = high.copy()
         row.data = high.data.copy()
         bpy.context.collection.objects.link(row)
-        moved(row, points(row) + shift)
-        moved(o, points(o) + shift)
+        narrow, back = [1 - 0.5 * h.shut, 1, 1], [0, 0.018 * h.shut, 0]  # lips that close need teeth that don't stand in their corners
+        if h.shut:  # and it is dark at the sides
+            c, have = np.ones((len(row.data.vertices), 4), np.float32), row.data.color_attributes.get("tint")
+            if have:
+                have.data.foreach_get("color", c.ravel())
+            tinted(row, c[:, :3] * (1 - 0.85 * step(0.0, 0.009, np.abs(points(row)[:, 0]) - 0.0265 + 0.035 * h.shut))[:, None])
+        moved(row, points(row) * narrow - back + shift)
+        moved(o, points(o) * narrow - back + shift)
         out.append((o, row, {n: Skin.carry(b, d[k]) for n, d in moves.items()}))
     bpy.data.objects.remove(high)
     f = [a for a, _, g in h.faces if g == "helper-tongue"]
@@ -1840,7 +1846,7 @@ def export(name):
 
 
 def smaller(path):
-    """Weights in bytes and turns in short numbers instead of floats: a fifth less, and nobody sees it."""
+    """Weights in bytes and turns in short numbers instead of floats: a fifth less, and nobody sees it. Also the last touch for the mouth."""
     data = path.read_bytes()
     n = int.from_bytes(data[12:16], "little")
     about, blob = json.loads(data[20 : 20 + n]), data[28 + n :]
@@ -1864,6 +1870,11 @@ def smaller(path):
     for m in about["meshes"]:
         for p in m["primitives"]:
             change(p["attributes"]["WEIGHTS_0"], eighths, 5121)
+            if about["materials"][p["material"]]["name"].endswith("_wet"):
+                # no lamp throws shadows in the game: one behind the head would shine on the teeth, so all in the mouth looks forward
+                i = about["accessors"][p["attributes"]["NORMAL"]]["bufferView"]
+                q = np.frombuffer(views[i], np.float32).reshape(-1, 3) * 0.25 + np.array([0, 0, -1], np.float32)
+                views[i] = (q / np.linalg.norm(q, axis=1, keepdims=True)).astype(np.float32).tobytes()
     for a in about["animations"]:
         for c in a["channels"]:
             if c["target"]["path"] == "rotation":
