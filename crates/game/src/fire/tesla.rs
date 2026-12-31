@@ -24,7 +24,7 @@ const LEAP: f32 = 0.022;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Style {
     Plain(u8),
-    /// Many thin ones, from all its coils.
+    /// It charges the air above them, and from there it strikes them all.
     Storm,
     /// One that is as thick as an arm, and holds.
     Overload,
@@ -45,9 +45,10 @@ impl Style {
     /// When it strikes, in seconds after the first time, and how strongly.
     fn strikes(self) -> &'static [(f32, f32)] {
         match self {
-            Self::Plain(1) => &[(0.0, 1.0), (0.085, 0.7)],
+            Self::Plain(1) => &[(0.0, 1.0)],
+            Self::Plain(2) => &[(0.0, 1.0), (0.085, 0.7)],
             Self::Plain(_) => &[(0.0, 1.0), (0.075, 0.6), (0.150, 0.8)],
-            Self::Storm => &[(0.0, 0.8), (0.055, 0.6), (0.110, 0.7), (0.190, 0.5)],
+            Self::Storm => &[(0.0, 1.0), (0.10, 0.8)],
             Self::Overload => &[(0.0, 1.0), (0.04, 0.95), (0.08, 0.95), (0.12, 0.9), (0.16, 0.85), (0.20, 0.8)],
             Self::Ions => &[(0.0, 1.0), (0.110, 0.9)],
         }
@@ -214,13 +215,25 @@ pub fn fires(fx: &mut Effects, b: &Battle, t: &Built, from: Vec3, points: &[Vec3
     let Some(first) = points.first().copied() else { return };
     let mut strokes = vec![];
     let mut last = from;
-    for (hop, to) in points.iter().enumerate().filter(|_| style != Style::Ions) {
+    for (hop, to) in points.iter().enumerate().filter(|_| !matches!(style, Style::Ions | Style::Storm)) {
         let less = 0.92_f32.powi(hop as i32);
         // (further on it strikes less often)
         let often = strikes.len().saturating_sub(hop / 3).max(1);
         for (n, (when, strong)) in strikes.iter().take(often).enumerate() {
-            let way = crooked(fx, last, *to, if style == Style::Overload { 0.09 } else { 0.15 });
-            let forks = if hop < 3 || fx.chance() < 0.4 { usize::from(n % 2 == 0) + usize::from(hop == 0) } else { 0 };
+            let mut way = crooked(fx, last, *to, if style == Style::Overload { 0.09 } else { 0.15 });
+            let one = style == Style::Plain(1);
+            if one {
+                // a single spark, which jumps from one to the next in high bounds
+                let (long, high) = (way.len() as f32 - 1.0, if hop == 0 { 0.18 } else { 0.55 } * last.distance(*to));
+                way.iter_mut().enumerate().for_each(|(i, p)| p.y += (i as f32 / long * PI).sin() * high);
+            }
+            let forks = if one {
+                0
+            } else if hop < 3 || fx.chance() < 0.4 {
+                usize::from(n % 2 == 0) + usize::from(hop == 0)
+            } else {
+                0
+            };
             let forks = (0..forks).map(|_| fork(fx, &way, last, *to)).collect();
             let when = when + hop as f32 * LEAP;
             let (strong, width) = (strong * less, style.width() * less);
@@ -248,14 +261,28 @@ pub fn fires(fx: &mut Effects, b: &Battle, t: &Built, from: Vec3, points: &[Vec3
         }
         last = *to;
     }
-    if style == Style::Storm {
-        // its other coils feed it
-        for turn in [1.0, 2.0] {
+    // a storm gathers above them, so high over each
+    let above: Vec<Vec3> =
+        points.iter().filter(|_| style == Style::Storm).map(|p| p.with_y(p.y.max(0.3) + 0.95) + fx.any() * 0.12).collect();
+    if !above.is_empty() {
+        let middle = above.iter().sum::<Vec3>() / above.len() as f32;
+        // three of its coils charge it
+        for turn in [0.0, 1.0, 2.0] {
             let foot = world(t.at, from.y);
-            let other = foot + Quat::from_rotation_y(turn * TAU / 3.0) * (from - foot);
-            for (when, strong) in [(0.03, 0.7), (0.13, 0.6)] {
-                let way = crooked(fx, other, first, 0.20);
-                strokes.push(Stroke { hop: 0, fresh: true, when: when * turn, strong, width: 0.04, way, forks: vec![], more: false });
+            let coil = foot + Quat::from_rotation_y(turn * TAU / 3.0) * (from - foot);
+            let goal = *above.get(turn as usize).unwrap_or(&middle);
+            for (when, strong) in [(0.0, 0.9), (0.09, 0.7)] {
+                let (way, when) = (crooked(fx, coil, goal, 0.16), when + 0.012 * turn);
+                strokes.push(Stroke { hop: 0, fresh: true, when, strong, width: 0.05, way, forks: vec![], more: false });
+            }
+        }
+        // and it comes down on every one of them
+        for (hop, (top, to)) in above.iter().zip(points).enumerate() {
+            for (n, (when, strong)) in strikes.iter().enumerate() {
+                let way = crooked(fx, *top, *to, 0.17);
+                let forks = if n == 0 && hop < 6 { vec![fork(fx, &way, *top, *to)] } else { vec![] };
+                let (when, more) = (when + 0.03 + hop as f32 * LEAP, n + 1 < strikes.len());
+                strokes.push(Stroke { hop, fresh: true, when, strong: *strong, width: 0.055, way, forks, more });
             }
         }
     }
@@ -274,6 +301,14 @@ pub fn fires(fx: &mut Effects, b: &Battle, t: &Built, from: Vec3, points: &[Vec3
             let moved = |v: &Victim| v.at - v.first;
             let back = if s.fresh { Vec3::ZERO } else { moved(&victims[s.hop - 1]) };
             strikes_down(canvas, s, age - s.when, tint, (back, moved(&victims[s.hop])));
+        }
+        for (k, top) in above.iter().enumerate() {
+            // (it hangs there as a glow, and flickers)
+            let left = (1.0 - age / 0.42).max(0.0) * (age / 0.02).min(1.0);
+            let beat = 0.55 + 0.45 * luck(seed + (age * 26.0) as u32 * 7 + k as u32);
+            canvas.spot(true, *top, 0.30, tint * (1.1 * left * beat));
+            canvas.spot(true, *top, 0.10, WHITE * (0.9 * left * beat));
+            canvas.stamp(true, Look::Fire, *top, 0.36, k as f32 * 2.1 + age, tint.mix(&WHITE, 0.3) * (1.5 * left * beat));
         }
         if style == Style::Ions {
             let mut last = from;
@@ -473,8 +508,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn it_strikes_more_than_once() {
-        for style in [Style::Plain(1), Style::Plain(3), Style::Storm, Style::Overload, Style::Ions] {
+    fn it_strikes_more_than_once_and_only_the_first_level_once() {
+        assert_eq!(Style::Plain(1).strikes(), [(0.0, 1.0)]);
+        for style in [Style::Plain(2), Style::Plain(3), Style::Storm, Style::Overload, Style::Ions] {
             let all = style.strikes();
             assert!(all.len() >= 2 && all[0].0 == 0.0, "{style:?}: at once, and again");
             assert!(all.windows(2).all(|w| w[0].0 < w[1].0));

@@ -9,7 +9,7 @@ use game3_sim::kinds::*;
 use game3_sim::map::Map;
 use game3_sim::sim::{DT, Event, Shot, ShotKind, Zone};
 
-use super::{Fired, Stage, luck};
+use super::{Fired, Stage, luck, round};
 use crate::board::{height, world};
 use crate::canvas::{Canvas, Look};
 use crate::effects::*;
@@ -53,9 +53,9 @@ impl Brew {
     }
 }
 
-/// What a glob remembers: where it left the nozzle, and what is in it.
-fn note(from: Vec3, brew: Brew) -> [f32; 6] {
-    [from.x, from.y, from.z, f32::from(brew as u8), 0.0, 0.0]
+/// What a glob remembers: where it left the nozzle, what is in it, and how many small ones whirl round it.
+fn note(from: Vec3, brew: Brew, level: u8) -> [f32; 6] {
+    [from.x, from.y, from.z, f32::from(brew as u8), f32::from(level.clamp(1, 3) - 1), 0.0]
 }
 
 fn noted(kept: &[f32; 6]) -> (Vec3, Brew) {
@@ -70,7 +70,7 @@ const SHOTS: usize = 1;
 pub fn fires(s: &mut Fired) {
     let brew = Brew::of(s.t.level, s.t.form);
     if let Some(shot) = s.sim.shots.iter().rev().find(|g| g.tower == s.t.id && g.kind == ShotKind::Glob) {
-        s.fx.kept.insert(shot.id, note(s.from, brew));
+        s.fx.kept.insert(shot.id, note(s.from, brew, s.t.level));
     }
     let kept = s.fx.kept.entry(s.t.id).or_default();
     kept[SINCE] = 0.0;
@@ -84,8 +84,8 @@ pub fn fires(s: &mut Fired) {
         return;
     }
     // it squirts
-    for n in 0..5 + s.t.level.min(3) {
-        let speed = out * s.fx.between(0.8, 2.4) + s.fx.any() * 0.55 + Vec3::Y * 0.7;
+    for n in 0..7 + 2 * s.t.level.min(3) {
+        let speed = out * s.fx.between(0.8, 3.2) + s.fx.any() * 0.55 + Vec3::Y * 0.7;
         drop_of(s.fx, s.from, speed, 0.035 + 0.02 * f32::from(n % 3), brew);
     }
 }
@@ -195,8 +195,10 @@ pub fn flies(canvas: &mut Canvas, fx: &mut Effects, s: &Shot, part: f32, dt: f32
     let place = |part: f32| arc(from, goal, part.max(0.0));
     let here = place(part);
     let speed = (place(part + 0.03) - place(part - 0.03)) / 0.06;
-    let along = speed.normalize_or_zero() * (0.4 + 1.1 * (part * PI).cos().abs());
     let (tones, age) = (brew.tones(), part * 14.0 + s.id as f32);
+    // (it is stretched as it is thrown, and swings to and fro between long and round)
+    let along = speed.normalize_or_zero() * (0.15 + 1.1 * (part * PI).cos().abs() + 0.45 * (part * 22.0).sin()).max(0.0);
+    let small = fx.kept.get(&s.id).map_or(0, |k| k[4] as u32);
     // it swells out of the nozzle
     let size = (part * 9.0 + 0.35).min(1.0);
     match brew {
@@ -204,6 +206,18 @@ pub fn flies(canvas: &mut Canvas, fx: &mut Effects, s: &Shot, part: f32, dt: f32
             // a drop comes loose from its tail
             stream(canvas, |x| place(part - 0.19 * x), 0.17 * size, tones);
             blob(canvas, place(part - 0.27), 0.045 * size, along, age * 1.3, tones, 1.0);
+            // from the second level on small ones whirl round it, each on a string of slime
+            let (side, up) = round(speed.normalize_or_zero());
+            let way = |k: u32, part: f32| {
+                let (sin, cos) = (part * 15.0 + k as f32 / small as f32 * TAU).sin_cos();
+                place(part) + (side * cos + up * sin) * 0.33 * (part * 6.0).min(1.0)
+            };
+            for k in 0..small {
+                let (at, shade) = (way(k, part), [tones[0] * 0.8, tones[1], tones[2]]);
+                stream(canvas, |x| at.lerp(here, x), 0.05 * size, shade);
+                stream(canvas, |x| way(k, part - 0.13 * x), 0.10 * size, shade);
+                blob(canvas, at, 0.09 * size, along, age * 1.2 + k as f32, tones, 1.0);
+            }
             blob(canvas, here, 0.13 * size, along, age, tones, 1.0);
         }
         Brew::Acid => {
@@ -343,16 +357,18 @@ fn splats(fx: &mut Effects, at: Vec3, radius: f32, brew: Brew) {
     }
     let [lit, body, rim] = brew.tones();
     fx.mark(Look::Splash, at, radius * 0.95, rim.mix(&body, 0.5).with_alpha(0.85), 5.0);
-    for _ in 0..12 {
+    for _ in 0..16 {
         let way = fx.any();
-        let speed = Vec3::new(way.x, 0.0, way.z).normalize_or_zero() * fx.between(0.7, 2.0) * radius + Vec3::Y * fx.between(1.2, 2.6);
+        let speed = Vec3::new(way.x, 0.0, way.z).normalize_or_zero() * fx.between(0.7, 2.4) * radius + Vec3::Y * fx.between(1.4, 3.4);
         let size = fx.between(0.03, 0.07);
         drop_of(fx, at + Vec3::Y * 0.05, speed, size, brew);
     }
     let turn = fx.chance() * TAU;
-    fx.show(0.34, move |canvas, part| {
-        let wide = radius * (0.20 + 0.42 * part);
-        let tall = 0.42 * (part * PI).sin();
+    fx.show(0.40, move |canvas, part| {
+        // (it leaps out, and hangs there before it falls)
+        let part = part.powf(0.75);
+        let wide = radius * (0.16 + 0.56 * part);
+        let tall = 0.58 * (part * PI).sin();
         // eleven soft points stand round it, each with a drop at its tip, and it gets clear as it falls
         const POINTS: usize = 11;
         const FINE: usize = 5;
@@ -455,6 +471,14 @@ pub fn lies(canvas: &mut Canvas, fx: &mut Effects, map: &Map, z: &Zone, now: f32
             let way = fx.any().with_y(0.0) * radius * 0.6;
             let speed = Vec3::Y * fx.between(0.7, 1.5) + fx.any() * 0.2;
             fx.bit(Bit { at: at + way, speed, fall: 5.0, life: 0.36, size: (0.035, 0.01), colour: tones[0] * 1.8, ..default() });
+        }
+    }
+    if brew == Brew::Plain && fx.chance() < dt * 3.0 * left {
+        // now and then a bubble spits
+        let spot = at + fx.any().with_y(0.0) * radius * 0.6;
+        for _ in 0..3 {
+            let speed = fx.any() * 0.7 + Vec3::Y * fx.between(1.6, 2.8);
+            drop_of(fx, spot + Vec3::Y * 0.05, speed, 0.045, brew);
         }
     }
     if fx.chance() < dt * 9.0 * z.radius * left {

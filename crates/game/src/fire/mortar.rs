@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use game3_sim::kinds::*;
 
 use super::smoke::{self, BLACK, EARTH, HOT, Strand, WHITE};
-use super::way::{fades, lit, splinter};
+use super::way::{fades, lit, mouthful, splinter};
 use super::{Landed, Make};
 use crate::canvas::{Canvas, Look};
 use crate::effects::*;
@@ -78,17 +78,15 @@ pub fn trail(make: &Make) -> Vec<Strand> {
         ],
         // each whirls on its own: a bright squiggle
         (_, Some(1)) => vec![Strand { coil: 0.075, ..Strand::glow(0.30, 0.060, BRASS * 2.2, FIRE) }],
-        // so heavy that the air rings: a column of soot, with hoops round it that stay behind
-        // and the heaviest pushes the air away in walls
+        // the heaviest pushes the air away in walls: no smoke, only hoops that stay behind; and the other drags a
+        // column of soot after it, that burns inside
         (Some(Ending::Earthshaker), _) => vec![
-            Strand { rise: 0.20, sway: 0.12, ..soot(1.2, 0.22, 0.52) },
-            Strand { rings: 0.42, ..Strand::smoke(0.75, 0.18, 0.60, HOT.with_alpha(0.6), EARTH.with_alpha(0.60)) },
-            Strand::glow(0.30, 0.30, rgb(1.9, 0.75, 0.18), LAVA),
+            Strand { rings: 0.44, ..Strand::smoke(0.80, 0.18, 0.66, HOT.with_alpha(0.75), EARTH.with_alpha(0.70)) },
+            Strand::glow(0.20, 0.26, rgb(1.9, 0.75, 0.18), LAVA),
         ],
         (_, Some(0)) => vec![
-            Strand { rise: 0.16, sway: 0.09, ..soot(1.0, 0.13, 0.36) },
-            Strand { rings: 0.62, ..Strand::smoke(0.62, 0.10, 0.34, HOT.with_alpha(0.5), WHITE.with_alpha(0.55)) },
-            Strand::glow(0.26, 0.20, rgb(1.9, 0.75, 0.18), LAVA),
+            Strand { rise: 0.22, sway: 0.12, ..soot(1.3, 0.20, 0.52) },
+            Strand { sway: 0.05, ..Strand::glow(0.50, 0.24, rgb(2.0, 0.80, 0.20), LAVA) },
         ],
         (_, Some(2)) => vec![
             Strand { rise: 0.22, ..soot(0.75, 0.10, 0.26) },
@@ -113,8 +111,13 @@ pub fn leaves(fx: &mut Effects, make: &Make, mouth: Vec3, out: Vec3) {
     let k = big(make);
     let hot = if make.ending == Some(Ending::BunkerBuster) { BRASS } else { FIRE };
     // fire stands in the mouth for a moment
-    fx.ray(mouth - out * 0.04, mouth + out * 0.42 * k, 0.30 * k, hot * 2.4, 0.13);
-    fx.bit(Bit { at: mouth, life: 0.14, size: (0.24 * k, 0.09), colour: hot.mix(&HOT, 0.5) * 2.4, ..default() });
+    let luck = fx.chance();
+    // (that of the heavy one is wide and low)
+    let shape = if make.ending == Some(Ending::Earthshaker) { (0.24, 0.42) } else { (0.115 * k, 0.46 * k) };
+    fx.show(0.15, move |canvas, part| {
+        let there = fades(part, 1.0);
+        mouthful(canvas, mouth, out, shape, 6, luck, (lit(hot, 2.4 * there), lit(hot.mix(&HOT, 0.6), 2.8 * there)));
+    });
     if molten(make) {
         smoke::drops(fx, mouth, 5, out * 2.2, 1.1, 0.055, LAVA);
     }
@@ -130,6 +133,11 @@ pub fn leaves(fx: &mut Effects, make: &Make, mouth: Vec3, out: Vec3) {
     }
     smoke::blown(fx, mouth, out * 0.22 * k, 2, 0.20 * k, grey.with_alpha(0.40));
     fx.flash(mouth.with_y(0.05), 0.8 * k, hot * 0.55, 0.22);
+    if make.ending == Some(Ending::Earthshaker) {
+        // already here the ground feels it
+        smoke::dust(fx, mouth.with_y(0.06), 0.95, 9, EARTH.with_alpha(0.45));
+        smoke::shock(fx, mouth.with_y(0.06), 1.0, EMBER * 0.8, 0.30);
+    }
 }
 
 /// What glows on a bomb in the air, and on the ground just before it lands there. `flown` is the part of

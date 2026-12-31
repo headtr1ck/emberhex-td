@@ -17,8 +17,8 @@ that of its release.
   where it was, and the notes that call a wave are in tune with it.
 - **The lance from the sky never hits twice the same way:** its fireball rises as a mushroom, shoots up as a
   column, runs over the ground, goes off blow by blow, or bursts into jets and burning lumps.
-- **Every pulse gun and every flak fires in its own way.** Slugs of plasma that really fly, one, two, or two
-  and a heavy one; the dashes of a gatling, coals that smoke, arrows from three sides, a jet that sways and
+- **Every pulse gun and every flak fires in its own way.** An arrow of light, two bolts on one string, or a
+  braided lance; the dashes of a gatling, coals that smoke, arrows from three sides, a jet that sways and
   turns to gold, a saw blade that jumps on and on, molten drops, small kegs with a burning fuse, and serpents
   that bite. The flak bursts in black puffs and glitter, throws splinters or a net, or walks up to those on
   the ground. Who dies burning by a Powder Keg goes up like one.
@@ -44,22 +44,34 @@ that of its release.
 - **The first bombs have a character of their own, too.** A new mortar throws iron balls with a burning fuse,
   later shells that wind two threads round each other, and heavy ones that leave rings in the air and a mushroom
   of smoke. Clusters whirl and crack like fireworks, and Sleepers come down on small parachutes.
-- **The pulse gun has a pulse.** Its beads of light push a bow before them and ring twice where they strike.
-  Powder kegs burst when they hit.
+- **The first pulse guns are no longer all alike.** Level 1 shoots an arrow with a wake. Level 2 fires its pods by
+  turns, and the two bolts of a pod whirl round each other on a string that wraps whoever it hits. At level 3 a charge
+  runs along all six barrels, meets in one point before them and leaves as a lance. What they hit splashes on in the
+  direction of the shot. Powder kegs come out of the middle of the bell, end first, and burst when they hit.
 
 ### Changed
 
-- Drones shoot from their guns, each level in its own way, and their bombs burst in a green ring.
+- Drones shoot from their guns, each level in its own way, and their bombs burst in a green ring. They keep some
+  distance and point their nose at whoever they shoot at, are thrown back a little, and a swarm stings by turns from
+  the left and the right.
+- **Mines are launched, not dropped.** The ramp kicks up, fire comes out at its sides, and the mine goes up in an arc
+  with its shadow below. Heavy ones go highest and come down hard: the ground jumps, and only then they are armed.
+- Rockets and bombs fly straight out of their tube before they turn, and flames stay behind what stands before them.
+  A Firestorm draws ribbons of gold; Hellfire comes in red with black smoke and raises a pillar and a ring of fire. The
+  Siege shell drags a long glowing tail, and the Earthshaker shakes the ground under itself, too.
 - Shock mines burst in violet lightning that runs round them, and the ground freezes where a cryo mine lands.
 - The rockets of a Salvo fan out, each along its tube to its own target.
-- **Shots hold together from the muzzle to whoever they hit.** Flames hang on their nozzle and swing after it, both
-  nozzles of a Wall of Fire lay one low curtain across the way, and the two torches of the Blue Flame cross and cut a
-  hissing line. Poison pulls a thread that tears, both bundles of the Bullet Storm fire along their barrels, and
-  sparks stay on those that lightning struck, wherever they go. The railgun leaves a string of beads at first, bores like a
-  drill at level 3, and as a Lance throws a blade that parts the air into feathers; the Ion Storm is no lightning any
-  more, but arcs with beads of light that snap shut. Each crystal of the Prism has a beam of its own colour, which
-  swings over to the next one, and the Focus gathers its light in one point. The serpents of a Hydra each
-  leave their own neck and wind round to their victim.
+- **Shots hold together from the muzzle to whoever they hit.** Flames hang on their nozzle, leave it the way it points
+  and swing after it, and they are thin where somebody walks behind them. Level 3 throws two lances of fire, the Inferno
+  a rope that opens like a corkscrew, the Dragon rolling clouds, and the arms of a Wildfire wind round it. Walls of fire
+  are low and burn as far as they harm, both of the Twin Walls have a burner of their own, and the Blue Flame is a
+  curtain with white-hot feet. Poison pulls a thread that tears, and from level 2 on small globs whirl round the large
+  one; both bundles of the Bullet Storm fire along their barrels. Lightning jumps in high bounds at first and strikes out of
+  the air above them as a Storm, and sparks stay on those it struck, wherever they go. The railgun leaves a string of beads
+  at first, a bow wave at level 2, bores like a drill at level 3, and as a Lance throws a blade that parts the air into
+  feathers; the Ion Storm is no lightning any more, but arcs with beads of light that snap shut. Each crystal of the
+  Prism has a beam of its own colour, which swings over to the next one, and the Focus gathers its light in one point.
+  The serpents of a Hydra each leave their own neck and wind round to their victim.
 - **Towers take aim.** Their barrels follow the next target up and down too while they load, and every
   shot, beam, bomb and mine leaves the right barrel along it. Guns side by side, the three of the Trident, the
   five of the Hydra and the three rays of the Prism each turn to a target of their own, and drones look at theirs.

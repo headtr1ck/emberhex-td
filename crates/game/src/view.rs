@@ -452,9 +452,11 @@ fn towers(
                     }
                 }
             }
+            // (the great flames in the horns of a wildfire are too solid to burn beside real ones)
+            let still = t.on.is_empty() || t.stats.ending == Some(Ending::Wildfire);
             for e in &parts.fires {
                 if let Ok((mut fire, mut v)) = nodes.get_mut(*e) {
-                    *v = if t.on.is_empty() { Visibility::Hidden } else { Visibility::Inherited };
+                    *v = if still { Visibility::Hidden } else { Visibility::Inherited };
                     fire.scale = Vec3::splat(0.85 + 0.3 * fx.chance());
                 }
             }
@@ -719,20 +721,30 @@ pub(crate) fn glob_flown(s: &Shot, ahead: f32) -> f32 {
     ((s.flown * s.time - DT + ahead) / (s.time - DT)).clamp(0.0, 1.0)
 }
 
+/// So long a rocket or a bomb flies straight on, in seconds, until all of it is out of its tube and past its
+/// neighbours. (Less if it is hardly longer on its way.)
+const CLEARS: f32 = 0.11;
+
+/// How far it has turned from the way of its tube to its own, if that takes so many seconds in all.
+fn turned(age: f32, takes: f32) -> f32 {
+    let clears = CLEARS.min(0.4 * takes);
+    ((age - clears) / (takes - 0.5 * clears)).max(0.0)
+}
+
 /// Where a shot is so many seconds after its last step. `start` is where it left its tower, and which way
 /// it pointed there.
 pub(crate) fn on_its_way(s: &Shot, start: Option<(Vec3, Vec3)>, ahead: f32) -> Vec3 {
     let whole = s.from.distance(s.goal);
     // (its first step is already behind it)
     let first = |flown: f32| (flown - DT + ahead).max(0.0);
-    let (way, age, speed, turned) = if s.kind == ShotKind::Rocket {
+    let (way, age, speed, part) = if s.kind == ShotKind::Rocket {
         let age = first(s.flown / 2.0);
         // what it has flown, of all that it has to: so it comes down on whoever it is for, however near that is
         let (done, left) = (s.from.distance(s.at) + 5.5 * ahead, (s.at.distance(s.goal) - 5.5 * ahead).max(0.0));
         let flown = done / (done + left).max(0.01);
         let high = if s.high { HIGH } else { 0.15 };
         let up = 0.6 + (high - 0.6) * flown + (0.2 * (done + left)).min(0.5) * (flown * PI).sin();
-        (world(s.at + (s.goal - s.at).unit() * (5.5 * ahead), up), age, 5.5, 5.5 * age / (0.75 * whole).clamp(0.5, 2.0))
+        (world(s.at + (s.goal - s.at).unit() * (5.5 * ahead), up), age, 5.5, turned(age, (0.75 * whole).clamp(0.5, 2.0) / 5.5))
     } else {
         let age = first(s.flown * s.time);
         if s.kind == ShotKind::Glob {
@@ -741,12 +753,12 @@ pub(crate) fn on_its_way(s: &Shot, start: Option<(Vec3, Vec3)>, ahead: f32) -> V
         }
         let flown = (s.flown + ahead / s.time).min(1.0);
         let up = 0.6 * (1.0 - flown) + (flown * PI).sin() * (0.7 + whole * 0.32);
-        (world(s.from.lerp(s.goal, flown), up), age, 4.0, flown / 0.45)
+        (world(s.from.lerp(s.goal, flown), up), age, 4.0, turned(age, 0.45 * s.time))
     };
     // out of the tube the way it points, and from there to where it is going
     let Some((from, out)) = start else { return way };
     let straight = from + out * speed * age * (age / 0.12).min(1.0);
-    straight.lerp(way, smooth(turned))
+    straight.lerp(way, smooth(part))
 }
 
 /// Which goal each tube of a fan takes, so that no two ways cross: both are given by where they point to.
@@ -951,19 +963,34 @@ fn others(
         let goal = d.target.and_then(|id| sim.creatures.iter().find(|c| c.id == id));
         let goal = goal.map(|c| world(b.at(c.id, c.at), if c.spec().flies { HIGH } else { 0.15 }));
         let mut place = Transform::from_translation(world(at, up));
-        // it leans a little to where it looks, and the guns below it do the rest
+        let old = shown.others.get(&d.id).copied();
+        let mut own = old.and_then(|e| guns.get_mut(e).ok());
+        if let Some(own) = &mut own {
+            // it keeps off, where one sees it and what it does
+            let off = goal.map_or(Vec3::ZERO, |goal| (place.translation - goal).with_y(0.0));
+            let wants = off.normalize_or_zero() * (fire::drones::keeps(sim, d) - off.length()).max(0.0);
+            let wants = if goal.is_some() { wants } else { Vec3::ZERO };
+            own.away = own.away.lerp(wants, 1.0 - (-7.0 * b.passes(dt)).exp());
+            place.translation += own.away;
+        }
+        // it leans to where it looks, and the guns below it do the rest
         let to = (goal.unwrap_or(place.translation) - place.translation).normalize_or(Vec3::ZERO);
         let left = if goal.is_some() { f32::atan2(-to.x, -to.z) } else { yaw(b.way(d.id, d.way)) };
-        let look = Quat::from_rotation_y(left) * Quat::from_rotation_x(-0.18);
-        let old = shown.others.get(&d.id).copied();
+        let look = Quat::from_rotation_y(left) * Quat::from_rotation_x(-0.18 - 0.6 * (-to.y).max(0.0).asin());
         let was = old.and_then(|e| places.get(e).ok()).map_or(look, |t| t.rotation);
         // (it says so until the next step, and that may be some pictures later)
         let fires = d.shot && !b.paused && *step != sim.ticks;
         let soon = 1.0 - (-12.0 * b.passes(dt)).exp();
         place.rotation = if fires { look } else { was.slerp(look, soon) };
+        if let Some(own) = &mut own
+            && std::mem::take(&mut own.kicked)
+            && !fires
+        {
+            place.rotation *= Quat::from_rotation_x(0.35);
+        }
         seen.push((d.id, "drone", place));
         let mut from = place;
-        if let Some(mut gun) = old.and_then(|e| guns.get_mut(e).ok())
+        if let Some(mut gun) = own
             && let Some((barrels, hinge)) = gun.barrels
             && let Ok(mut turned) = places.get_mut(barrels)
         {
@@ -972,6 +999,12 @@ fn others(
             gun.pitch = if fires { down } else { gun.pitch + (down - gun.pitch) * soon };
             turned.rotation = Quat::from_rotation_x(gun.pitch);
             from = gun.muzzles.first().map_or(from, |m| place * *turned * m.rest);
+            gun.ends = from.translation;
+            if fires {
+                // it is thrown back, from the next picture on
+                gun.away += from.back().with_y(0.0) * 0.11;
+                gun.kicked = true;
+            }
             gun.fired = goal.filter(|_| fires).map(|goal| aim::Fires { muzzle: 0, goal, from: from.translation }).into_iter().collect();
         }
         if fires && let Some(to) = goal {
@@ -1060,7 +1093,10 @@ fn events(
             Event::Fired { tower, at } => {
                 let Some((t, from)) = muzzle(tower) else { continue };
                 jumps = 0;
-                if let Some(heard) = fire::fired(&mut fire::Fired { b: &b, sim: &b.sim, t, from, to: at, fx: &mut fx }) {
+                let mount = shown.towers.get(&tower).and_then(|e| views.get(*e).ok()).map(|v| v.1);
+                let own = |m: &Mount| m.fired.iter().find(|f| f.from == from).map(|f| *m.muzzles[f.muzzle].now.forward());
+                let (out, guns) = (mount.and_then(own).unwrap_or(aim(at) - from), mount.map_or(vec![], |m| m.mouths(t)));
+                if let Some(heard) = fire::fired(&mut fire::Fired { b: &b, sim: &b.sim, t, from, out, guns, to: at, fx: &mut fx }) {
                     play(heard);
                 }
             }
@@ -1375,12 +1411,13 @@ fn draw(
             continue;
         }
         let mount = shown.towers.get(&t.id).and_then(|e| views.get(*e).ok());
-        let (muzzles, ahead) = mount.map_or((vec![], Vec3::NEG_Z), |m| (m.mouths(t), m.ahead(t)));
+        let (muzzles, ways, ahead) = mount.map_or((vec![], vec![], Vec3::NEG_Z), |m| (m.mouths(t), m.ways(t), m.ahead(t)));
         let arms = mount.map_or(vec![], |m| m.fired.iter().map(|f| m.muzzles[f.muzzle].number).collect());
         let mut stage =
-            fire::Stage { b: &b, t, at, muzzles, arms, ahead, now, dt, going, canvas: &mut canvas, fx: &mut fx, sounds: &mut sounds };
+            fire::Stage { b: &b, t, at, muzzles, ways, arms, ahead, now, dt, going, canvas: &mut canvas, fx: &mut fx, sounds: &mut sounds };
         match t.kind {
             Tower::Laser => fire::laser::burns(&mut stage, &mut beams),
+            Tower::Pulse => fire::pulse::charges(&mut stage),
             Tower::Railgun => fire::railgun::charges(&mut stage),
             Tower::Tesla => fire::tesla::charges(&mut stage),
             Tower::Flamer => fire::flamer::burns(&mut stage),
@@ -1424,6 +1461,11 @@ fn draw(
     }
 
     canvas.there.clear();
+    for d in &sim.drones {
+        if let Some(m) = shown.others.get(&d.id).and_then(|e| views.get(*e).ok()) {
+            canvas.there.insert(d.id, m.ends);
+        }
+    }
     for c in sim.creatures.iter().filter(|c| !c.under && c.inside <= 0.0 && c.health > 0.0) {
         let spec = c.spec();
         canvas.there.insert(c.id, world(b.at(c.id, c.at), if spec.flies { HIGH } else { 0.12 }));

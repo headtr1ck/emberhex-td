@@ -41,6 +41,8 @@ pub struct Stage<'a> {
     pub at: Vec3,
     /// Those it uses now, in their order.
     pub muzzles: Vec<Vec3>,
+    /// Which way each of these points.
+    pub ways: Vec<Vec3>,
     /// Of beams: the number of the muzzle that each of those is.
     pub arms: Vec<u8>,
     /// Where its barrels point, tilted as they are.
@@ -70,8 +72,10 @@ pub struct Fired<'a> {
     pub b: &'a Battle,
     pub sim: &'a Sim,
     pub t: &'a Built,
-    /// The muzzle it leaves.
+    /// The muzzle it leaves, which way that points, and all those it has now.
     pub from: Vec3,
+    pub out: Vec3,
+    pub guns: Vec<Vec3>,
     /// Where it goes, on the map.
     pub to: Pos,
     pub fx: &'a mut Effects,

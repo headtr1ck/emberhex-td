@@ -434,54 +434,6 @@ impl Effects {
         }
     }
 
-    /// The breath of a flamethrower: `way` is as long as it reaches, `wide` how far it spreads there.
-    pub fn breath(&mut self, from: Vec3, way: Vec3, wide: f32, n: u32) {
-        let far = way.length();
-        let ahead = way.normalize_or_zero();
-        for _ in 0..n {
-            let life = self.between(0.42, 0.62);
-            // (more of it in the middle than at the sides)
-            let off = self.any() * self.chance().max(self.chance()) * wide;
-            // fast out of the mouth, then the air stops it and it rolls and rises
-            let speed = (way + off * far * 0.8) / life * self.between(1.25, 1.75);
-            let (turn, which) = (self.chance() * TAU, (self.chance() * 2.0) as u32);
-            let (big, spin) = (self.between(0.24, 0.42) * (0.6 + wide), (self.chance() - 0.5) * 3.0);
-            let at = from + ahead * self.between(0.0, 0.12);
-            self.bit(Bit {
-                at,
-                speed,
-                fall: -1.1,
-                life,
-                size: (0.05, big),
-                colour: rgb(2.4, 1.7, 1.4).with_alpha(0.72),
-                look: Look::Blaze,
-                turn,
-                spin,
-                streak: 0.075,
-                drag: 2.6,
-                which,
-                ..default()
-            });
-        }
-        // what doesn't burn is soot
-        if self.chance() < n as f32 * 0.10 {
-            let at = from + way * self.between(0.75, 1.0) + self.any() * wide * 0.4;
-            let (turn, spin) = (self.chance() * TAU, self.chance() - 0.5);
-            self.bit(Bit {
-                at,
-                speed: ahead * 0.5 + Vec3::Y * 0.9,
-                life: 1.1,
-                size: (0.16, 0.42),
-                colour: LinearRgba::new(0.018, 0.015, 0.018, 0.42),
-                light: false,
-                look: Look::Smoke,
-                turn,
-                spin,
-                ..default()
-            });
-        }
-    }
-
     /// `at` is where it goes off; the ground under it burns if it is near enough.
     pub fn explosion(&mut self, at: Vec3, radius: f32, colour: LinearRgba) {
         let turn = self.chance() * TAU;

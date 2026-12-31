@@ -195,8 +195,8 @@ def inferno(head, barrels):
     add(band(0.190, 0.160, -0.566, -0.550, 32), "heat", jet, matrix=at @ tilt(90))
     add(lathe([(0.468, 0.142), (0.474, 0.142)], 28), "heat", jet, matrix=at)
     burning = pivot("form_2_fire", (0, 0, 0), jet)
-    for x in (-1, 1):
-        igniter(jet, burning, at @ move(x * 0.13, 0.26, -0.15), 0.305, 1.0)
+    for x in (-1, 1):  # right below the nozzle, where nobody takes them for a stray flame
+        igniter(jet, burning, at @ move(x * 0.05, 0.26, -0.15), 0.20, 1.0)
     pivot("form_2_muzzle_0", (0, 0.56, 0.13), jet)
 
 

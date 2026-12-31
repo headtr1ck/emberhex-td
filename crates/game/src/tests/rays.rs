@@ -10,11 +10,13 @@ use game3_sim::perks::MASTERY;
 
 use super::field::*;
 use super::game::*;
+use crate::aim::Mount;
 use crate::battle::Battle;
 use crate::board::world;
 use crate::canvas::Shown;
 use crate::effects::Effects;
 use crate::fire;
+use crate::view;
 
 /// All levels and forms before the last step.
 const LOOKS: [(u8, u8); 6] = [(1, 0), (2, 0), (3, 0), (TOP, 0), (TOP, 1), (TOP, 2)];
@@ -169,4 +171,25 @@ fn a_drone_fires_once_for_each_shot() {
     g.frames(10);
     assert!(g.get::<Battle>().sim.drones.iter().any(|d| d.shot), "it still says so");
     assert_eq!(g.get::<Effects>().load().1, 0);
+}
+
+#[test]
+fn a_drone_keeps_off_whoever_it_shoots_at() {
+    for look in LOOKS {
+        let mut g = alone(Tower::Dronepad, look);
+        send(&mut g, &[(Enemy::Shellback, 3)]);
+        let mut far = vec![];
+        for _ in 0..(20.0 / FRAME) as u32 {
+            g.frame();
+            let shown = g.get::<view::Shown>();
+            for id in g.get::<Battle>().sim.drones.iter().map(|d| d.id) {
+                let gun = shown.others.get(&id).and_then(|e| g.app.world().get::<Mount>(*e));
+                far.extend(gun.into_iter().flat_map(|g| &g.fired).map(|f| (f.goal - f.from).with_y(0.0).length()));
+            }
+        }
+        far.sort_by(f32::total_cmp);
+        println!("{look:?}: {} shots from {:?}", far.len(), far.first());
+        // (those that drop bombs are right above; a first shot may come while it still goes there)
+        assert!(look == (TOP, 2) || far.len() > 5 && far[far.len() / 5] > 0.6, "{look:?}: {far:?}");
+    }
 }
