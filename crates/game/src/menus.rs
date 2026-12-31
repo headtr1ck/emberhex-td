@@ -47,6 +47,15 @@ pub struct Nav {
     trial: f32,
 }
 
+impl Nav {
+    /// Opens the workshop in one of its rooms: the hangar, the bio lab or the bridge.
+    pub fn visit(&mut self, room: usize) {
+        self.screen = Screen::Workshop;
+        self.bench = [Bench::Towers, Bench::Research, Bench::Powers][room.min(2)];
+        self.dirty = true;
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Detail {
     Tower(Tower),

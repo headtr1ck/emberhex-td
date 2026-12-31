@@ -11,6 +11,7 @@
 //! health, `strike COL ROW N` the lance's fireball in its Nth shape, `look COL ROW FAR DOWN` looks at a hex
 //! from close by (so many degrees down, or as usual), `skip N` lets N seconds of the game go by at once, `fired` waits until a tower fires
 //! and `bursts` for a blast, `hold N` lets nobody move for so long,
+//! `room N` opens the workshop in one of its three rooms,
 //! `fps` prints how fast it runs, and with `GAME3_FAST` how long the graphics chip needs for each step.
 //! `GAME3_SIZE=1280x2856` gives the window that size.
 
@@ -150,6 +151,7 @@ fn play(
             progress.stars = vec![3; number(1) as usize];
             nav.dirty = true;
         }
+        "room" => nav.visit(number(1) as usize),
         "cinders" => {
             progress.cinders = number(1) as u32;
             nav.dirty = true;
