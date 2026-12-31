@@ -177,8 +177,8 @@ pub fn burns(s: &mut Stage) {
     } else {
         s.canvas.pool(true, foot + ahead * t.stats.range * 0.65 * power + Vec3::Y * 0.02, t.stats.range * 0.75, glow);
     }
-    // some of it stays on the ground and burns on for a while
-    if power > 0.8 && s.fx.chance() < s.dt * if dragon { 13.0 } else { 7.0 } {
+    // a little of it stays on the ground and burns on for a while (not so much that it seems to go on firing)
+    if power > 0.8 && s.fx.chance() < s.dt * if dragon { 6.0 } else { 2.0 } {
         let side = if around { TAU * s.fx.chance() } else { (s.fx.chance() - 0.5) * t.stats.radius * 1.3 };
         let way = t.way.unit();
         let way = Pos::new(way.x * side.cos() - way.y * side.sin(), way.x * side.sin() + way.y * side.cos());
@@ -328,10 +328,12 @@ impl Tongue {
 
     fn flame(&self, canvas: &mut Canvas, at: Vec3, age: f32, part: f32, own: u32, power: f32) {
         let size = (0.05 + self.big * part.powf(0.8) * (0.75 + 0.5 * luck(own + 2))) * (0.6 + 0.4 * power);
+        // (a short one is small as well, or it would cover the gun while it goes out)
+        let size = size * (self.way.length() / 0.45).min(1.0);
         let along = (self.at(part + 0.05) - self.at(part)).normalize_or_zero() * 0.26 * (1.0 - 0.7 * age);
         // (it is as long as that to both sides, and nothing of it lies behind the mouth)
         let along = along * (part * self.way.length() / 0.26).min(1.0);
-        canvas.blaze(at, size, luck(own + 3) * TAU, along, age * 0.92, own, BURNS.with_alpha(0.75));
+        canvas.blaze(at, size, luck(own + 3) * TAU, along, age * 0.92, own, BURNS.with_alpha(0.75 * (power * 2.5).min(1.0)));
         canvas.spot(true, at, size * 1.5, FIRE * (0.26 * (1.0 - age * 1.2).max(0.0)));
     }
 }
@@ -539,7 +541,7 @@ fn keeps_wall(s: &mut Stage, mouths: &[Vec3], wall: Pos, way: Pos, power: f32, b
         }
         let feed = (place(end + 0.5 * half) + Vec3::Y * 0.06 - mouth) * there;
         let tongue = Tongue { mouth, way: feed, late: feed, wide: 0.10, big: 0.13, own: t.id * 7 + n as u32 + wall.x as u32 };
-        tongue.burns(s.canvas, now, 1.0, 6);
+        tongue.burns(s.canvas, now, there, 6);
         jet(s.canvas, mouth, feed * 0.6, 0.10, flicker, false);
     }
     if blue {
