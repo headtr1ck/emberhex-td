@@ -9,7 +9,7 @@ use game3_sim::sim::{Built, Creature, Event, GLOB, SHELL};
 
 use crate::battle::Battle;
 use crate::board::{height, world};
-use crate::fire;
+use crate::fire::{self, toxin::loft};
 use crate::view::{HIGH, Parts, Shown, Step, TowerView};
 
 /// Where shots leave a tower.
@@ -109,16 +109,6 @@ const AHEAD: f32 = 1.2;
 /// How far down and up barrels go: a little over the upright, for a flyer between the axle and the hinge.
 const PITCH: (f32, f32) = (-1.0, 2.0);
 
-/// How high a glob goes above the straight line, over so many hexes.
-fn loft(far: f32) -> f32 {
-    0.20 + 0.13 * far
-}
-
-/// A glob on its way from a muzzle.
-pub(crate) fn lob(from: Vec3, to: Vec3, part: f32) -> Vec3 {
-    from.lerp(to, part) + Vec3::Y * (part * PI).sin() * loft(from.distance(to))
-}
-
 /// How far up the guns under a drone point, for a goal as seen from their hinge.
 pub(crate) fn down(goal: Vec3, muzzles: &[Muzzle]) -> f32 {
     muzzles.first().map_or(0.0, |m| pitch_to((-goal.z, goal.y), &m.rest).clamp(-1.7, 0.3))
@@ -204,8 +194,10 @@ pub(crate) fn ours(event: &Event, id: u32) -> bool {
 }
 
 /// Where a tower sends what it fires at a place on the map.
-pub(crate) fn sent(b: &Battle, event: &Event) -> Option<Vec3> {
+pub(crate) fn sent(b: &Battle, kind: Tower, event: &Event) -> Option<Vec3> {
     match event {
+        // (a glob falls to the ground)
+        Event::Fired { at, .. } if kind == Tower::Toxin => Some(world(*at, 0.0)),
         Event::Fired { at, .. } => Some(fire::aim(b, *at)),
         Event::Ray { to, .. } => Some(world(*to, 0.3)),
         Event::Arc { points, .. } => points.get(1).map(|p| fire::aim(b, *p)),
@@ -244,7 +236,7 @@ fn next(b: &Battle, t: &Built, mine: Option<(Vec3, f32)>) -> (Vec<Vec3>, Pace) {
     let goals = found.into_iter().take(if several(t) { t.stats.count as usize } else { 1 }).map(|c| match t.kind {
         // the shot goes to where it will be, and a ray through it as far as it reaches
         Tower::Mortar => fire::aim(b, sim.ahead(c, SHELL)),
-        Tower::Toxin => fire::aim(b, sim.ahead(c, GLOB)),
+        Tower::Toxin => world(sim.ahead(c, GLOB), 0.0),
         Tower::Railgun => world(t.at + (c.at - t.at).unit() * t.stats.range, 0.3),
         _ => spot(c),
     });
@@ -284,7 +276,7 @@ pub(crate) fn turns(
         if active.is_empty() {
             continue;
         }
-        let shots: Vec<Vec3> = b.events.iter().filter(|e| ours(e, t.id)).filter_map(|e| sent(&b, e)).collect();
+        let shots: Vec<Vec3> = b.events.iter().filter(|e| ours(e, t.id)).filter_map(|e| sent(&b, t.kind, e)).collect();
         // in the frame of the tower, which may still be springing up
         let own = |at: Vec3| (at - place.translation) / place.scale.max(Vec3::splat(0.05));
 
@@ -440,6 +432,7 @@ pub(crate) fn finds(battle: Option<Res<Battle>>, shown: Res<Shown>, mut views: Q
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fire::toxin::arc;
 
     fn close(a: f32, b: f32) {
         assert!(wrap(a - b).abs() < 0.001, "{a} is not {b}");
@@ -471,9 +464,9 @@ mod tests {
             let goal = Vec3::new(0.0, -0.5, -far);
             let turned = Quat::from_rotation_x(thrown(goal, &muzzle));
             let from = turned * muzzle.translation;
-            let off = (lob(from, goal, 0.001) - from).angle_between(turned * *muzzle.forward());
+            let off = (arc(from, goal, 0.001) - from).angle_between(turned * *muzzle.forward());
             assert!(off < 0.03, "{off} at {far}");
-            assert!(lob(from, goal, 1.0).distance(goal) < 0.001);
+            assert!(arc(from, goal, 1.0).distance(goal) < 0.001);
         }
     }
 

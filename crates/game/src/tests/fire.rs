@@ -6,10 +6,11 @@ use game3_sim::perks::MASTERY;
 
 use super::field::*;
 use super::game::*;
-use crate::aim::{Fires, Mount, lob, ours, sent};
+use crate::aim::{Fires, Mount, ours, sent};
 use crate::battle::Battle;
 use crate::board::{height, world};
 use crate::effects::Effects;
+use crate::fire::toxin::{arc, left};
 use crate::view::{HIGH, Shown};
 
 #[test]
@@ -113,16 +114,21 @@ fn look(g: &Game, found: &mut HashMap<Tower, Off>, thrown: &mut Vec<u32>) {
             (muzzle, now.distance(muzzle.translation()).max((off + muzzle.forward() * behind).length()))
         };
         // what is there at once
-        let shots: Vec<Vec3> = b.events.iter().filter(|e| ours(e, t.id)).filter_map(|e| sent(b, e)).collect();
+        let shots: Vec<Vec3> = b.events.iter().filter(|e| ours(e, t.id)).filter_map(|e| sent(b, t.kind, e)).collect();
         if !matches!(t.kind, Tower::Minelayer | Tower::Laser) {
             assert_eq!(shots.len(), mount.fired.len(), "a shot of {:?} without a muzzle", t.kind);
         }
         for shot in mount.fired.iter().filter(|_| t.kind != Tower::Laser) {
             assert!(shots.contains(&shot.goal));
             let (muzzle, place) = begins(shot);
+            if t.kind == Tower::Toxin {
+                let glob = b.sim.shots.iter().rev().find(|s| s.tower == t.id).unwrap();
+                let kept = &g.get::<Effects>().kept[&glob.id];
+                assert!(left(kept) == shot.from && world(glob.goal, 0.0) == shot.goal, "it flies another way");
+            }
             let way = shot.goal - shot.from;
             let angle = match t.kind {
-                Tower::Toxin => muzzle.forward().angle_between(lob(shot.from, shot.goal, 0.01) - shot.from),
+                Tower::Toxin => muzzle.forward().angle_between(arc(shot.from, shot.goal, 0.01) - shot.from),
                 // these are thrown up, and find their way from there
                 Tower::Mortar | Tower::Rockets => flat(*muzzle.forward()).angle_between(flat(way)),
                 // lightning goes where it likes

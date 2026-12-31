@@ -406,6 +406,8 @@ fn towers(
         view.kick = (view.kick - dt * 5.0).max(0.0);
         let quick = match t.kind {
             Tower::Pulse if t.stats.ending == Some(Ending::BulletStorm) => 0.6 + 9.0 * view.kick + 22.0 * t.heat,
+            // (three arms are to be seen as three)
+            Tower::Flamer if !t.on.is_empty() && t.stats.ending == Some(Ending::Wildfire) => 3.4,
             Tower::Flamer if !t.on.is_empty() => 7.0,
             Tower::Pulse | Tower::Flak => 0.6 + 14.0 * view.kick,
             Tower::Relay => 0.9,
@@ -695,6 +697,11 @@ fn freeze(
     }
 }
 
+/// How much of its way a glob has flown so many seconds after its last step. (The first is already behind it.)
+fn glob_flown(s: &Shot, ahead: f32) -> f32 {
+    ((s.flown * s.time - DT + ahead) / (s.time - DT)).clamp(0.0, 1.0)
+}
+
 /// Where a shot is so many seconds after its last step. `start` is where it left its tower, and which way
 /// it pointed there.
 pub(crate) fn on_its_way(s: &Shot, start: Option<(Vec3, Vec3)>, ahead: f32) -> Vec3 {
@@ -711,7 +718,7 @@ pub(crate) fn on_its_way(s: &Shot, start: Option<(Vec3, Vec3)>, ahead: f32) -> V
         let age = first(s.flown * s.time);
         if s.kind == ShotKind::Glob {
             let from = start.map_or(world(s.from, 0.6), |f| f.0);
-            return aim::lob(from, world(s.goal, 0.05), (age / (s.time - DT)).min(1.0));
+            return fire::toxin::arc(from, world(s.goal, 0.0), glob_flown(s, ahead));
         }
         let flown = (s.flown + ahead / s.time).min(1.0);
         let up = 0.6 * (1.0 - flown) + (flown * PI).sin() * (0.7 + whole * 0.32);
@@ -797,7 +804,7 @@ fn others(
             }
         }
         let flight = flight.and_then(|f| Some((f.start?, f.long / 2.0)));
-        if flight.is_none() && !shown.starts.contains_key(&s.id) {
+        if flight.is_none() && s.kind != ShotKind::Glob && !shown.starts.contains_key(&s.id) {
             // it has just left a muzzle
             let left = tower.as_ref().and_then(|(_, (_, _, mount))| mount.fired.last().map(|f| mount.muzzles[f.muzzle].now));
             let start = left.map_or((world(s.from, 0.6), Vec3::Y), |m| (m.translation, *m.forward()));
@@ -1011,12 +1018,7 @@ fn events(
                 }
             }
             Event::Frozen { at, radius } => {
-                fx.wave(world(at, 0.05), 0.2, radius, FROST * 3.0, 0.5);
-                for _ in 0..26 {
-                    let way = fx.any();
-                    let at = world(at, 0.2) + Vec3::new(way.x, 0.0, way.z) * radius * 0.7;
-                    fx.bit(Bit { at, speed: Vec3::Y * 0.5, life: 0.8, size: (0.09, 0.0), colour: FROST * 1.6, ..default() });
-                }
+                fire::cryo::freezes(&mut fx, &b, at, radius);
                 play("freeze");
             }
             Event::Healed { at } => {
@@ -1274,47 +1276,42 @@ fn draw(
         let mut stage = fire::Stage { b: &b, t, at, muzzles, now, dt, going, canvas: &mut canvas, fx: &mut fx, sounds: &mut sounds };
         match t.kind {
             Tower::Laser => fire::laser::burns(&mut stage),
-            Tower::Flamer if t.wall.is_some() || !t.on.is_empty() => fire::flamer::burns(&mut stage),
+            Tower::Flamer => fire::flamer::burns(&mut stage),
             Tower::Cryo => fire::cryo::breathes(&mut stage),
             Tower::Relay => fire::relay::feeds(&mut stage),
+            Tower::Toxin => fire::toxin::drips(&mut stage),
             _ => {}
         }
     }
 
     for z in &sim.zones {
+        if z.harm == Harm::Toxin {
+            fire::toxin::lies(&mut canvas, &mut fx, map, z, now, dt, going);
+            continue;
+        }
         let at = world(z.at, height(map.cell(game3_sim::hex::Hex::at(z.at))) + 0.03);
         let part = (z.left / z.whole).clamp(0.0, 1.0);
         let strong = (part * 4.0).min(1.0) * ((1.0 - part) * 8.0).min(1.0);
-        let fire = z.harm == Harm::Fire;
-        let colour = if fire { FIRE } else { POISON };
-        canvas.pool(true, at, z.radius * 1.2, colour * 0.35 * strong);
+        canvas.pool(true, at, z.radius * 1.2, FIRE * 0.35 * strong);
         if going && fx.chance() < dt * 26.0 * z.radius {
             let way = fx.any();
             let at = at + Vec3::new(way.x, 0.0, way.z) * z.radius * 0.75;
-            if fire {
-                fx.lick(at, 0.30);
-            } else {
-                fx.bit(Bit {
-                    at,
-                    speed: Vec3::Y * 0.25 + way * 0.1,
-                    life: 1.0,
-                    size: (0.18, 0.38),
-                    colour: LinearRgba::new(0.12, 0.36, 0.05, 0.34),
-                    light: false,
-                    ..default()
-                });
-            }
+            fx.lick(at, 0.30);
         }
     }
 
     // what is still in the air when it is all over is not left hanging there
     for s in sim.shots.iter().filter(|s| s.kind != ShotKind::Rocket && sim.phase == Phase::Fighting) {
-        let at = on_its_way(s, shown.starts.get(&s.id).copied(), b.part * DT);
+        let start = match s.kind {
+            ShotKind::Glob => fx.kept.get(&s.id).map(|k| (fire::toxin::left(k), Vec3::Y)),
+            _ => shown.starts.get(&s.id).copied(),
+        };
+        let at = on_its_way(s, start, b.part * DT);
         canvas.pool(false, at.with_y(0.02), 0.13, LinearRgba::new(0.0, 0.0, 0.0, 0.4));
         if shown.flights.contains_key(&s.id) {
             continue;
         }
-        fire::flies(&mut canvas, &mut fx, s, at, dt, going);
+        fire::flies(&mut canvas, &mut fx, s, at, glob_flown(s, b.part * DT), dt, going);
     }
     for m in sim.mines.iter().filter(|m| m.arming <= 0.0) {
         fire::minelayer::waits(&mut canvas, m, now);

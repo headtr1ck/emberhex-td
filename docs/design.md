@@ -257,6 +257,12 @@ each path and ending, so that they are told apart without their colour. The quic
 drawing each, from the muzzle to what lingers, made of a few dozen strips: turquoise slugs, dashes, arrows and serpents, and
 coals, drops and kegs for those that burn; brass tracers for the flak, and its bursts in black puffs, splinters or a net.
 
+**What burns, freezes and boils** has a beginning and an end. A flamethrower builds up from the small flame at its
+mouth and dies back to it; a cryo emitter breathes out every three seconds, and frost grows over the ground behind
+the front of its breath; poison swells at the nozzle before it is shot. Their forms differ in shape and movement
+first and in colour second. A relay stays faint, since it only helps: a rim of light at the foot of whoever is
+better for it, and a spark now and then.
+
 **The dead** are thrown by what killed them, and fall limp. From the moment one
 lies still it is an empty shell, which fades within 45 seconds: it turns grey, then takes the colour
 of the ground, sinks in and breaks up. The next wave sweeps away what is left; after the last wave all
