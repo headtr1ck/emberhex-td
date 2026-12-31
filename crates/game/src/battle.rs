@@ -27,6 +27,10 @@ pub struct Battle {
     pub loadout: Vec<Tower>,
     /// Plays by itself, behind the menu.
     pub demo: Option<Bot>,
+    /// How fast time runs: slower while a power is aimed.
+    pub pace: f32,
+    /// Cinders it brought, once it is over.
+    pub cinders: u32,
     /// How much of the next step has gone by.
     pub part: f32,
     /// Where creatures and drones were a step ago.
@@ -79,7 +83,7 @@ fn begin(
     commands.remove_resource::<Begin>();
     old.iter().for_each(|e| commands.entity(e).try_despawn());
     effects.clear();
-    let perks = if begin.demo { Perks::default() } else { progress.perks.clone() };
+    let perks = if begin.demo { Perks::default() } else { progress.equipped() };
     let mut sim = Sim::new(if begin.endless { levels::setup_endless(begin.level, perks) } else { levels::setup(begin.level, perks) });
     let demo = begin.demo.then(|| Bot::new(&begin.loadout)).map(|mut bot| {
         sim.ember += 900;
@@ -105,6 +109,8 @@ fn begin(
         speed: 1,
         loadout: begin.loadout.clone(),
         demo,
+        pace: 1.0,
+        cinders: 0,
         part: 0.0,
         before: HashMap::new(),
         events: vec![],
@@ -136,7 +142,7 @@ fn advance(battle: Option<ResMut<Battle>>, time: Res<Time>) {
     if b.paused {
         return;
     }
-    let steps = b.part + dt / DT * f32::from(b.speed);
+    let steps = b.part + dt / DT * f32::from(b.speed) * b.pace;
     b.part = steps.fract();
     for n in 0..steps as u32 {
         if n + 1 == steps as u32 {
@@ -160,6 +166,13 @@ fn advance(battle: Option<ResMut<Battle>>, time: Res<Time>) {
 /// The next demonstration when one is over; stars when a mission is won.
 fn count(mut commands: Commands, battle: Option<ResMut<Battle>>, mut progress: ResMut<Progress>, mut sounds: ResMut<Sounds>) {
     let Some(mut b) = battle else { return };
+    if b.demo.is_none() {
+        for e in &b.events {
+            if let Event::Died { enemy, .. } = e {
+                progress.killed(*enemy);
+            }
+        }
+    }
     // written down at once, so that it counts however the mission ends
     let held = b.sim.held() as u32;
     if b.record.is_some() && held > progress.held(b.level) {
@@ -178,15 +191,16 @@ fn count(mut commands: Commands, battle: Option<ResMut<Battle>>, mut progress: R
     }
     b.counted = true;
     let stars = b.sim.stars();
+    b.cinders = progress.reap(&b);
     if stars > 0 {
         progress.win(b.level, stars);
-        progress.save();
         sounds.play("win");
     } else if b.record.is_some_and(|r| held > r) {
         sounds.play("win");
     } else {
         sounds.play("lose");
     }
+    progress.save();
 }
 
 pub fn demo_level(n: usize) -> usize {

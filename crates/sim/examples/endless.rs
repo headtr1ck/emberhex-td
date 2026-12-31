@@ -12,7 +12,7 @@ fn main() {
     for (n, level) in LEVELS.iter().enumerate().filter(|(n, _)| wanted.is_empty() || wanted.contains(&(n + 1))) {
         let towers: Vec<Tower> = ADVISED[n].iter().filter_map(|id| Tower::from_id(id)).collect();
         let mut full = Perks::default();
-        full.0.iter_mut().for_each(|r| *r = RANKS);
+        full.ranks.iter_mut().for_each(|r| *r = RANKS);
         let [none, all] = [Perks::default(), full].map(|perks| {
             let start = std::time::Instant::now();
             let (sim, _) = play(setup_endless(n, perks), &towers);

@@ -1,11 +1,14 @@
 //! What is kept between plays: stars, research, the towers last taken along, settings.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use crate::battle::Battle;
 use bevy::prelude::*;
-use game3_sim::kinds::{TOWERS, Tower};
-use game3_sim::levels::{LEVELS, unlocked};
+use game3_sim::kinds::{Enemy, TOWERS, Tower};
+use game3_sim::levels::{LEVELS, cinders, unlocked};
 use game3_sim::perks::Perks;
+use game3_sim::powers::POWERS;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -48,7 +51,12 @@ pub struct Progress {
     pub stars: Vec<u8>,
     /// The most waves held in each endless mission.
     pub endless: Vec<u32>,
+    /// Research, mastery, and the ranks of powers beyond the first.
     pub perks: Perks,
+    /// What the reactor leaves of the ember: buys mastery and powers.
+    pub cinders: u32,
+    /// How many of each creature were killed, by its id.
+    pub kills: BTreeMap<String, u32>,
     pub loadout: Vec<Tower>,
     pub settings: Settings,
     /// How to build and better towers was shown.
@@ -120,6 +128,29 @@ impl Progress {
     }
     pub fn towers(&self) -> Vec<Tower> {
         TOWERS.into_iter().filter(|t| unlocked(*t, self.won())).collect()
+    }
+    /// What goes into a fight: the powers are there once enough levels are won.
+    pub fn equipped(&self) -> Perks {
+        let mut perks = self.perks.clone();
+        for p in POWERS {
+            let more = perks.powers[p as usize];
+            perks.powers[p as usize] = if self.won() >= p.spec().after { more + 1 } else { 0 };
+        }
+        perks
+    }
+    pub fn killed(&mut self, enemy: Enemy) {
+        *self.kills.entry(enemy.spec().id.into()).or_default() += 1;
+    }
+    pub fn kills(&self, enemy: Enemy) -> u32 {
+        self.kills.get(enemy.spec().id).copied().unwrap_or(0)
+    }
+    /// Takes in the cinders of a fight, before it is counted as won.
+    pub fn reap(&mut self, b: &Battle) -> u32 {
+        let won = b.sim.stars() > 0;
+        let new = won && self.stars(b.level) == 0;
+        let got = cinders(b.level, b.sim.held(), won, new);
+        self.cinders += got;
+        got
     }
     /// Endless missions are for places that were held once.
     pub fn held(&self, level: usize) -> u32 {

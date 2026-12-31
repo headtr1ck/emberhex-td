@@ -4,6 +4,7 @@ use crate::hex::{Hex, Pos};
 use crate::kinds::{Enemy, EnemySpec, Harm, Reach, Stats, TOP, Tower};
 use crate::map::{Cell, Field, Map, bend};
 use crate::perks::Perks;
+use crate::powers::{POWERS, Power};
 
 pub const TICKS: u32 = 30;
 pub const DT: f32 = 1.0 / TICKS as f32;
@@ -12,6 +13,8 @@ pub const PAUSE: f32 = 15.0;
 pub const INTEGRITY: u32 = 20;
 /// What selling gives back of what was spent.
 pub const REFUND: f32 = 0.7;
+/// What a condenser gathers with each wave.
+pub const CONDENSED: u32 = 35;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Group {
@@ -138,6 +141,23 @@ pub enum Event {
         radius: f32,
     },
     Boss(Enemy),
+    /// A power was used; for the lance this comes when it is called, and `Struck` when it hits.
+    Power {
+        power: Power,
+        at: Pos,
+        radius: f32,
+    },
+    Struck {
+        at: Pos,
+        radius: f32,
+    },
+    /// Something burnt up in the shield round the reactor.
+    Warded,
+    /// A condenser gave ember.
+    Gathered {
+        tower: u32,
+        ember: u32,
+    },
     Won,
     Lost,
 }
@@ -175,6 +195,8 @@ pub struct Creature {
     pub under: bool,
     clock: f32,
     gone: bool,
+    /// Its ember is worth more.
+    rich: bool,
     /// What hurt it last.
     pub last: Harm,
 }
@@ -290,6 +312,8 @@ pub struct Zone {
     corrode: bool,
     plague: bool,
     brittle: f32,
+    slow: f32,
+    slow_time: f32,
     tower: u32,
 }
 
@@ -317,14 +341,17 @@ pub struct Drone {
 }
 
 /// Where relays stand and what they add.
-pub fn relays(towers: impl Iterator<Item = (Tower, u8, u8, Hex)>) -> Vec<(Hex, [f32; 3])> {
-    towers.filter(|t| t.0 == Tower::Relay).map(|t| (t.3, t.0.stats(t.1, t.2).boost)).collect()
+pub fn relays(towers: impl Iterator<Item = (Tower, u8, u8, Hex)>, perks: &Perks) -> Vec<(Hex, [f32; 3])> {
+    towers.filter(|t| t.0 == Tower::Relay).map(|t| (t.3, boosted(t.0, t.1, t.2, t.3, &[], perks).boost)).collect()
 }
 
 /// What a tower does with the relays around it and with research.
 pub fn boosted(kind: Tower, level: u8, form: u8, hex: Hex, relays: &[(Hex, [f32; 3])], perks: &Perks) -> Stats {
     let mut s = kind.stats(level, form);
+    let known = f32::from(perks.mastered(kind));
+    s.range *= 1.0 + 0.01 * known;
     if kind == Tower::Relay {
+        s.boost = s.boost.map(|b| b * (1.0 + 0.05 * known));
         return s;
     }
     let around = hex.neighbours();
@@ -335,7 +362,7 @@ pub fn boosted(kind: Tower, level: u8, form: u8, hex: Hex, relays: &[(Hex, [f32;
         }
     }
     let [harm, range, rate] = [boost[0].min(1.3), boost[1].min(0.6), boost[2].min(0.5)];
-    let more = perks.damage(kind.spec().harm) * (1.0 + harm);
+    let more = perks.damage(kind.spec().harm) * (1.0 + 0.04 * known) * (1.0 + harm);
     s.damage *= more;
     s.lasting *= more;
     s.range *= perks.range() * (1.0 + range);
@@ -345,7 +372,7 @@ pub fn boosted(kind: Tower, level: u8, form: u8, hex: Hex, relays: &[(Hex, [f32;
     } else {
         s.rate *= 1.0 + rate;
     }
-    s.slow = (s.slow * (1.0 + 0.3 * harm.min(1.0))).min(0.75);
+    s.slow = (s.slow * (1.0 + 0.3 * harm.min(1.0)) * (1.0 + 0.02 * known)).min(0.75);
     s.slow_time *= perks.hold();
     s.stun *= perks.hold();
     s
@@ -383,6 +410,15 @@ pub struct Sim {
     ids: u32,
     luck: u32,
     part_ember: f32,
+    /// Seconds until each power can be used again.
+    pub charge: [f32; 4],
+    /// How much longer the towers are faster, and the reactor is shielded.
+    pub surge: f32,
+    pub aegis: f32,
+    /// Lances on their way down.
+    lances: Vec<(f32, Pos)>,
+    /// Parts of steps the towers have to catch up on.
+    behind: f32,
 }
 
 impl Sim {
@@ -414,6 +450,12 @@ impl Sim {
             ids: 0,
             luck: 0x9E37_79B9,
             part_ember: 0.0,
+            // at first they are half charged
+            charge: POWERS.map(|p| p.spec().charge * 0.4),
+            surge: 0.0,
+            aegis: 0.0,
+            lances: vec![],
+            behind: 0.0,
             setup,
         }
     }
@@ -522,7 +564,7 @@ impl Sim {
         Ok(id)
     }
 
-    /// `form` is which of the two final forms to take, and counts only on the last step.
+    /// `form` is which of the final forms to take, and counts only on the last step.
     pub fn better(&mut self, id: u32, form: u8) -> Result<(), Refusal> {
         let i = self.towers.iter().position(|t| t.id == id).ok_or(Refusal::NotHere)?;
         let (kind, level) = (self.towers[i].kind, self.towers[i].level);
@@ -538,7 +580,7 @@ impl Sim {
         t.level += 1;
         t.spent += price;
         if t.level == TOP {
-            t.form = form.min(1);
+            t.form = form.min(self.setup.perks.forms(kind) - 1);
         }
         self.changed();
         Ok(())
@@ -582,6 +624,73 @@ impl Sim {
         self.start_wave();
     }
 
+    // ── powers ──
+
+    pub fn power_ready(&self, power: Power) -> bool {
+        self.phase == Phase::Fighting && self.setup.perks.power(power) > 0 && self.charge[power as usize] <= 0.0
+    }
+
+    /// True if it could be used. `at` counts only for those that are aimed.
+    pub fn power(&mut self, power: Power, at: Pos) -> bool {
+        if !self.power_ready(power) {
+            return false;
+        }
+        let rank = self.setup.perks.power(power);
+        let (radius, time) = (power.radius(rank), power.time(rank));
+        self.charge[power as usize] = power.spec().charge;
+        match power {
+            Power::Lance => self.lances.push((time, at)),
+            Power::Stasis => {
+                for c in self.creatures.iter_mut().filter(|c| c.there() && c.within(at, radius)) {
+                    // it comes from outside: having been stunned before is no help
+                    c.stun_rest = 0.0;
+                    c.hold(time);
+                    c.slow_down(0.6, time + 2.0);
+                }
+            }
+            Power::Surge => self.surge = time,
+            Power::Aegis => self.aegis = time,
+        }
+        self.events.push(Event::Power { power, at, radius });
+        true
+    }
+
+    fn powers_step(&mut self) {
+        if self.phase == Phase::Fighting {
+            for c in &mut self.charge {
+                *c = (*c - DT).max(0.0);
+            }
+        }
+        self.surge = (self.surge - DT).max(0.0);
+        self.aegis = (self.aegis - DT).max(0.0);
+        let mut now = vec![];
+        self.lances.retain_mut(|(left, at)| {
+            *left -= DT;
+            if *left <= 0.0 {
+                now.push(*at);
+            }
+            *left > 0.0
+        });
+        for at in now {
+            let rank = self.setup.perks.power(Power::Lance);
+            let radius = Power::Lance.radius(rank);
+            // it keeps up with the creatures, or it would be nothing in the end
+            let wave = self.wave.saturating_sub(1);
+            let harm = Power::Lance.strength(rank) * self.more(Enemy::Crawler, wave);
+            for c in self.creatures.iter_mut().filter(|c| c.there() && c.within(at, radius)) {
+                let far = (c.at.distance(at) / radius).clamp(0.0, 1.0);
+                c.hurt(harm * (1.0 - 0.4 * far), Harm::Blast, 1000.0);
+            }
+            self.events.push(Event::Struck { at, radius });
+        }
+    }
+
+    /// How many times its plain health a creature of a wave has.
+    fn more(&self, kind: Enemy, wave: usize) -> f32 {
+        let rise = self.setup.rise.1.powi(wave.saturating_sub(self.setup.rise.0) as i32);
+        self.setup.strength * growth_of(kind, wave) * rise
+    }
+
     fn start_wave(&mut self) {
         let wave = self.wave;
         for g in &self.setup.waves[wave].0 {
@@ -595,6 +704,10 @@ impl Sim {
             t.fresh = false;
         }
         self.events.push(Event::WaveStarted(wave));
+        for t in self.towers.iter().filter(|t| t.kind == Tower::Relay && t.level == TOP && t.form == 2) {
+            self.ember += CONDENSED;
+            self.events.push(Event::Gathered { tower: t.id, ember: CONDENSED });
+        }
     }
 
     /// After a tower came, went or changed: the ways, and who boosts whom.
@@ -607,7 +720,7 @@ impl Sim {
                 c.to = n;
             }
         }
-        let relays = relays(self.towers.iter().map(|t| (t.kind, t.level, t.form, t.hex)));
+        let relays = relays(self.towers.iter().map(|t| (t.kind, t.level, t.form, t.hex)), &self.setup.perks);
         for t in &mut self.towers {
             t.stats = boosted(t.kind, t.level, t.form, t.hex, &relays, &self.setup.perks);
         }
@@ -635,6 +748,7 @@ impl Sim {
         if self.phase == Phase::Fighting {
             self.waves();
         }
+        self.powers_step();
         self.creatures_step();
         self.towers_step();
         self.shots_step();
@@ -717,13 +831,13 @@ impl Sim {
             under: false,
             clock: 0.0,
             gone: false,
+            rich: false,
             last: Harm::Shot,
         }
     }
 
     fn spawn(&mut self, kind: Enemy, entrance: usize, wave: usize) {
-        let rise = self.setup.rise.1.powi(wave.saturating_sub(self.setup.rise.0) as i32);
-        let more = self.setup.strength * growth_of(kind, wave) * rise;
+        let more = self.more(kind, wave);
         let mut c = self.new_creature(kind, more);
         let hex = self.setup.map.entrances[entrance % self.setup.map.entrances.len()];
         c.here = hex;
@@ -756,6 +870,9 @@ impl Sim {
                 &mut c.corroded,
             ] {
                 *t = (*t - DT).max(0.0);
+            }
+            if c.slow_time <= 0.0 {
+                c.slow = 0.0;
             }
             if c.burn_time > 0.0 {
                 c.hurt(c.burn * DT, Harm::Fire, 0.0);
@@ -844,7 +961,7 @@ impl Sim {
 
     /// The creatures a tower can reach, best first.
     fn targets(&self, t: &Built) -> Vec<usize> {
-        let reach = t.kind.spec().reach;
+        let reach = t.kind.reach(t.level, t.form);
         let mut found: Vec<usize> = self
             .creatures
             .iter()
@@ -903,6 +1020,7 @@ impl Sim {
         by.dealt += c.hurt(amount, harm, pierce);
         if alive && c.health <= 0.0 {
             by.kills += 1;
+            c.rich = by.kind == Tower::Laser && by.level == TOP && by.form == 2;
         }
     }
 
@@ -925,6 +1043,10 @@ impl Sim {
             if stats.slow > 0.0 {
                 c.slow_down(stats.slow, stats.slow_time);
             }
+            if stats.lasting > 0.0 {
+                c.burn = if c.burn_time > 0.0 { c.burn.max(stats.lasting) } else { stats.lasting };
+                c.burn_time = c.burn_time.max(stats.lasting_time);
+            }
         }
         if let Some(t) = self.towers.iter_mut().find(|t| t.id == by) {
             t.dealt += dealt;
@@ -935,6 +1057,17 @@ impl Sim {
     }
 
     fn towers_step(&mut self) {
+        self.behind += 1.0;
+        if self.surge > 0.0 {
+            self.behind += Power::Surge.strength(self.setup.perks.power(Power::Surge));
+        }
+        while self.behind >= 1.0 {
+            self.behind -= 1.0;
+            self.towers_once();
+        }
+    }
+
+    fn towers_once(&mut self) {
         let mut towers = std::mem::take(&mut self.towers);
         for t in &mut towers {
             if t.out > 0.0 {
@@ -976,6 +1109,13 @@ impl Sim {
                 t.clock += t.wait;
                 let freeze = s.stun > 0.0 && t.clock >= 4.5;
                 let mut any = false;
+                if s.damage > 0.0 {
+                    for i in 0..self.creatures.len() {
+                        if self.creatures[i].there() && self.creatures[i].within(t.at, s.range) {
+                            self.hit(i, s.damage * t.wait, Harm::Energy, 0.0, t);
+                        }
+                    }
+                }
                 for c in self.creatures.iter_mut().filter(|c| c.there() && c.within(t.at, s.range)) {
                     any = true;
                     c.slow_down(s.slow, s.slow_time);
@@ -1035,7 +1175,7 @@ impl Sim {
                 for i in found.clone() {
                     let c = &self.creatures[i];
                     let to = c.at - t.at;
-                    if to.unit().dot(way) >= narrow || to.length() < 0.7 {
+                    if s.count == 3 || to.unit().dot(way) >= narrow || to.length() < 0.7 {
                         self.hit(i, s.damage * DT, Harm::Fire, 0.0, t);
                         let c = &mut self.creatures[i];
                         c.burn = c.burn.max(s.lasting * f32::from(u8::from(c.burn_time > 0.0))).max(s.lasting);
@@ -1059,13 +1199,16 @@ impl Sim {
                 t.wait = 1.0 / s.rate;
                 match t.kind {
                     Tower::Pulse => {
-                        self.hit(first, s.damage, Harm::Shot, s.pierce, t);
-                        if s.lasting > 0.0 {
-                            let c = &mut self.creatures[first];
-                            c.burn = c.burn.max(s.lasting);
-                            c.burn_time = s.lasting_time;
+                        for i in found.iter().take(s.count as usize).copied() {
+                            let at = self.creatures[i].at;
+                            self.hit(i, s.damage, Harm::Shot, s.pierce, t);
+                            if s.lasting > 0.0 {
+                                let c = &mut self.creatures[i];
+                                c.burn = c.burn.max(s.lasting);
+                                c.burn_time = s.lasting_time;
+                            }
+                            self.events.push(Event::Fired { tower: t.id, at });
                         }
-                        self.events.push(Event::Fired { tower: t.id, at });
                     }
                     Tower::Railgun => {
                         let to = t.at + t.way * s.range;
@@ -1075,12 +1218,19 @@ impl Sim {
                             let on = d.dot(t.way);
                             if on > 0.0 && on <= s.range + 0.3 && d.dot(t.way.across()).abs() <= s.radius + c.spec().size * 0.5 {
                                 self.hit(i, s.damage, Harm::Shot, s.pierce, t);
+                                if s.brittle > 0.0 {
+                                    let c = &mut self.creatures[i];
+                                    c.brittle = if c.brittle_time > 0.0 { c.brittle.max(s.brittle) } else { s.brittle };
+                                    c.brittle_time = c.brittle_time.max(3.0);
+                                }
                             }
                         }
                         self.events.push(Event::Ray { tower: t.id, to });
                     }
                     Tower::Flak => {
-                        let (dealt, kills) = self.blast(at, true, &s, Harm::Blast, Reach::Air, t.id);
+                        let high = self.creatures[first].spec().flies;
+                        let reach = if high { Reach::Air } else { Reach::Ground };
+                        let (dealt, kills) = self.blast(at, high, &s, Harm::Blast, reach, t.id);
                         t.dealt += dealt;
                         t.kills += kills;
                         self.events.push(Event::Fired { tower: t.id, at });
@@ -1093,6 +1243,9 @@ impl Sim {
                         for _ in 0..=s.count {
                             self.hit(now, damage, Harm::Energy, 0.0, t);
                             self.creatures[now].hold(s.stun);
+                            if top == Some(2) {
+                                self.creatures[now].corroded = 4.0;
+                            }
                             done.push(now);
                             let here = self.creatures[now].at;
                             points.push(here);
@@ -1167,6 +1320,8 @@ impl Sim {
             corrode: form == Some(0),
             plague: form == Some(1),
             brittle: s.brittle,
+            slow: s.slow,
+            slow_time: s.slow_time,
             tower,
         });
     }
@@ -1226,6 +1381,9 @@ impl Sim {
                 self.zone(Harm::Toxin, s.goal, s.stats.radius, 3.6, &s.stats, s.tower, s.form);
             } else {
                 self.blast(s.goal, false, &s.stats, Harm::Blast, Reach::Ground, s.tower);
+                if s.kind == ShotKind::Shell && s.form == Some(2) {
+                    self.zone(Harm::Fire, s.goal, s.stats.radius * 0.9, 3.4, &s.stats, s.tower, None);
+                }
             }
             false
         });
@@ -1244,6 +1402,9 @@ impl Sim {
                     c.corroded = 1.5;
                     c.brittle = c.brittle.max(z.brittle);
                     c.brittle_time = c.brittle_time.max(1.5);
+                }
+                if z.slow > 0.0 {
+                    c.slow_down(z.slow, z.slow_time);
                 }
                 dealt += c.hurt(z.damage * DT, z.harm, 0.0);
                 kills += u32::from(c.health <= 0.0);
@@ -1319,6 +1480,13 @@ impl Sim {
                 if near && d.wait <= 0.0 && self.creatures[j].at.distance(d.at) < 0.95 {
                     d.wait = 1.0 / t.stats.rate;
                     d.shot = true;
+                    if t.level == TOP && t.form == 2 {
+                        let (at, high) = (self.creatures[j].at, self.creatures[j].spec().flies);
+                        let s = t.stats;
+                        // (the pad is among the towers now: what was done is counted there)
+                        self.blast(at, high, &s, Harm::Blast, if high { Reach::Air } else { Reach::Ground }, t.id);
+                        continue;
+                    }
                     self.hit(j, t.stats.damage, Harm::Shot, t.stats.pierce, &mut t);
                     self.towers[i].dealt = t.dealt;
                     self.towers[i].kills = t.kills;
@@ -1338,7 +1506,7 @@ impl Sim {
         for c in creatures {
             if c.health <= 0.0 {
                 self.killed += 1;
-                let exact = c.spec().ember as f32 * self.setup.perks.ember() + self.part_ember;
+                let exact = c.spec().ember as f32 * self.setup.perks.ember() * if c.rich { 1.5 } else { 1.0 } + self.part_ember;
                 let ember = exact as u32;
                 self.part_ember = exact - ember as f32;
                 self.ember += ember;
@@ -1359,6 +1527,10 @@ impl Sim {
                 }
             } else if c.gone {
                 let bite = c.spec().bite;
+                if self.aegis > 0.0 {
+                    self.events.push(Event::Warded);
+                    continue;
+                }
                 self.integrity = self.integrity.saturating_sub(bite);
                 self.events.push(Event::Leaked { enemy: c.kind, bite });
             } else {

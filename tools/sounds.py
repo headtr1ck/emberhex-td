@@ -107,6 +107,12 @@ def effects():
     growl = tone(sweep(70, 42, 2.0) * (1 + 0.18 * np.sin(2 * np.pi * 21 * t(2.0)) + 0.1 * band(rng.standard_normal(len(t(2.0))), None, 30)), 2.0, "saw")
     save("boss", room(fade(band(growl, None, 1200) + 0.5 * noise(2.0, 80, 600), 0.2, 0.9), 1.4, 0.45), 0.8)
     save("stamp", room(1.6 * fade(tone(sweep(75, 22, 0.9, 0.5), 0.9), 0.001, 0.25) + fade(noise(0.9, 30, 500), 0.001, 0.16), 1.0, 0.3), 0.8)
+    save("lance_call", room(fade(tone(sweep(2400, 700, 0.6), 0.6) * 0.5 + tone(sweep(1200, 350, 0.6), 0.6) * 0.5, 0.05, 0.5), 0.8, 0.4), 0.4)
+    save("lance", room(mix((0, fade(tone(sweep(3200, 90, 0.7, 0.3), 0.7, "saw"), 0.001, 0.12)), (0, 1.8 * fade(tone(sweep(95, 26, 1.4, 0.5), 1.4), 0.001, 0.4)), (0, fade(noise(1.2, 40, 2600), 0.001, 0.28))), 1.3, 0.4), 0.85)
+    save("stasis", room(mix((0, fade(tone(sweep(1900, 240, 0.7, 0.5), 0.7), 0.004, 0.25)), *[(rng.random() * 0.35, fade(tone(f, 0.8), 0.002, 0.2) * 0.3) for f in rng.uniform(1500, 4800, 16)], (0, fade(noise(0.8, 2500), 0.02, 0.2) * 0.35)), 1.0, 0.45), 0.5)
+    save("surge", room(mix((0, fade(tone(sweep(60, 240, 0.9, 1.6), 0.9, "saw"), 0.25, 0.7)), (0.75, 1.3 * fade(tone(sweep(190, 60, 0.8, 0.5), 0.8), 0.002, 0.25)), (0.75, fade(noise(0.6, 300, 4000), 0.002, 0.12) * 0.7)), 1.0, 0.35), 0.65)
+    save("aegis", room(mix(*[(i * 0.05, fade(tone(f, 1.3) + 0.3 * tone(f * 2.01, 1.3), 0.06, 0.45)) for i, f in enumerate((196, 294, 392, 587))]), 1.0, 0.4), 0.5)
+    save("ward", room(fade(tone(sweep(900, 260, 0.3), 0.3, "square") * 0.4 + noise(0.3, 1200), 0.001, 0.07), 0.6, 0.35), 0.4)
     save("win", room(mix(*[(i * 0.14, fade(tone(f, 1.2) + 0.4 * tone(f * 2, 1.2) + 0.2 * tone(f, 1.2, "saw"), 0.01, 0.4)) for i, f in enumerate((392, 494, 587, 784, 988))]), 1.2, 0.35), 0.6)
     save("lose", room(mix(*[(i * 0.28, fade(tone(f, 1.6) + 0.3 * tone(f * 1.005, 1.6, "saw"), 0.03, 0.6)) for i, f in enumerate((330, 294, 247, 165))]), 1.4, 0.4), 0.55)
 

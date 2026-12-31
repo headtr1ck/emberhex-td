@@ -3,6 +3,7 @@
 use bevy::prelude::*;
 use game3_sim::kinds::{Enemy, HARMS, Reach, Stats, TOP, Tower};
 use game3_sim::levels::{LEVELS, Level, reward};
+use game3_sim::powers::POWERS;
 use game3_sim::sim::{Phase, boosted, relays};
 
 use crate::battle::Battle;
@@ -43,7 +44,7 @@ struct PauseSheet;
 #[derive(Component)]
 struct EndSheet;
 
-pub fn spawn(commands: &mut Commands, art: &Art) {
+pub fn spawn(commands: &mut Commands, art: &Art, powers: &[u8; 4]) {
     let whole = Node {
         position_type: PositionType::Absolute,
         width: percent(100),
@@ -108,6 +109,7 @@ pub fn spawn(commands: &mut Commands, art: &Art) {
         hud.spawn((Node { padding: UiRect { left: px(10), right: px(10), bottom: px(26), top: px(0) }, ..column(8.0) }, Pickable::IGNORE))
             .with_children(|low| {
                 low.spawn((Info(None), Node::default(), Pickable::IGNORE));
+                crate::powers::buttons(low, art, powers);
                 low.spawn((row(8.0), Pickable::IGNORE)).with_children(|r| {
                     r.spawn((
                         CallButton,
@@ -165,6 +167,7 @@ fn numbers(
             Shows::Speed => (format!("{}x", b.speed), INK),
             Shows::Message => match control.message {
                 Some((m, _)) => (m.into(), BAD),
+                None if control.aiming.is_some() => ("Touch the spot to hit".into(), INK),
                 None => (hint(&b, &control, &progress).into(), OURS),
             },
             Shows::BossName => (b.boss.map_or(String::new(), |(e, _)| e.spec().name.to_uppercase()), BAD),
@@ -346,7 +349,7 @@ fn info(mut commands: Commands, battle: Option<Res<Battle>>, control: Res<Contro
 type Told = (String, String, Vec<(&'static str, String, Option<String>)>);
 
 fn describe(b: &Battle, bloom: &Bloom) -> Option<Told> {
-    let relays = relays(b.sim.towers.iter().map(|t| (t.kind, t.level, t.form, t.hex)));
+    let relays = relays(b.sim.towers.iter().map(|t| (t.kind, t.level, t.form, t.hex)), &b.sim.setup.perks);
     let stats = |kind, level, form| boosted(kind, level, form, bloom.hex, &relays, &b.sim.setup.perks);
     let plain = |f: Vec<(&'static str, String)>| f.into_iter().map(|(n, v)| (n, v, None)).collect();
     if let Some(Choice::Build(kind)) = bloom.choice() {
@@ -446,7 +449,8 @@ fn end(
     let won = b.sim.phase == Phase::Won;
     let stars = b.sim.stars();
     // only when this level had not been won before is there something new
-    let new = reward(b.level).filter(|_| won && progress.won() == b.level + 1);
+    let first = won && progress.won() == b.level + 1;
+    let new = reward(b.level).filter(|_| first);
     sheet(&mut commands, EndSheet).with_children(|root| {
         root.spawn(solid(Node { width: px(332), padding: UiRect::all(px(20)), align_items: AlignItems::Stretch, ..column(12.0) }))
             .with_children(|p| {
@@ -499,6 +503,23 @@ fn end(
                     _ => format!("They broke through in wave {} of {}. Other towers may fare better.", b.sim.wave, b.sim.setup.waves.len()),
                 };
                 p.spawn((art.text(told, 16.0, INK), TextLayout::justify(Justify::Center)));
+                if b.cinders > 0 {
+                    p.spawn((Node { justify_content: JustifyContent::Center, ..row(6.0) }, Pickable::IGNORE)).with_children(|r| {
+                        r.spawn(art.picture("cinder", 22.0, CINDER));
+                        r.spawn(art.strong(format!("+{} cinders", b.cinders), 19.0, CINDER));
+                    });
+                }
+                if let Some(s) = POWERS.into_iter().find(|s| first && s.spec().after == b.level + 1) {
+                    let node = Node { padding: UiRect::all(px(10)), border: UiRect::all(px(1)), border_radius: cut(10.0), ..row(12.0) };
+                    p.spawn((node, BackgroundColor(RAISED), BorderColor::all(GOLD))).with_children(|r| {
+                        r.spawn(art.picture(s.spec().id, 56.0, crate::powers::colour(s)));
+                        r.spawn(Node { flex_shrink: 1.0, ..column(2.0) }).with_children(|c| {
+                            c.spawn(art.text("New power", 13.0, GOLD));
+                            c.spawn(art.strong(s.spec().name, 19.0, INK));
+                            c.spawn(art.text(s.spec().about, 13.0, DIM));
+                        });
+                    });
+                }
                 if let Some(t) = new {
                     let node = Node { padding: UiRect::all(px(10)), border: UiRect::all(px(1)), border_radius: cut(10.0), ..row(12.0) };
                     p.spawn((node, BackgroundColor(RAISED), BorderColor::all(GOLD))).with_children(|r| {

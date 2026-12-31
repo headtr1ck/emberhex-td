@@ -9,6 +9,7 @@ use bevy::world_serialization::WorldInstanceReady;
 use game3_sim::hex::Pos;
 use game3_sim::kinds::{Enemy, Harm, TOP, Tower};
 use game3_sim::map::Cell;
+use game3_sim::powers::Power;
 use game3_sim::sim::{DT, Event, Phase, ShotKind};
 
 use crate::battle::{Advance, Battle};
@@ -955,6 +956,78 @@ fn events(
                 fx.shake = 0.7;
                 play("stamp");
             }
+            Event::Power { power, at, radius } => {
+                let ground = world(at, 0.05);
+                let heart = world(b.sim.setup.map.reactor.centre(), 0.1);
+                match power {
+                    Power::Lance => {
+                        // it is seen coming: a thin line down from the sky, and a ring that closes
+                        fx.beam(vec![ground + Vec3::Y * 16.0, ground], 0.06, CYAN * 2.0, 0.6);
+                        fx.wave(ground, radius * 2.4, radius * 0.6, CYAN * 2.4, 0.55);
+                        fx.flash(ground, radius * 1.2, CYAN * 0.7, 0.6);
+                        play("lance_call");
+                    }
+                    Power::Stasis => {
+                        fx.wave(ground, 0.2, radius, FROST * 3.0, 0.45);
+                        fx.wave(ground, radius * 1.15, radius, FROST * 1.6, 2.4);
+                        fx.flash(ground, radius * 1.5, FROST * 0.9, 1.6);
+                        fx.mark(Look::Splash, ground, radius * 1.25, LinearRgba::new(0.30, 0.55, 0.70, 0.5), 5.0);
+                        for _ in 0..46 {
+                            let way = fx.any();
+                            let at = ground + Vec3::new(way.x, 0.15, way.z) * radius * 0.8;
+                            let life = fx.between(0.7, 1.8);
+                            fx.bit(Bit {
+                                at,
+                                speed: Vec3::Y * 0.35,
+                                life,
+                                size: (0.10, 0.0),
+                                colour: FROST * 1.6,
+                                look: Look::Star,
+                                ..default()
+                            });
+                        }
+                        play("stasis");
+                    }
+                    Power::Surge => {
+                        for (from, to) in [(0.2, 6.0), (0.2, 11.0)] {
+                            fx.wave(heart, from, to, EMBER * 3.0, 0.9);
+                        }
+                        fx.flash(heart, 5.0, EMBER * 1.2, 0.8);
+                        for t in &b.sim.towers {
+                            fx.sparks(world(t.at, 0.35), 8, 1.4, rgb(1.0, 0.5, 0.1));
+                        }
+                        fx.shake = fx.shake.max(0.3);
+                        play("surge");
+                    }
+                    Power::Aegis => {
+                        fx.wave(heart, 0.2, 2.2, VIOLET * 3.0, 0.6);
+                        fx.flash(heart, 3.0, VIOLET * 1.2, 0.7);
+                        play("aegis");
+                    }
+                }
+            }
+            Event::Struck { at, radius } => {
+                let ground = world(at, 0.05);
+                let sky = ground + Vec3::Y * 18.0;
+                fx.beam(vec![sky, ground], radius * 1.5, CYAN * 1.3, 0.55);
+                fx.beam(vec![sky, ground], radius * 0.6, rgb(0.7, 0.95, 1.0) * 2.4, 0.4);
+                fx.explosion(ground + Vec3::Y * 0.15, radius * 1.25, CYAN);
+                fx.flames(ground, 8, radius * 0.9, FIRE);
+                fx.wave(ground, 0.2, radius * 2.6, CYAN * 2.6, 0.5);
+                fx.flash(ground, radius * 4.5, CYAN * 1.0, 0.5);
+                fx.shake = 0.9;
+                play("lance");
+            }
+            Event::Warded => {
+                let heart = world(b.sim.setup.map.reactor.centre(), 0.4);
+                fx.explosion(heart + Vec3::Y * 0.3, 0.6, VIOLET);
+                play("ward");
+            }
+            Event::Gathered { tower, .. } => {
+                if let Some(t) = b.sim.tower(tower) {
+                    fx.ember(world(t.at, 0.5), 7);
+                }
+            }
             Event::WaveStarted(_) => play("horn"),
             Event::Boss(kind) => {
                 b.boss = Some((kind, 3.2));
@@ -997,6 +1070,17 @@ fn draw(
     let beat = 0.75 + 0.25 * (now * 2.0).sin();
     let mix = CYAN * (0.35 * beat * (1.0 - hurt)) + LinearRgba::rgb(1.0, 0.05, 0.03) * hurt;
     canvas.pool(true, heart, 1.5, mix.with_alpha(1.0));
+    if sim.aegis > 0.0 {
+        // a dome, drawn as rings that get smaller towards its top
+        let left = (sim.aegis * 1.5).min(1.0) * if sim.aegis < 2.0 { 0.6 + 0.4 * (now * 14.0).sin() } else { 1.0 };
+        for k in 0..7 {
+            let up = (k as f32 / 7.0 + now * 0.10).fract() * PI / 2.0;
+            let light = VIOLET * (0.9 * left * (1.0 - up / PI * 1.6));
+            canvas.ring(true, heart + Vec3::Y * (0.1 + up.sin() * 1.15), 1.25 * up.cos(), 0.07, light);
+        }
+        canvas.ring(true, heart + Vec3::Y * 0.12, 1.3, 0.16, VIOLET * 1.8 * left);
+        canvas.pool(true, heart + Vec3::Y * 0.1, 1.9, VIOLET * 0.5 * left);
+    }
     for e in &map.entrances {
         let t = (now * 0.5).fract();
         canvas.ring(true, world(e.centre(), -0.1), 0.5 * t + 0.1, 0.08, EMBER * (1.0 - t));
@@ -1027,6 +1111,21 @@ fn draw(
             canvas.bar(mark, 0.13, 0.085, 0.0, 1.0, LinearRgba::new(0.01, 0.01, 0.02, 0.8));
             canvas.bar(mark, 0.095, 0.05, 0.0, 1.0, if t.level == TOP { rgb(1.0, 0.62, 0.12) } else { rgb(0.2, 0.9, 1.0) });
         }
+        if sim.surge > 0.0 {
+            let beat = 0.7 + 0.3 * (now * 16.0 + t.id as f32).sin();
+            canvas.pool(true, at + Vec3::Y * 0.03, 0.95, EMBER * 0.9 * beat * sim.surge.min(1.0));
+            if going && fx.chance() < dt * 7.0 {
+                let off = fx.any() * 0.3;
+                fx.bit(Bit {
+                    at: at + off.with_y(0.3),
+                    speed: Vec3::Y * 1.3,
+                    life: 0.5,
+                    size: (0.07, 0.0),
+                    colour: rgb(1.0, 0.45, 0.08) * 2.2,
+                    ..default()
+                });
+            }
+        }
         if t.out > 0.0 {
             continue;
         }
@@ -1055,6 +1154,25 @@ fn draw(
                 }
                 let n = (dt * 130.0 + fx.chance()) as u32;
                 for _ in 0..n.min(8) {
+                    if t.stats.count == 3 {
+                        let a = fx.chance() * TAU;
+                        let life = 0.32 + 0.14 * fx.chance();
+                        let way = Vec3::new(a.cos(), -0.12, a.sin());
+                        let from = at + Vec3::Y * 0.4 + way * 0.25;
+                        let speed = way * t.stats.range / life * 1.3;
+                        fx.bit(Bit {
+                            at: from,
+                            speed,
+                            life,
+                            size: (0.08, 0.36),
+                            colour: FIRE * 1.6,
+                            look: Look::Fire,
+                            turn: a,
+                            spin: 3.0,
+                            ..default()
+                        });
+                        continue;
+                    }
                     let side = (fx.chance() - 0.5) * t.stats.radius * 1.1;
                     let way = Vec3::new(t.way.x, -0.1, t.way.y) + Vec3::new(t.way.across().x, 0.0, t.way.across().y) * side;
                     let life = 0.32 + 0.14 * fx.chance();

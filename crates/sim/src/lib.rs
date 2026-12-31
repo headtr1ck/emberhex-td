@@ -10,5 +10,6 @@ pub mod levels;
 pub mod map;
 pub mod maps;
 pub mod perks;
+pub mod powers;
 pub mod sim;
 pub mod strengths;

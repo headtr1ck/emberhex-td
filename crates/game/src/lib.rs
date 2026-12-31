@@ -14,11 +14,13 @@ mod fps;
 mod hud;
 mod menus;
 mod models;
+mod powers;
 mod save;
 mod script;
 mod sound;
 mod ui;
 mod view;
+mod workshop;
 
 use std::time::Duration;
 
@@ -65,6 +67,6 @@ pub fn main() {
         })
         .insert_resource(ClearColor(ui::NIGHT))
         .add_plugins((canvas::plugin, effects::plugin, models::plugin, sound::plugin, camera::plugin, script::plugin))
-        .add_plugins((ui::plugin, menus::plugin, battle::plugin, view::plugin, bloom::plugin, hud::plugin, fps::plugin))
+        .add_plugins((ui::plugin, menus::plugin, battle::plugin, view::plugin, bloom::plugin, hud::plugin, powers::plugin, fps::plugin))
         .run();
 }

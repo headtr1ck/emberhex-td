@@ -93,6 +93,15 @@ fn play(
             progress.stars = vec![3; number(1) as usize];
             nav.dirty = true;
         }
+        "cinders" => {
+            progress.cinders = number(1) as u32;
+            nav.dirty = true;
+        }
+        "charged" => {
+            if let Some(mut b) = battle {
+                b.sim.charge = [0.0; 4];
+            }
+        }
         "bot" => {
             if let Some(mut b) = battle {
                 let mut bot = Bot::new(&b.loadout);
@@ -132,7 +141,7 @@ fn play(
             {
                 c.health = 0.0;
                 c.last = HARMS[number(1) as usize];
-                c.slow = number(2);
+                c.brittle_time = number(2);
             }
         }
         "row" => {

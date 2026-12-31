@@ -9,7 +9,7 @@ use bevy::window::AppLifecycle;
 use crate::save::Progress;
 
 /// Every sound, how loud it is among the others, and how soon it may come again, in seconds.
-const SOUNDS: [(&str, f32, f32); 28] = [
+const SOUNDS: [(&str, f32, f32); 34] = [
     ("tap", 0.6, 0.03),
     ("open", 0.6, 0.05),
     ("refuse", 0.7, 0.1),
@@ -36,6 +36,12 @@ const SOUNDS: [(&str, f32, f32); 28] = [
     ("horn", 0.7, 0.5),
     ("boss", 1.0, 1.0),
     ("stamp", 1.0, 0.3),
+    ("lance_call", 0.8, 0.3),
+    ("lance", 1.0, 0.3),
+    ("stasis", 0.9, 0.3),
+    ("surge", 0.9, 0.3),
+    ("aegis", 0.9, 0.3),
+    ("ward", 0.7, 0.15),
     ("win", 1.0, 1.0),
     ("lose", 1.0, 1.0),
 ];

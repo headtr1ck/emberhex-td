@@ -312,7 +312,7 @@ pub const TOWERS: [Tower; 13] = [
     Tower::Dronepad,
 ];
 
-/// The level at which a tower takes one of its two final forms.
+/// The level at which a tower takes one of its final forms.
 pub const TOP: u8 = 4;
 
 /// What a tower of a certain level does. What doesn't apply is 0.
@@ -376,8 +376,8 @@ pub struct TowerSpec {
     pub cost: u32,
     pub harm: Harm,
     pub reach: Reach,
-    /// The two final forms: name, and what is special about it.
-    pub forms: [(&'static str, &'static str); 2],
+    /// The final forms: name, and what is special about it. The third has to be earned.
+    pub forms: [(&'static str, &'static str); 3],
 }
 
 impl Tower {
@@ -390,7 +390,11 @@ impl Tower {
                 cost: 60,
                 harm: Harm::Shot,
                 reach: Reach::Both,
-                forms: [("Gatling", "Fires more than twice as fast"), ("Ember Rounds", "Heavier shots that set targets on fire")],
+                forms: [
+                    ("Gatling", "Fires more than twice as fast"),
+                    ("Ember Rounds", "Heavier shots that set targets on fire"),
+                    ("Trident", "Shoots at three targets at once"),
+                ],
             },
             TowerSpec {
                 id: "mortar",
@@ -399,7 +403,11 @@ impl Tower {
                 cost: 110,
                 harm: Harm::Blast,
                 reach: Reach::Ground,
-                forms: [("Siege Shell", "One huge blast"), ("Cluster", "Five small bombs over a wide area")],
+                forms: [
+                    ("Siege Shell", "One huge blast"),
+                    ("Cluster", "Five small bombs over a wide area"),
+                    ("Magma Shell", "Leaves a lake of fire where it lands"),
+                ],
             },
             TowerSpec {
                 id: "cryo",
@@ -411,6 +419,7 @@ impl Tower {
                 forms: [
                     ("Deep Freeze", "Freezes everything solid now and then"),
                     ("Brittle Cold", "What it chills takes far more harm from everything"),
+                    ("Blizzard", "The cold itself wounds everything around it"),
                 ],
             },
             TowerSpec {
@@ -420,7 +429,11 @@ impl Tower {
                 cost: 90,
                 harm: Harm::Fire,
                 reach: Reach::Ground,
-                forms: [("Inferno", "A longer, wider, hotter flame"), ("Napalm", "Leaves the ground burning")],
+                forms: [
+                    ("Inferno", "A longer, wider, hotter flame"),
+                    ("Napalm", "Leaves the ground burning"),
+                    ("Ring of Fire", "Burns all around itself at once"),
+                ],
             },
             TowerSpec {
                 id: "flak",
@@ -429,7 +442,11 @@ impl Tower {
                 cost: 80,
                 harm: Harm::Blast,
                 reach: Reach::Air,
-                forms: [("Shrapnel", "Much larger bursts"), ("Wingbreaker", "Bursts slow flyers to a crawl")],
+                forms: [
+                    ("Shrapnel", "Much larger bursts"),
+                    ("Wingbreaker", "Bursts slow flyers to a crawl"),
+                    ("Low Fuse", "Shoots at the ground as well"),
+                ],
             },
             TowerSpec {
                 id: "railgun",
@@ -438,7 +455,11 @@ impl Tower {
                 cost: 160,
                 harm: Harm::Shot,
                 reach: Reach::Both,
-                forms: [("Lance", "Reaches across the whole map"), ("Twin Rails", "Fires twice as fast")],
+                forms: [
+                    ("Lance", "Reaches across the whole map"),
+                    ("Twin Rails", "Fires twice as fast"),
+                    ("Breaker", "Whoever is hit takes far more harm for a while"),
+                ],
             },
             TowerSpec {
                 id: "tesla",
@@ -447,7 +468,11 @@ impl Tower {
                 cost: 130,
                 harm: Harm::Energy,
                 reach: Reach::Both,
-                forms: [("Storm", "Leaps to many more"), ("Overload", "Stuns for much longer")],
+                forms: [
+                    ("Storm", "Leaps to many more"),
+                    ("Overload", "Stuns for much longer"),
+                    ("Ion Storm", "Lightning that burns armour away"),
+                ],
             },
             TowerSpec {
                 id: "rockets",
@@ -456,7 +481,11 @@ impl Tower {
                 cost: 140,
                 harm: Harm::Blast,
                 reach: Reach::Both,
-                forms: [("Salvo", "Six rockets at once"), ("Warhead", "One great rocket that stuns")],
+                forms: [
+                    ("Salvo", "Six rockets at once"),
+                    ("Warhead", "One great rocket that stuns"),
+                    ("Firestorm", "Rockets that set everything ablaze"),
+                ],
             },
             TowerSpec {
                 id: "minelayer",
@@ -465,7 +494,11 @@ impl Tower {
                 cost: 105,
                 harm: Harm::Blast,
                 reach: Reach::Ground,
-                forms: [("Heavy Mines", "Far bigger blasts"), ("Shock Mines", "Mines that stun, laid faster")],
+                forms: [
+                    ("Heavy Mines", "Far bigger blasts"),
+                    ("Shock Mines", "Mines that stun, laid faster"),
+                    ("Cryo Mines", "Mines that slow whoever they don't kill to a crawl"),
+                ],
             },
             TowerSpec {
                 id: "laser",
@@ -474,7 +507,11 @@ impl Tower {
                 cost: 150,
                 harm: Harm::Energy,
                 reach: Reach::Both,
-                forms: [("Prism", "Three beams at once"), ("Focus", "Melts the strongest, given time")],
+                forms: [
+                    ("Prism", "Three beams at once"),
+                    ("Focus", "Melts the strongest, given time"),
+                    ("Reclaimer", "Whatever it kills gives half as much ember again"),
+                ],
             },
             TowerSpec {
                 id: "relay",
@@ -483,7 +520,11 @@ impl Tower {
                 cost: 100,
                 harm: Harm::Energy,
                 reach: Reach::Both,
-                forms: [("Overcharge", "Far more damage and speed"), ("Far Sight", "Far more range, and some damage")],
+                forms: [
+                    ("Overcharge", "Far more damage and speed"),
+                    ("Far Sight", "Far more range, and some damage"),
+                    ("Condenser", "Gathers 35 ember with every wave"),
+                ],
             },
             TowerSpec {
                 id: "toxin",
@@ -492,7 +533,11 @@ impl Tower {
                 cost: 100,
                 harm: Harm::Toxin,
                 reach: Reach::Ground,
-                forms: [("Corrosion", "Eats away armour"), ("Plague", "The poison lasts, and spreads when a victim dies")],
+                forms: [
+                    ("Corrosion", "Eats away armour"),
+                    ("Plague", "The poison lasts, and spreads when a victim dies"),
+                    ("Nerve Gas", "Clouds in which everything crawls"),
+                ],
             },
             TowerSpec {
                 id: "dronepad",
@@ -501,7 +546,11 @@ impl Tower {
                 cost: 170,
                 harm: Harm::Shot,
                 reach: Reach::Both,
-                forms: [("Swarm", "Five quick drones"), ("Hunters", "Two heavy drones that pierce armour")],
+                forms: [
+                    ("Swarm", "Five quick drones"),
+                    ("Hunters", "Two heavy drones that pierce armour"),
+                    ("Bombers", "Three drones that drop bombs into the crowd"),
+                ],
             },
         ];
         &SPECS[self as usize]
@@ -518,6 +567,11 @@ impl Tower {
         ((self.spec().cost as f32 * times / 5.0).round() * 5.0) as u32
     }
 
+    /// Whom it can shoot at.
+    pub fn reach(self, level: u8, form: u8) -> Reach {
+        if self == Self::Flak && level >= TOP && form == 2 { Reach::Both } else { self.spec().reach }
+    }
+
     /// `form` counts only at the top level.
     pub fn stats(self, level: u8, form: u8) -> Stats {
         let l = level as usize - 1;
@@ -529,7 +583,8 @@ impl Tower {
                 match top {
                     None => s,
                     Some(0) => Stats { damage: 40.0, rate: 5.6, range: 2.8, ..s },
-                    Some(_) => Stats { damage: 66.0, pierce: 14.0, range: 3.0, lasting: 50.0, lasting_time: 3.0, ..s },
+                    Some(1) => Stats { damage: 66.0, pierce: 14.0, range: 3.0, lasting: 50.0, lasting_time: 3.0, ..s },
+                    Some(_) => Stats { damage: 29.0, rate: 3.2, range: 2.9, count: 3, ..s },
                 }
             }
             Self::Mortar => {
@@ -544,7 +599,8 @@ impl Tower {
                 match top {
                     None => s,
                     Some(0) => Stats { damage: 215.0, radius: 1.45, rate: 0.45, ..s },
-                    Some(_) => Stats { damage: 72.0, radius: 0.85, count: 5, ..s },
+                    Some(1) => Stats { damage: 72.0, radius: 0.85, count: 5, ..s },
+                    Some(_) => Stats { damage: 105.0, radius: 1.1, lasting: 70.0, lasting_time: 2.0, ..s },
                 }
             }
             Self::Cryo => {
@@ -552,7 +608,8 @@ impl Tower {
                 match top {
                     None => s,
                     Some(0) => Stats { slow: 0.5, stun: 1.3, range: 2.2, ..s },
-                    Some(_) => Stats { slow: 0.5, brittle: 0.35, range: 2.3, ..s },
+                    Some(1) => Stats { slow: 0.5, brittle: 0.35, range: 2.3, ..s },
+                    Some(_) => Stats { slow: 0.5, damage: 62.0, range: 2.3, ..s },
                 }
             }
             Self::Flamer => {
@@ -568,7 +625,8 @@ impl Tower {
                 match top {
                     None => s,
                     Some(0) => Stats { damage: 135.0, range: 2.4, radius: 0.65, lasting: 40.0, ..s },
-                    Some(_) => Stats { damage: 84.0, range: 2.1, lasting: 50.0, lasting_time: 4.0, count: 2, ..s },
+                    Some(1) => Stats { damage: 84.0, range: 2.1, lasting: 50.0, lasting_time: 4.0, count: 2, ..s },
+                    Some(_) => Stats { damage: 88.0, range: 1.9, radius: 5.0, lasting: 34.0, count: 3, ..s },
                 }
             }
             Self::Flak => {
@@ -577,7 +635,8 @@ impl Tower {
                 match top {
                     None => s,
                     Some(0) => Stats { damage: 105.0, radius: 1.35, range: 4.0, ..s },
-                    Some(_) => Stats { damage: 60.0, slow: 0.45, slow_time: 1.2, radius: 0.95, range: 4.0, ..s },
+                    Some(1) => Stats { damage: 60.0, slow: 0.45, slow_time: 1.2, radius: 0.95, range: 4.0, ..s },
+                    Some(_) => Stats { damage: 62.0, radius: 0.95, range: 3.6, ..s },
                 }
             }
             Self::Railgun => {
@@ -586,7 +645,8 @@ impl Tower {
                 match top {
                     None => s,
                     Some(0) => Stats { damage: 370.0, range: 9.0, ..s },
-                    Some(_) => Stats { damage: 205.0, rate: 1.05, range: 5.0, ..s },
+                    Some(1) => Stats { damage: 205.0, rate: 1.05, range: 5.0, ..s },
+                    Some(_) => Stats { damage: 260.0, brittle: 0.35, range: 5.4, ..s },
                 }
             }
             Self::Tesla => {
@@ -601,7 +661,8 @@ impl Tower {
                 match top {
                     None => s,
                     Some(0) => Stats { damage: 92.0, count: 11, range: 2.7, ..s },
-                    Some(_) => Stats { damage: 98.0, stun: 0.95, count: 6, range: 2.6, ..s },
+                    Some(1) => Stats { damage: 98.0, stun: 0.95, count: 6, range: 2.6, ..s },
+                    Some(_) => Stats { damage: 84.0, count: 7, range: 2.6, ..s },
                 }
             }
             Self::Rockets => {
@@ -609,7 +670,8 @@ impl Tower {
                 match top {
                     None => s,
                     Some(0) => Stats { damage: 66.0, count: 6, range: 4.1, ..s },
-                    Some(_) => Stats { damage: 300.0, count: 1, radius: 1.1, stun: 0.5, range: 4.3, rate: 0.6, ..s },
+                    Some(1) => Stats { damage: 300.0, count: 1, radius: 1.1, stun: 0.5, range: 4.3, rate: 0.6, ..s },
+                    Some(_) => Stats { damage: 88.0, count: 3, radius: 0.85, lasting: 60.0, lasting_time: 3.0, range: 4.1, ..s },
                 }
             }
             Self::Minelayer => {
@@ -624,7 +686,8 @@ impl Tower {
                 match top {
                     None => s,
                     Some(0) => Stats { damage: 540.0, radius: 1.25, ..s },
-                    Some(_) => Stats { damage: 225.0, rate: 0.6, stun: 0.8, radius: 1.0, count: 8, ..s },
+                    Some(1) => Stats { damage: 225.0, rate: 0.6, stun: 0.8, radius: 1.0, count: 8, ..s },
+                    Some(_) => Stats { damage: 190.0, rate: 0.5, slow: 0.65, slow_time: 3.0, radius: 1.15, count: 7, ..s },
                 }
             }
             Self::Laser => {
@@ -632,7 +695,8 @@ impl Tower {
                 match top {
                     None => s,
                     Some(0) => Stats { damage: 62.0, count: 3, range: 3.2, ..s },
-                    Some(_) => Stats { damage: 105.0, range: 3.4, ..s },
+                    Some(1) => Stats { damage: 105.0, range: 3.4, ..s },
+                    Some(_) => Stats { damage: 92.0, range: 3.3, ..s },
                 }
             }
             Self::Relay => {
@@ -640,7 +704,8 @@ impl Tower {
                 match top {
                     None => s,
                     Some(0) => Stats { boost: [0.65, 0.12, 0.25], ..s },
-                    Some(_) => Stats { boost: [0.50, 0.38, 0.12], ..s },
+                    Some(1) => Stats { boost: [0.50, 0.38, 0.12], ..s },
+                    Some(_) => Stats { boost: [0.45, 0.12, 0.12], ..s },
                 }
             }
             Self::Toxin => {
@@ -656,7 +721,8 @@ impl Tower {
                 match top {
                     None => s,
                     Some(0) => Stats { damage: 88.0, radius: 1.15, range: 3.3, brittle: 0.2, ..s },
-                    Some(_) => Stats { damage: 74.0, radius: 1.1, range: 3.3, lasting: 48.0, lasting_time: 7.0, ..s },
+                    Some(1) => Stats { damage: 74.0, radius: 1.1, range: 3.3, lasting: 48.0, lasting_time: 7.0, ..s },
+                    Some(_) => Stats { damage: 62.0, radius: 1.15, range: 3.3, lasting: 20.0, slow: 0.55, slow_time: 0.5, ..s },
                 }
             }
             Self::Dronepad => {
@@ -664,7 +730,8 @@ impl Tower {
                 match top {
                     None => s,
                     Some(0) => Stats { damage: 34.0, count: 5, rate: 2.6, pierce: 12.0, range: 5.2, ..s },
-                    Some(_) => Stats { damage: 150.0, count: 2, rate: 1.4, pierce: 40.0, range: 5.6, ..s },
+                    Some(1) => Stats { damage: 150.0, count: 2, rate: 1.4, pierce: 40.0, range: 5.6, ..s },
+                    Some(_) => Stats { damage: 68.0, count: 3, rate: 1.1, pierce: 6.0, radius: 0.75, range: 5.2, ..s },
                 }
             }
         }

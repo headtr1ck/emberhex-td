@@ -18,19 +18,68 @@ pub const RESEARCH: [(&str, &str); 10] = [
 /// Each can be taken this many times. The first costs 1 star, the next 2, and so on.
 pub const RANKS: u8 = 5;
 
+/// A tower can be mastered this far.
+pub const MASTERY: u8 = 5;
+/// From this mastery on a tower has a third final form.
+pub const THIRD: u8 = 3;
+/// What each step of mastery costs, in cinders.
+pub const MASTERY_PRICE: [u32; MASTERY as usize] = [40, 80, 140, 220, 320];
+
+/// All that lasts from one fight to the next.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Perks(pub [u8; 10]);
+#[serde(from = "Saved")]
+pub struct Perks {
+    /// Ranks of research, bought with stars.
+    pub ranks: [u8; 10],
+    /// How well each tower is known, bought with cinders.
+    pub mastery: [u8; 13],
+    /// Ranks of the powers. 0 is not there yet.
+    pub powers: [u8; 4],
+}
+
+/// The first version kept nothing but research.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Saved {
+    Ranks([u8; 10]),
+    All {
+        ranks: [u8; 10],
+        #[serde(default)]
+        mastery: [u8; 13],
+        #[serde(default)]
+        powers: [u8; 4],
+    },
+}
+
+impl From<Saved> for Perks {
+    fn from(s: Saved) -> Self {
+        match s {
+            Saved::Ranks(ranks) => Self { ranks, ..Self::default() },
+            Saved::All { ranks, mastery, powers } => Self { ranks, mastery, powers },
+        }
+    }
+}
 
 impl Perks {
+    pub fn mastered(&self, tower: crate::kinds::Tower) -> u8 {
+        self.mastery[tower as usize]
+    }
+    /// How many final forms of a tower there are to choose from.
+    pub fn forms(&self, tower: crate::kinds::Tower) -> u8 {
+        if self.mastered(tower) >= THIRD { 3 } else { 2 }
+    }
+    pub fn power(&self, power: crate::powers::Power) -> u8 {
+        self.powers[power as usize]
+    }
     pub fn spent(&self) -> u32 {
-        self.0.iter().map(|r| (1..=u32::from(*r)).sum::<u32>()).sum()
+        self.ranks.iter().map(|r| (1..=u32::from(*r)).sum::<u32>()).sum()
     }
     /// The price of the next rank, unless it is at its highest.
     pub fn price(&self, which: usize) -> Option<u32> {
-        (self.0[which] < RANKS).then(|| u32::from(self.0[which]) + 1)
+        (self.ranks[which] < RANKS).then(|| u32::from(self.ranks[which]) + 1)
     }
     fn times(&self, which: usize, each: f32) -> f32 {
-        1.0 + f32::from(self.0[which]) * each
+        1.0 + f32::from(self.ranks[which]) * each
     }
     pub fn damage(&self, harm: crate::kinds::Harm) -> f32 {
         use crate::kinds::Harm::*;
@@ -48,10 +97,10 @@ impl Perks {
         self.times(5, 0.06)
     }
     pub fn ember_at_start(&self) -> u32 {
-        u32::from(self.0[6]) * 15
+        u32::from(self.ranks[6]) * 15
     }
     pub fn integrity(&self) -> u32 {
-        u32::from(self.0[7])
+        u32::from(self.ranks[7])
     }
     pub fn ember(&self) -> f32 {
         self.times(8, 0.02)

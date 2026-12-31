@@ -2,6 +2,9 @@
 
 use bevy::prelude::*;
 use game3_sim::kinds::{Enemy, Tower};
+use game3_sim::powers::Power;
+
+use crate::workshop::Bench;
 
 pub const NIGHT: Color = Color::srgb(0.035, 0.030, 0.075);
 pub const PANEL: Color = Color::srgba(0.062, 0.052, 0.125, 0.92);
@@ -15,6 +18,7 @@ pub const THEIRS: Color = Color::srgb(1.0, 0.54, 0.20);
 pub const BAD: Color = Color::srgb(1.0, 0.32, 0.30);
 pub const GOOD: Color = Color::srgb(0.45, 0.95, 0.58);
 pub const GOLD: Color = Color::srgb(1.0, 0.82, 0.36);
+pub const CINDER: Color = Color::srgb(0.86, 0.66, 1.0);
 
 /// The interface is laid out for a screen this wide, and scaled to the real one.
 pub const WIDTH: f32 = 412.0;
@@ -25,7 +29,7 @@ pub enum Screen {
     Menu,
     Levels,
     Briefing,
-    Research,
+    Workshop,
     Codex,
     Settings,
     Battle,
@@ -55,8 +59,10 @@ pub enum Act {
     Endless,
     Buy(usize),
     Refund,
+    Bench(Bench),
+    Master(Tower),
+    Raise(Power),
     Set(Setting, i8),
-    Towers(bool),
     ShowTower(Tower),
     ShowEnemy(Enemy),
     Close,

@@ -2,31 +2,33 @@
 
 use bevy::prelude::*;
 use game3_sim::hex::Hex;
-use game3_sim::kinds::{ENEMIES, Enemy, TOP, TOWERS, Tower};
-use game3_sim::levels::{LEVELS, Level, PER_SECTOR, SECTORS, unlocked};
+use game3_sim::kinds::{ENEMIES, Enemy, Tower};
+use game3_sim::levels::{LEVELS, Level, PER_SECTOR, SECTORS};
 use game3_sim::map::{COLS, Cell, ROWS};
 use game3_sim::maps;
-use game3_sim::perks::{RANKS, RESEARCH};
 use game3_sim::strengths::ADVISED;
 
 use crate::battle::{Battle, Begin, demo_level};
 use crate::board::BIOMES;
-use crate::hud::{self, Hud, against, facts, traits, wide};
+use crate::hud::{self, Hud, traits, wide};
 use crate::models::Models;
 use crate::save::Progress;
 use crate::sound::Sounds;
 use crate::ui::*;
+use crate::workshop::{self, Bench};
 
 #[derive(Resource)]
 pub struct Nav {
     pub screen: Screen,
     pub sector: usize,
     pub level: usize,
-    towers: bool,
+    bench: Bench,
     detail: Option<Detail>,
     /// Drawn anew when set.
     pub dirty: bool,
     drawn: Option<Screen>,
+    /// What is drawn next begins at its top.
+    top: bool,
     /// Seconds in which a new look has to prove that it works.
     trial: f32,
 }
@@ -39,7 +41,17 @@ enum Detail {
 
 impl Default for Nav {
     fn default() -> Self {
-        Self { screen: Screen::Loading, sector: 0, level: 0, towers: true, detail: None, dirty: true, drawn: None, trial: 0.0 }
+        Self {
+            screen: Screen::Loading,
+            sector: 0,
+            level: 0,
+            bench: Bench::Towers,
+            detail: None,
+            dirty: true,
+            drawn: None,
+            top: false,
+            trial: 0.0,
+        }
     }
 }
 
@@ -133,7 +145,7 @@ fn act(
                 exit.write(AppExit::Success);
                 None
             }
-            Screen::Levels | Screen::Settings | Screen::Research | Screen::Codex => Some(Act::Go(Screen::Menu)),
+            Screen::Levels | Screen::Settings | Screen::Workshop | Screen::Codex => Some(Act::Go(Screen::Menu)),
             Screen::Briefing => Some(Act::Go(Screen::Levels)),
             Screen::Battle => Some(if battle.as_ref().is_some_and(|b| b.over > 0.0) { Act::Leave } else { Act::Pause }),
         };
@@ -183,14 +195,14 @@ fn act(
             }
             Act::Buy(i) => match progress.perks.price(i) {
                 Some(p) if p <= progress.free_stars() => {
-                    progress.perks.0[i] += 1;
+                    progress.perks.ranks[i] += 1;
                     progress.save();
                     sounds.play("upgrade");
                 }
                 _ => sounds.play("refuse"),
             },
             Act::Refund => {
-                progress.perks = default();
+                progress.perks.ranks = default();
                 progress.save();
                 sounds.play("sell");
             }
@@ -212,7 +224,20 @@ fn act(
                 }
                 progress.save();
             }
-            Act::Towers(yes) => nav.towers = yes,
+            Act::Bench(b) => {
+                nav.bench = b;
+                nav.top = true;
+            }
+            Act::Master(t) => {
+                let done = progress.master(t);
+                progress.save();
+                sounds.play(if done { "upgrade" } else { "refuse" });
+            }
+            Act::Raise(p) => {
+                let done = progress.raise(p);
+                progress.save();
+                sounds.play(if done { "upgrade" } else { "refuse" });
+            }
             Act::ShowTower(t) => nav.detail = Some(Detail::Tower(t)),
             Act::ShowEnemy(e) => nav.detail = Some(Detail::Enemy(e)),
             Act::Close => nav.detail = None,
@@ -290,11 +315,11 @@ fn draw(
     if same && nav.screen == Screen::Battle {
         return;
     }
-    let at = if same { lists.iter().next().map_or(Vec2::ZERO, |s| s.0) } else { Vec2::ZERO };
+    let at = if same && !std::mem::take(&mut nav.top) { lists.iter().next().map_or(Vec2::ZERO, |s| s.0) } else { Vec2::ZERO };
     nav.drawn = Some(nav.screen);
     roots.iter().for_each(|e| commands.entity(e).try_despawn());
     if nav.screen == Screen::Battle {
-        hud::spawn(&mut commands, &art);
+        hud::spawn(&mut commands, &art, &progress.equipped().powers);
         return;
     }
     let whole = Node {
@@ -322,38 +347,54 @@ fn draw(
             Screen::Menu => menu(p, &art, &progress),
             Screen::Levels => levels(p, &art, &progress, &nav),
             Screen::Briefing => briefing(p, &art, &progress, &nav, at),
-            Screen::Research => research(p, &art, &progress, at),
-            Screen::Codex => codex(p, &art, &progress, &nav, at),
+            Screen::Workshop => workshop::draw(p, &art, &progress, nav.bench, at),
+            Screen::Codex => codex(p, &art, &progress, at),
             Screen::Settings => settings(p, &art, &progress, at),
             Screen::Battle => {}
         });
         if let Some(d) = nav.detail {
-            detail(root, &art, d);
+            detail(root, &art, &progress, d);
         }
     });
 }
 
-fn title(p: &mut ChildSpawnerCommands, art: &Art, back: Screen, text: &str, stars: Option<String>) {
+/// What there is to spend.
+pub fn purse(progress: &Progress) -> Vec<(&'static str, Color, String)> {
+    vec![("star", GOLD, progress.free_stars().to_string()), ("cinder", CINDER, progress.cinders.to_string())]
+}
+
+pub fn title(p: &mut ChildSpawnerCommands, art: &Art, back: Screen, text: &str, purse: Vec<(&'static str, Color, String)>) {
     p.spawn((Node { height: px(48), ..row(12.0) }, Pickable::IGNORE)).with_children(|r| {
         r.spawn(button(Act::Go(back), Kind::Plain, middle(Node { width: px(48), height: px(44), ..default() }))).with_children(|b| {
             b.spawn(art.picture("back", 24.0, INK));
         });
         r.spawn((art.strong(text, 24.0, INK), Node { flex_grow: 1.0, ..default() }));
-        if let Some(s) = stars {
-            r.spawn((row(5.0), Pickable::IGNORE)).with_children(|r| {
-                r.spawn(art.picture("star", 22.0, GOLD));
-                r.spawn(art.strong(s, 19.0, GOLD));
+        for (icon, colour, text) in purse {
+            r.spawn((row(4.0), Pickable::IGNORE)).with_children(|r| {
+                r.spawn(art.picture(icon, 21.0, colour));
+                r.spawn(art.strong(text, 18.0, colour));
             });
         }
     });
 }
 
-fn list<'a>(p: &'a mut ChildSpawnerCommands, at: Vec2, gap: f32) -> EntityCommands<'a> {
+pub fn tabs<const N: usize>(p: &mut ChildSpawnerCommands, art: &Art, all: [(Act, &str, bool); N]) {
+    p.spawn((row(6.0), Pickable::IGNORE)).with_children(|r| {
+        for (act, text, here) in all {
+            let node = Node { height: px(46), flex_grow: 1.0, flex_basis: px(0), ..default() };
+            r.spawn(button(act, if here { Kind::Main } else { Kind::Plain }, middle(node))).with_children(|b| {
+                b.spawn(art.strong(text, 15.0, if here { INK } else { DIM }));
+            });
+        }
+    });
+}
+
+pub fn list<'a>(p: &'a mut ChildSpawnerCommands, at: Vec2, gap: f32) -> EntityCommands<'a> {
     let node = Node { overflow: Overflow::scroll_y(), flex_grow: 1.0, flex_basis: px(0), min_height: px(0), ..column(gap) };
     p.spawn((node, Scrolls, ScrollPosition(at)))
 }
 
-fn fixed(node: Node) -> Node {
+pub fn fixed(node: Node) -> Node {
     Node { flex_shrink: 0.0, ..node }
 }
 
@@ -381,31 +422,36 @@ fn menu(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress) {
         b.spawn(art.strong(if won == 0 { "BEGIN" } else { "CONTINUE" }, 25.0, INK));
         b.spawn(art.text(format!("Level {}: {}", next + 1, LEVELS[next].name), 15.0, OURS));
     });
-    let pair = |p: &mut ChildSpawnerCommands, items: [(Act, &str, Option<String>); 2]| {
-        p.spawn((row(10.0), Pickable::IGNORE)).with_children(|r| {
-            for (act, text, note) in items {
-                r.spawn(button(
-                    act,
-                    Kind::Plain,
-                    Node { height: px(58), flex_grow: 1.0, flex_basis: px(0), justify_content: JustifyContent::Center, ..row(8.0) },
-                ))
-                .with_children(|b| {
-                    b.spawn(art.strong(text, 18.0, INK));
-                    if let Some(n) = note {
-                        b.spawn(art.picture("star", 17.0, GOLD));
-                        b.spawn(art.strong(n, 16.0, GOLD));
-                    }
-                });
-            }
-        });
-    };
-    let free = progress.free_stars();
-    pair(p, [(Act::Go(Screen::Levels), "SECTORS", None), (Act::Go(Screen::Research), "RESEARCH", (free > 0).then(|| free.to_string()))]);
-    pair(p, [(Act::Go(Screen::Codex), "CODEX", None), (Act::Go(Screen::Settings), "SETTINGS", None)]);
+    p.spawn((row(8.0), Pickable::IGNORE)).with_children(|r| {
+        for (screen, icon, text, news) in [
+            (Screen::Levels, "map", "Sectors", false),
+            (Screen::Workshop, "wrench", "Workshop", progress.can_buy()),
+            (Screen::Codex, "book", "Codex", false),
+            (Screen::Settings, "gear", "Settings", false),
+        ] {
+            let node = Node { height: px(84), flex_grow: 1.0, flex_basis: px(0), ..column(5.0) };
+            r.spawn(button(Act::Go(screen), Kind::Plain, middle(node))).with_children(|b| {
+                b.spawn(art.picture(icon, 32.0, OURS));
+                b.spawn(art.strong(text, 14.0, INK));
+                if news {
+                    let dot = Node {
+                        position_type: PositionType::Absolute,
+                        right: px(9),
+                        top: px(9),
+                        width: px(11),
+                        height: px(11),
+                        border_radius: BorderRadius::MAX,
+                        ..default()
+                    };
+                    b.spawn((dot, BackgroundColor(GOLD), Pickable::IGNORE));
+                }
+            });
+        }
+    });
 }
 
 fn levels(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, nav: &Nav) {
-    title(p, art, Screen::Menu, "SECTORS", Some(format!("{}/150", progress.all_stars())));
+    title(p, art, Screen::Menu, "SECTORS", vec![("star", GOLD, format!("{}/{}", progress.all_stars(), LEVELS.len() * 3))]);
     p.spawn((row(6.0), Pickable::IGNORE)).with_children(|r| {
         for s in 0..SECTORS.len() {
             let open = progress.open(s * PER_SECTOR);
@@ -512,7 +558,7 @@ fn levels(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, nav: &Na
 
 fn briefing(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, nav: &Nav, at: Vec2) {
     let level = &LEVELS[nav.level];
-    title(p, art, Screen::Levels, &format!("LEVEL {}", nav.level + 1), None);
+    title(p, art, Screen::Levels, &format!("LEVEL {}", nav.level + 1), vec![]);
     list(p, at, 12.0).with_children(|p| {
         p.spawn((fixed(Node { align_items: AlignItems::FlexStart, ..row(14.0) }), Pickable::IGNORE)).with_children(|r| {
             r.spawn((Node { flex_grow: 1.0, flex_basis: px(0), ..column(6.0) }, Pickable::IGNORE)).with_children(|c| {
@@ -616,152 +662,75 @@ fn map(p: &mut ChildSpawnerCommands, which: usize, sector: usize) {
     });
 }
 
-fn research(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Vec2) {
-    title(p, art, Screen::Menu, "RESEARCH", Some(progress.free_stars().to_string()));
-    p.spawn(art.text("Stars buy lasting improvements. You can take them all back at any time.", 15.0, DIM));
-    list(p, at, 8.0).with_children(|l| {
-        for (i, (name, about)) in RESEARCH.iter().enumerate() {
-            let rank = progress.perks.0[i];
-            let price = progress.perks.price(i);
-            let can = price.is_some_and(|p| p <= progress.free_stars());
-            let node =
-                Node { padding: UiRect { left: px(14), right: px(12), top: px(10), bottom: px(10) }, min_height: px(78), ..row(10.0) };
-            l.spawn(button(Act::Buy(i), if can { Kind::Plain } else { Kind::Off }, fixed(node))).with_children(|b| {
-                b.spawn((Node { flex_grow: 1.0, flex_basis: px(0), ..column(4.0) }, Pickable::IGNORE)).with_children(|c| {
-                    c.spawn(art.strong(*name, 18.0, INK));
-                    c.spawn(art.text(*about, 14.0, DIM));
-                    c.spawn((row(4.0), Pickable::IGNORE)).with_children(|r| {
-                        for k in 0..RANKS {
-                            r.spawn((
-                                Node { width: px(26), height: px(5), ..default() },
-                                BackgroundColor(if k < rank { OURS } else { FAINT.with_alpha(0.5) }),
-                                Pickable::IGNORE,
-                            ));
-                        }
-                    });
-                });
-                match price {
-                    Some(n) => {
-                        b.spawn(art.picture("star", 20.0, if can { GOLD } else { FAINT }));
-                        b.spawn(art.strong(n.to_string(), 20.0, if can { GOLD } else { FAINT }));
-                    }
-                    None => {
-                        b.spawn(art.picture("tick", 24.0, OURS));
-                    }
-                }
-            });
-        }
-    });
-    let spent = progress.perks.spent();
-    wide(p, art, Act::Refund, if spent > 0 { Kind::Plain } else { Kind::Off }, &format!("TAKE BACK {spent} STARS"));
-}
-
-fn codex(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, nav: &Nav, at: Vec2) {
-    title(p, art, Screen::Menu, "CODEX", None);
-    p.spawn((row(8.0), Pickable::IGNORE)).with_children(|r| {
-        for (yes, text) in [(true, "TOWERS"), (false, "CREATURES")] {
-            let node = Node { height: px(48), flex_grow: 1.0, flex_basis: px(0), ..default() };
-            r.spawn(button(Act::Towers(yes), if nav.towers == yes { Kind::Main } else { Kind::Plain }, middle(node))).with_children(|b| {
-                b.spawn(art.strong(text, 17.0, INK));
-            });
-        }
-    });
+fn codex(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Vec2) {
+    title(p, art, Screen::Menu, "CODEX", vec![]);
     list(p, at, 0.0).with_children(|l| {
-        l.spawn((
-            fixed(Node { flex_wrap: FlexWrap::Wrap, row_gap: px(10), justify_content: JustifyContent::Center, ..row(10.0) }),
-            Pickable::IGNORE,
-        ))
-        .with_children(|g| {
-            let mut card = |act: Act, id: &str, name: &str, known: bool| {
+        let grid = fixed(Node { flex_wrap: FlexWrap::Wrap, row_gap: px(10), justify_content: JustifyContent::Center, ..row(10.0) });
+        l.spawn((grid, Pickable::IGNORE)).with_children(|g| {
+            // known is whoever came in a level that is open
+            for e in ENEMIES {
+                let known = LEVELS[..=progress.won().min(LEVELS.len() - 1)].iter().any(|l| l.enemies().contains(&e));
                 let node = Node { width: px(116), height: px(134), ..column(2.0) };
-                g.spawn(button(act, Kind::Plain, middle(node))).with_children(|b| {
-                    b.spawn(art.portrait(id, 88.0, if known { Color::WHITE } else { Color::srgba(0.0, 0.0, 0.0, 0.95) }));
+                g.spawn(button(Act::ShowEnemy(e), Kind::Plain, middle(node))).with_children(|b| {
+                    b.spawn(art.portrait(e.spec().id, 88.0, if known { Color::WHITE } else { Color::srgba(0.0, 0.0, 0.0, 0.95) }));
                     b.spawn((
-                        art.strong(if known { name } else { "?" }, 14.0, if known { INK } else { FAINT }),
+                        art.strong(if known { e.spec().name } else { "?" }, 14.0, if known { INK } else { FAINT }),
                         TextLayout::justify(Justify::Center),
                     ));
                 });
-            };
-            if nav.towers {
-                for t in TOWERS {
-                    card(Act::ShowTower(t), t.spec().id, t.spec().name, unlocked(t, progress.won()));
-                }
-            } else {
-                // known is whoever came in a level that is open
-                for e in ENEMIES {
-                    let known = LEVELS[..=progress.won().min(LEVELS.len() - 1)].iter().any(|l| l.enemies().contains(&e));
-                    card(Act::ShowEnemy(e), e.spec().id, e.spec().name, known);
-                }
             }
         });
     });
 }
 
-fn detail(root: &mut ChildSpawnerCommands, art: &Art, what: Detail) {
-    let whole = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
-    root.spawn((Act::Close, middle(whole), BackgroundColor(Color::srgba(0.01, 0.008, 0.03, 0.75)), GlobalZIndex(10))).with_children(|r| {
-        r.spawn((solid(Node { width: px(350), padding: UiRect::all(px(18)), ..column(10.0) }), Pickable::IGNORE)).with_children(|p| {
-            let head = |p: &mut ChildSpawnerCommands, id: &str, name: &str, about: &str| {
-                p.spawn((row(12.0), Pickable::IGNORE)).with_children(|r| {
-                    r.spawn(art.portrait(id, 116.0, Color::WHITE));
-                    r.spawn((Node { flex_grow: 1.0, flex_basis: px(0), ..column(4.0) }, Pickable::IGNORE)).with_children(|c| {
-                        c.spawn(art.strong(name, 22.0, INK));
-                        c.spawn(art.text(about, 15.0, DIM));
-                    });
-                });
-            };
-            let line = |p: &mut ChildSpawnerCommands, name: String, value: String| {
-                p.spawn((Node { justify_content: JustifyContent::SpaceBetween, ..row(8.0) }, Pickable::IGNORE)).with_children(|r| {
-                    r.spawn(art.text(name, 15.0, DIM));
-                    r.spawn(art.strong(value, 15.0, INK));
-                });
-            };
+fn detail(root: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, what: Detail) {
+    let whole = || Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
+    // what closes it lies behind it, not round it: else a button on it would close it too
+    root.spawn((middle(whole()), Pickable::IGNORE, GlobalZIndex(10))).with_children(|r| {
+        r.spawn((Act::Close, whole(), BackgroundColor(Color::srgba(0.01, 0.008, 0.03, 0.75))));
+        r.spawn(solid(Node { width: px(366), padding: UiRect::all(px(16)), ..column(8.0) })).with_children(|p| {
             match what {
-                Detail::Tower(t) => {
-                    let s = t.spec();
-                    head(p, s.id, s.name, s.about);
-                    line(p, against(t).into(), format!("{} ember", s.cost));
-                    let (low, high) = (facts(t, &t.stats(1, 0)), facts(t, &t.stats(3, 0)));
-                    for ((name, a), (_, b)) in low.into_iter().zip(high) {
-                        line(p, name.into(), if a == b { a } else { format!("{a} > {b}") });
-                    }
-                    p.spawn(art.strong(format!("AT LEVEL {TOP}, ONE OF"), 14.0, OURS));
-                    for (name, about) in s.forms {
-                        p.spawn((column(0.0), Pickable::IGNORE)).with_children(|c| {
-                            c.spawn(art.strong(name, 17.0, INK));
-                            c.spawn(art.text(about, 14.0, DIM));
-                        });
-                    }
-                }
-                Detail::Enemy(e) => {
-                    let s = e.spec();
-                    head(p, s.id, s.name, s.about);
-                    line(p, "Health".into(), format!("{:.0}", s.health));
-                    line(p, "Speed".into(), format!("{:.1} hexes/s", s.speed));
-                    line(p, "Ember".into(), s.ember.to_string());
-                    line(p, "Costs the reactor".into(), s.bite.to_string());
-                    p.spawn((Node { flex_wrap: FlexWrap::Wrap, row_gap: px(6), ..row(6.0) }, Pickable::IGNORE)).with_children(|r| {
-                        for (text, colour) in traits(e) {
-                            let node = Node {
-                                padding: UiRect::axes(px(9), px(3)),
-                                border: UiRect::all(px(1)),
-                                border_radius: cut(7.0),
-                                ..default()
-                            };
-                            r.spawn((node, BorderColor::all(colour), Pickable::IGNORE)).with_children(|c| {
-                                c.spawn(art.text(text, 14.0, colour));
-                            });
-                        }
-                    });
-                }
+                Detail::Tower(t) => workshop::tower(p, art, progress, t),
+                Detail::Enemy(e) => creature(p, art, progress, e),
             }
-            p.spawn((art.text("Touch to close", 13.0, FAINT), TextLayout::justify(Justify::Center)));
+            wide(p, art, Act::Close, Kind::Plain, "CLOSE");
         });
+    });
+}
+
+fn creature(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, e: Enemy) {
+    let s = e.spec();
+    p.spawn((row(12.0), Pickable::IGNORE)).with_children(|r| {
+        r.spawn(art.portrait(s.id, 116.0, Color::WHITE));
+        r.spawn((Node { flex_grow: 1.0, flex_basis: px(0), ..column(4.0) }, Pickable::IGNORE)).with_children(|c| {
+            c.spawn(art.strong(s.name, 22.0, INK));
+            c.spawn(art.text(s.about, 15.0, DIM));
+        });
+    });
+    for (name, value) in [
+        ("Health", format!("{:.0}", s.health)),
+        ("Speed", format!("{:.1} hexes/s", s.speed)),
+        ("Ember", s.ember.to_string()),
+        ("Costs the reactor", s.bite.to_string()),
+        ("Killed by you", progress.kills(e).to_string()),
+    ] {
+        p.spawn((Node { justify_content: JustifyContent::SpaceBetween, ..row(8.0) }, Pickable::IGNORE)).with_children(|r| {
+            r.spawn(art.text(name, 15.0, DIM));
+            r.spawn(art.strong(value, 15.0, INK));
+        });
+    }
+    p.spawn((Node { flex_wrap: FlexWrap::Wrap, row_gap: px(6), ..row(6.0) }, Pickable::IGNORE)).with_children(|r| {
+        for (text, colour) in traits(e) {
+            let node = Node { padding: UiRect::axes(px(9), px(3)), border: UiRect::all(px(1)), border_radius: cut(7.0), ..default() };
+            r.spawn((node, BorderColor::all(colour), Pickable::IGNORE)).with_children(|c| {
+                c.spawn(art.text(text, 14.0, colour));
+            });
+        }
     });
 }
 
 fn settings(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Vec2) {
-    title(p, art, Screen::Menu, "SETTINGS", None);
+    title(p, art, Screen::Menu, "SETTINGS", vec![]);
     let s = &progress.settings;
     list(p, at, 10.0).with_children(|l| {
         for (what, name, value) in [(Setting::Music, "Music", s.music), (Setting::Sound, "Sounds", s.sound)] {

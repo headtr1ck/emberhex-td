@@ -5,7 +5,7 @@
 use game3_sim::kinds::{Enemy, TOP, TOWERS, Tower};
 use game3_sim::map::hex_of;
 use game3_sim::maps;
-use game3_sim::perks::Perks;
+use game3_sim::perks::{Perks, THIRD};
 use game3_sim::sim::{Group, Phase, Setup, Sim, Wave};
 
 fn run(kind: Tower, level: u8, form: u8, enemy: Enemy, count: u32, more: f32) -> f32 {
@@ -23,7 +23,8 @@ fn run(kind: Tower, level: u8, form: u8, enemy: Enemy, count: u32, more: f32) ->
             strength: more,
             rise: (0, 1.0),
             ember: 100_000,
-            perks: Perks::default(),
+            // so that the third forms are there
+            perks: Perks { mastery: [THIRD; 13], ..Perks::default() },
         });
         sim.integrity = 100_000;
         let id = sim.build(kind, hex_of(i)).unwrap();
@@ -56,10 +57,10 @@ fn main() {
     cases.iter().for_each(|c| print!("{:>9}", c.0));
     println!();
     for kind in TOWERS.into_iter().filter(|t| *t != Tower::Relay && *t != Tower::Cryo) {
-        for (level, form) in [(1, 0), (3, 0), (TOP, 0), (TOP, 1)] {
+        for (level, form) in [(1, 0), (3, 0), (TOP, 0), (TOP, 1), (TOP, 2)] {
             // creatures as strong as when such a tower is usual
             let more = [1.3, 2.6, 5.0, 24.0][level as usize - 1];
-            print!("{:10} {}{}  ", kind.spec().id, level, if level == TOP { ["a", "b"][form as usize] } else { " " });
+            print!("{:10} {}{}  ", kind.spec().id, level, if level == TOP { ["a", "b", "c"][form as usize] } else { " " });
             let found: Vec<f32> = std::thread::scope(|s| {
                 let runs: Vec<_> = cases.iter().map(|c| s.spawn(move || run(kind, level, form, c.1, c.2, more))).collect();
                 runs.into_iter().map(|r| r.join().unwrap()).collect()

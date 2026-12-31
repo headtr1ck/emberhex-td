@@ -66,14 +66,19 @@ fn harm(kind: Tower, s: &Stats, form: Option<u8>, t: &Threat, crowd: f32) -> f32
     let fire = t.enemy.takes(Harm::Fire);
     takes
         * match kind {
-            Tower::Pulse => useful(shot(s.damage)) * s.rate + s.lasting * 0.6 * fire,
-            Tower::Mortar => useful(blast(s.damage)) * s.rate * near(s.radius) * if s.count > 1 { 2.6 } else { 0.85 },
-            Tower::Cryo => 0.0,
-            Tower::Flamer => (s.damage + s.lasting * 0.8) * near(s.range * 0.4) + if s.count == 2 { s.lasting * near(0.6) } else { 0.0 },
+            Tower::Pulse => useful(shot(s.damage)) * s.rate * (s.count as f32).min(t.count) + s.lasting * 0.6 * fire,
+            Tower::Mortar => {
+                useful(blast(s.damage)) * s.rate * near(s.radius) * if s.count > 1 { 2.6 } else { 0.85 } + s.lasting * near(s.radius) * fire
+            }
+            Tower::Cryo => s.damage * near(s.range * 0.5),
+            Tower::Flamer => {
+                (s.damage + s.lasting * 0.8) * near(s.range * if s.count == 3 { 0.7 } else { 0.4 })
+                    + if s.count == 2 { s.lasting * near(0.6) } else { 0.0 }
+            }
             Tower::Flak => useful(blast(s.damage)) * s.rate * near(s.radius),
             Tower::Railgun => useful(shot(s.damage)) * s.rate * near(s.range * 0.28),
             Tower::Tesla => useful(s.damage) * s.rate * near(1.35).min(s.count as f32 + 1.0) * 0.85,
-            Tower::Rockets => useful(blast(s.damage)) * s.rate * s.count as f32 * near(s.radius),
+            Tower::Rockets => (useful(blast(s.damage)) * s.rate * s.count as f32 + s.lasting * fire) * near(s.radius),
             Tower::Minelayer => useful(blast(s.damage)) * s.rate * near(s.radius) * 0.9,
             Tower::Laser => {
                 let hold = (health / s.damage).min(4.0) / 4.0;
@@ -82,6 +87,7 @@ fn harm(kind: Tower, s: &Stats, form: Option<u8>, t: &Threat, crowd: f32) -> f32
             }
             Tower::Relay => 0.0,
             Tower::Toxin => (s.damage * 1.3 + s.lasting) * near(s.radius),
+            Tower::Dronepad if s.radius > 0.0 => useful(blast(s.damage)) * s.rate * s.count as f32 * 0.75 * near(s.radius),
             Tower::Dronepad => useful(shot(s.damage)) * s.rate * s.count as f32 * 0.75,
         }
 }
@@ -123,7 +129,7 @@ pub fn expect(sim: &Sim, plan: Plan, enemy: Enemy, count: u32, length: f32, more
 }
 
 fn value(sim: &Sim, towers: &[Plan], ways: &Ways, threats: &[Threat]) -> f32 {
-    let boosts = relays(towers.iter().copied());
+    let boosts = relays(towers.iter().copied(), &sim.setup.perks);
     let ready: Vec<_> = towers
         .iter()
         .map(|(kind, level, form, hex)| {
@@ -187,7 +193,7 @@ fn value(sim: &Sim, towers: &[Plan], ways: &Ways, threats: &[Threat]) -> f32 {
         for door in 0..doors {
             let mut can = 0.0;
             for ((kind, s, form, _), cover) in ready.iter().zip(&cover) {
-                let right = match kind.spec().reach {
+                let right = match kind.reach(if form.is_some() { TOP } else { 1 }, form.unwrap_or(0)) {
                     Reach::Both => true,
                     Reach::Air => spec.flies,
                     Reach::Ground => !spec.flies,
@@ -272,7 +278,7 @@ impl Bot {
         for (i, t) in sim.towers.iter().enumerate() {
             if t.level < TOP {
                 let price = sim.price(t.kind, t.level + 1);
-                for form in 0..if t.level + 1 == TOP { 2 } else { 1 } {
+                for form in 0..if t.level + 1 == TOP { sim.setup.perks.forms(t.kind) } else { 1 } {
                     let mut then = now.clone();
                     then[i].1 += 1;
                     then[i].2 = form;

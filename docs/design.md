@@ -107,6 +107,17 @@ A level that was won can be played **endless**: it begins the same, but the wave
 it didn't have join in, bosses take turns, and each wave beyond the level's own is 10% tougher than
 the growth of the level alone would make it. The most waves held are kept for each level.
 
+**Powers** are what the player does with their own hand, each with a time to charge: the *orbital
+lance* (level 3), the *stasis field* (8), the *ember surge* (14) and the *aegis* round the reactor
+(21). The first two are aimed: touch the button and then the place, or slide from one to the other;
+time runs at a third of its pace meanwhile. The scripted player that sets the difficulty doesn't use
+them, so they are the reserve of a player in trouble.
+
+**Cinders** are what the reactor leaves of the ember. Every fight brings some for each wave held,
+lost and endless ones too, and twice as many when a level is won for the first time. In the workshop
+they buy *mastery* of a tower (five steps of +4% damage and +1% range; from the third step on it has a
+third final form) and further ranks of the powers. All of it comes to about 14,000 cinders.
+
 Stars buy research: ten small improvements in five steps each, which can be taken back and spent
 anew at any time. Every level can be won without any.
 

@@ -6,8 +6,9 @@ use game3_sim::kinds::{ENEMIES, Enemy, TOP, TOWERS, Tower};
 use game3_sim::levels::{LEVELS, reward, setup, setup_endless, unlocked};
 use game3_sim::map::Cell;
 use game3_sim::maps::{self, MAPS};
-use game3_sim::perks::Perks;
-use game3_sim::sim::{Event, Group, Phase, Refusal, Setup, Sim, Wave};
+use game3_sim::perks::{MASTERY, Perks, THIRD};
+use game3_sim::powers::{POWERS, Power};
+use game3_sim::sim::{Event, Group, Phase, Refusal, Setup, Sim, Wave, boosted};
 use game3_sim::strengths::ADVISED;
 
 fn field(which: usize, waves: Vec<Wave>) -> Sim {
@@ -113,13 +114,14 @@ fn selling_after_a_wave_costs_something() {
     assert_eq!(sim.worth(id), 42);
 }
 
-/// Every tower that fights kills something it is meant for, at every level and in both forms.
+/// Every tower that fights kills something it is meant for, at every level and in every form.
 #[test]
 fn every_tower_works() {
     for kind in TOWERS.into_iter().filter(|t| !matches!(t, Tower::Relay | Tower::Cryo)) {
-        for (level, form) in [(1, 0), (2, 0), (3, 0), (TOP, 0), (TOP, 1)] {
+        for (level, form) in [(1, 0), (2, 0), (3, 0), (TOP, 0), (TOP, 1), (TOP, 2)] {
             let enemy = if kind == Tower::Flak { Enemy::Spore } else { Enemy::Crawler };
             let mut sim = field(0, vec![group(enemy, 10)]);
+            sim.setup.perks.mastery = [THIRD; 13];
             let id = sim.build(kind, Hex::new(4, 6)).unwrap();
             for _ in 1..level {
                 sim.better(id, form).unwrap();
@@ -130,6 +132,7 @@ fn every_tower_works() {
             );
             sim.call_wave();
             run(&mut sim, 60);
+            assert_eq!(sim.tower(id).unwrap().form, form);
             assert!(sim.killed > 0, "{kind:?} {level} {form}");
         }
     }
@@ -300,4 +303,86 @@ fn an_endless_mission_goes_beyond_the_level_and_ends() {
     let (sim, _) = play(setup_endless(4, Perks::default()), &six);
     assert_eq!(sim.phase, Phase::Lost);
     assert!(sim.held() > LEVELS[4].waves && sim.held() < 40, "held {} waves", sim.held());
+}
+
+#[test]
+fn a_third_form_has_to_be_earned() {
+    let mut sim = field(0, vec![group(Enemy::Crawler, 1)]);
+    let mut build = |hex| {
+        let id = sim.build(Tower::Pulse, hex).unwrap();
+        (1..TOP).for_each(|_| sim.better(id, 2).unwrap());
+        sim.tower(id).unwrap().form
+    };
+    assert_eq!(build(Hex::new(4, 2)), 1);
+    sim.setup.perks.mastery[Tower::Pulse as usize] = THIRD;
+    let id = sim.build(Tower::Pulse, Hex::new(4, 6)).unwrap();
+    (1..TOP).for_each(|_| sim.better(id, 2).unwrap());
+    assert_eq!(sim.tower(id).unwrap().form, 2);
+}
+
+#[test]
+fn mastery_makes_every_tower_better() {
+    let plain = Perks::default();
+    let master = Perks { mastery: [MASTERY; 13], ..Perks::default() };
+    for kind in TOWERS {
+        let [a, b] = [&plain, &master].map(|p| boosted(kind, 3, 0, Hex::new(4, 2), &[], p));
+        assert!(b.damage > a.damage || b.slow > a.slow || b.boost[0] > a.boost[0], "{kind:?}");
+    }
+}
+
+#[test]
+fn powers_need_to_be_owned_and_charged() {
+    let mut sim = field(0, vec![group(Enemy::Shellback, 6)]);
+    let at = |s: &Sim| s.creatures.first().map_or(Default::default(), |c| c.at);
+    sim.call_wave();
+    run(&mut sim, 5);
+    sim.charge = [0.0; 4];
+    assert!(POWERS.iter().all(|p| !sim.power(*p, Default::default())), "none is there at first");
+    sim.setup.perks.powers = [1; 4];
+    let there = at(&sim);
+    assert!(sim.power(Power::Stasis, there));
+    assert!(!sim.power(Power::Stasis, there), "it has to charge first");
+    assert!(sim.creatures[0].stun > 2.0);
+    run(&mut sim, 1);
+    assert_eq!(at(&sim), there, "nothing moves");
+    let health = sim.creatures[0].health;
+    assert!(sim.power(Power::Lance, there));
+    run(&mut sim, 1);
+    assert!(sim.creatures.first().is_none_or(|c| c.health < health));
+}
+
+#[test]
+fn the_aegis_keeps_the_reactor_whole_and_a_surge_makes_towers_faster() {
+    let mut sim = field(0, vec![group(Enemy::Skitterer, 1)]);
+    sim.setup.perks.powers = [1; 4];
+    sim.call_wave();
+    let whole = sim.integrity;
+    for _ in 0..30 * 120 {
+        (sim.aegis, sim.charge) = (1.0, [0.0; 4]);
+        sim.step();
+    }
+    assert_eq!((sim.integrity, sim.phase), (whole, Phase::Won));
+
+    let dealt = |surge: bool| {
+        let mut sim = field(0, vec![group(Enemy::Titan, 1)]);
+        sim.setup.perks.powers = [1; 4];
+        let id = sim.build(Tower::Pulse, Hex::new(4, 2)).unwrap();
+        sim.call_wave();
+        for _ in 0..30 * 25 {
+            if surge {
+                sim.surge = 1.0;
+            }
+            sim.step();
+        }
+        sim.tower(id).unwrap().dealt
+    };
+    assert!(dealt(true) > dealt(false) * 1.4);
+}
+
+#[test]
+fn the_first_save_files_can_still_be_read() {
+    let old: Perks = serde_json::from_str("[1,2,3,0,0,0,0,0,0,5]").unwrap();
+    assert_eq!((old.ranks[2], old.ranks[9], old.mastery), (3, 5, [0; 13]));
+    let new = Perks { mastery: [2; 13], ..old };
+    assert_eq!(serde_json::from_str::<Perks>(&serde_json::to_string(&new).unwrap()).unwrap(), new);
 }

@@ -93,7 +93,73 @@ def bars(d, s):
         d.rounded_rectangle((x * s, 0.18 * s, (x + 0.17) * s, 0.82 * s), 0.03 * s, fill=W)
 
 
+def lance(d, s):
+    # a ray from above, and where it hits
+    d.polygon([(0.43 * s, 0.04 * s), (0.57 * s, 0.04 * s), (0.60 * s, 0.66 * s), (0.40 * s, 0.66 * s)], fill=W)
+    d.arc((0.10 * s, 0.50 * s, 0.90 * s, 0.94 * s), 0, 360, fill=W, width=int(0.07 * s))
+    for a in (200, 235, 305, 340):
+        x, y = math.cos(math.radians(a)), math.sin(math.radians(a))
+        d.line([(0.5 * s + 0.20 * s * x, 0.66 * s + 0.20 * s * y), (0.5 * s + 0.40 * s * x, 0.66 * s + 0.40 * s * y)], fill=W, width=int(0.06 * s))
+
+
+def stasis(d, s):
+    c = s / 2
+    for i in range(3):
+        x, y = math.cos(math.radians(90 + 60 * i)), math.sin(math.radians(90 + 60 * i))
+        d.line([(c - 0.44 * s * x, c - 0.44 * s * y), (c + 0.44 * s * x, c + 0.44 * s * y)], fill=W, width=int(0.075 * s))
+        for side in (-1, 1):
+            for turn in (-50, 50):
+                a = math.radians(90 + 60 * i + turn)
+                p = (c + side * 0.25 * s * x, c + side * 0.25 * s * y)
+                d.line([p, (p[0] + side * 0.17 * s * math.cos(a), p[1] + side * 0.17 * s * math.sin(a))], fill=W, width=int(0.06 * s))
+
+
+def surge(d, s):
+    d.polygon([(x * s, y * s) for x, y in ((0.60, 0.03), (0.20, 0.56), (0.45, 0.56), (0.36, 0.97), (0.80, 0.40), (0.54, 0.40))], fill=W)
+
+
+def aegis(d, s):
+    d.pieslice((0.08 * s, 0.14 * s, 0.92 * s, 0.98 * s), 180, 360, fill=(255, 255, 255, 95))
+    d.arc((0.08 * s, 0.14 * s, 0.92 * s, 0.98 * s), 180, 360, fill=W, width=int(0.08 * s))
+    d.line([(0.04 * s, 0.57 * s), (0.96 * s, 0.57 * s)], fill=W, width=int(0.07 * s))
+    d.polygon(hexagon(s, 0.36 * s), fill=W)
+    d.rectangle((0.30 * s, 0.70 * s, 0.70 * s, 0.80 * s), fill=W)
+
+
+def cinder(d, s):
+    # a burnt-out ember: the same crystal, broken in two
+    d.polygon([(x * s, y * s) for x, y in ((0.46, 0.06), (0.16, 0.42), (0.30, 0.92), (0.44, 0.92), (0.34, 0.60), (0.50, 0.42))], fill=W)
+    d.polygon([(x * s, y * s) for x, y in ((0.60, 0.10), (0.86, 0.42), (0.72, 0.92), (0.56, 0.92), (0.47, 0.62), (0.63, 0.44))], fill=(255, 255, 255, 215))
+
+
+def map_(d, s):
+    for i, (x0, x1) in enumerate(((0.08, 0.36), (0.36, 0.64), (0.64, 0.92))):
+        a, b = (0.12, 0.24) if i % 2 == 0 else (0.24, 0.12)
+        d.polygon([(x0 * s, a * s), (x1 * s, b * s), (x1 * s, (b + 0.64) * s), (x0 * s, (a + 0.64) * s)], fill=(255, 255, 255, 255 if i % 2 == 0 else 175))
+
+
+def wrench(d, s):
+    d.line([(0.26 * s, 0.76 * s), (0.64 * s, 0.38 * s)], fill=W, width=int(0.17 * s))
+    d.ellipse((0.13 * s, 0.63 * s, 0.39 * s, 0.89 * s), fill=W)
+    d.ellipse((0.47 * s, 0.07 * s, 0.93 * s, 0.53 * s), fill=W)
+    d.polygon([(0.66 * s, 0.30 * s), (0.80 * s, 0.00 * s), (1.00 * s, 0.00 * s), (1.00 * s, 0.22 * s), (0.72 * s, 0.36 * s)], fill=(255, 255, 255, 0))
+    d.ellipse((0.21 * s, 0.71 * s, 0.31 * s, 0.81 * s), fill=(255, 255, 255, 0))
+
+
+def book(d, s):
+    d.polygon([(0.48 * s, 0.24 * s), (0.30 * s, 0.14 * s), (0.06 * s, 0.16 * s), (0.06 * s, 0.76 * s), (0.30 * s, 0.75 * s), (0.48 * s, 0.86 * s)], fill=W)
+    d.polygon([(0.52 * s, 0.24 * s), (0.70 * s, 0.14 * s), (0.94 * s, 0.16 * s), (0.94 * s, 0.76 * s), (0.70 * s, 0.75 * s), (0.52 * s, 0.86 * s)], fill=(255, 255, 255, 190))
+
+
 for name, draw in {
+    "lance": lance,
+    "stasis": stasis,
+    "surge": surge,
+    "aegis": aegis,
+    "cinder": cinder,
+    "map": map_,
+    "wrench": wrench,
+    "book": book,
     "star": star,
     "lock": lock,
     "ember": ember,

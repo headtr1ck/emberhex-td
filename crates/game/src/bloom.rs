@@ -6,9 +6,10 @@
 //! it at the top, sell it or change its aim at the bottom.
 
 use bevy::prelude::*;
-use game3_sim::hex::Hex;
+use game3_sim::hex::{Hex, Pos};
 use game3_sim::kinds::{TOP, Tower};
 use game3_sim::map::Cell;
+use game3_sim::powers::Power;
 use game3_sim::sim::{AIMS, Phase, Refusal, boosted, relays};
 
 use crate::battle::{Advance, Battle};
@@ -59,6 +60,9 @@ pub struct Control {
     pub message: Option<(&'static str, f32)>,
     /// Drawn anew when this changes.
     drawn: Option<(Hex, Option<u32>, usize, u8)>,
+    /// The power that waits for a place, and the place the finger is on.
+    pub aiming: Option<Power>,
+    pub mark: Option<Pos>,
     came_down: Vec2,
     moved: bool,
 }
@@ -71,6 +75,10 @@ pub struct Finger {
     pub released: bool,
     pub down: bool,
 }
+
+/// When touches on the field are looked at.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Touch;
 
 #[derive(Component)]
 struct Root;
@@ -125,7 +133,11 @@ fn petals(b: &Battle, tower: Option<u32>) -> Vec<(usize, Choice)> {
     };
     let mut all = match t.level {
         TOP => vec![],
-        l if l + 1 == TOP => vec![(0, Choice::Better(0)), (1, Choice::Better(1))],
+        l if l + 1 == TOP => {
+            // the third is there for those who have earned it
+            let places = [0, 1, 2];
+            (0..b.sim.setup.perks.forms(t.kind)).map(|f| (places[f as usize], Choice::Better(f))).collect()
+        }
         _ => vec![(1, Choice::Better(0))],
     };
     all.push((4, Choice::Sell));
@@ -179,6 +191,10 @@ fn touch(
         control.bloom = None;
         return;
     };
+    if control.aiming.is_some() {
+        control.bloom = None;
+        return;
+    }
     // what it was opened on may be gone
     if let Some(bloom) = &mut control.bloom {
         bloom.age += time.delta_secs();
@@ -420,7 +436,7 @@ fn preview(battle: Option<Res<Battle>>, control: Res<Control>, mut canvas: ResMu
         let at = world(bloom.hex.centre(), height(map.cell(bloom.hex)) + 0.03);
         canvas.hex(true, at, 0.55, 0.12, CYAN * 1.6);
         let standing = bloom.tower.and_then(|id| b.sim.tower(id));
-        let relays = relays(b.sim.towers.iter().map(|t| (t.kind, t.level, t.form, t.hex)));
+        let relays = relays(b.sim.towers.iter().map(|t| (t.kind, t.level, t.form, t.hex)), &b.sim.setup.perks);
         let stats = |kind, level, form| boosted(kind, level, form, bloom.hex, &relays, &b.sim.setup.perks);
         let shown = match (bloom.choice(), standing) {
             (Some(Choice::Build(kind)), _) => Some((kind, stats(kind, 1, 0))),
@@ -472,5 +488,5 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Control>()
         .init_resource::<Finger>()
         .add_systems(PreUpdate, finger.after(bevy::input::InputSystems))
-        .add_systems(Update, (touch, show, move_petals, preview).chain().after(Advance));
+        .add_systems(Update, (touch.in_set(Touch), show, move_petals, preview).chain().after(Advance));
 }

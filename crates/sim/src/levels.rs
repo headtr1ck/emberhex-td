@@ -257,6 +257,14 @@ impl Level {
     }
 }
 
+/// The cinders a fight brings: for every wave that was held, more in the later sectors and far on
+/// in endless missions, and twice as many when a level is won for the first time.
+pub fn cinders(level: usize, held: usize, won: bool, new: bool) -> u32 {
+    let each = 2.0 + 0.8 * Level::sector(level) as f32;
+    let waves: f32 = (0..held).map(|w| 1.0 + w as f32 * 0.04).sum();
+    (waves * each * if won { 1.3 } else { 1.0 } * if new { 2.0 } else { 1.0 }).round() as u32
+}
+
 pub fn setup(which: usize, perks: Perks) -> Setup {
     setup_with(which, perks, STRENGTHS[which])
 }
