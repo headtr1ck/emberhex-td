@@ -28,11 +28,11 @@ EYE, DOWN = Vector((0.28, -5.95, 1.71)), 14.6  # the camera: where it is, and ho
 NEAR, NEAR_DOWN = Vector((0.36, -5.05, 1.61)), 12.4
 ROUND = Matrix.Rotation(math.pi, 4, "Z")
 SIZES = (2048, 2048)
-TABLE = Vector((0, -0.75, 0.78))  # the middle of what the dead lie on
-TILT = 20  # it leans towards us, so that one sees them from above
+TABLE = Vector((0, -0.75, 0.82))  # the middle of what the dead lie on
+TILT = 26  # it leans towards us, so that one sees them from above
 STAND = Matrix.Translation(SHE) @ Matrix.Rotation(math.radians(180 + TURN), 4, "Z")
 DECK = Matrix.Translation(TABLE) @ Matrix.Rotation(math.radians(TILT), 4, "X")
-BENCH, HEAD = 1.35, 122  # how long they are shown there, and where their heads point: to the left and to us
+BENCH, HEAD = 1.18, 100  # how long they are shown there, and where their heads point: to the left, and a little to us
 ON_TABLE = DECK @ Matrix.Translation((0, 0, 0.004)) @ Matrix.Rotation(math.radians(HEAD), 4, "Z") @ Matrix.Scale(BENCH, 4)
 
 stuff = {}  # the materials, by name
@@ -313,7 +313,7 @@ def nodes_of(m):
     return nodes, links, node
 
 
-def surface(name, colour, other=None, worn=None, metal=0.0, rough=0.5, grain=6, relief=0.1, scratch=(1, 1, 1), dirt=0.55, coat=0.0, picture=None):
+def surface(name, colour, other=None, worn=None, metal=0.0, rough=0.5, grain=6, relief=0.1, scratch=(1, 1, 1), dirt=0.55, coat=0.0, picture=None, patchy=1.0):
     """Something solid: two tones, worn edges, dirt in its corners. `scratch` stretches its grain, as in brushed steel or wood."""
     m = stuff[name] = bpy.data.materials.new(name)
     m.use_nodes = True
@@ -350,7 +350,7 @@ def surface(name, colour, other=None, worn=None, metal=0.0, rough=0.5, grain=6, 
         corner = node("ShaderNodeAmbientOcclusion", None, 0.10, samples=6).outputs["AO"]
         tone = mix(1.0, tone, mix(remap(corner, 0.35, 0.95, 0, 1), (1 - dirt, 1 - dirt, 1 - dirt * 0.95), (1.0, 1.0, 1.0)), "MULTIPLY")
     links.new(tone, shader.inputs["Base Color"])
-    links.new(remap(noisy(grain * 2.7), 0.3, 0.7, max(0.03, rough - 0.10), min(1, rough + 0.14)), shader.inputs["Roughness"])
+    links.new(remap(noisy(grain * 2.7), 0.3, 0.7, max(0.03, rough - 0.10 * patchy), min(1, rough + 0.14 * patchy)), shader.inputs["Roughness"])
     shader.inputs["Metallic"].default_value = metal
     shader.inputs["Coat Weight"].default_value = coat
     if relief:
@@ -423,7 +423,7 @@ def materials():
     surface("rubber", (0.012, 0.014, 0.016), None, None, 0.0, 0.65, 12, 0.2)
     surface("steel", (0.44, 0.47, 0.47), (0.33, 0.36, 0.37), (0.75, 0.77, 0.76), 0.95, 0.30, 5, 0.06, (1, 14, 14))
     surface("top", (0.36, 0.44, 0.42), (0.30, 0.38, 0.365), (0.60, 0.66, 0.64), 0.0, 0.26, 7, 0.03, coat=0.3)
-    surface("floor", (0.030, 0.048, 0.052), (0.020, 0.034, 0.038), (0.13, 0.17, 0.17), 0.2, 0.24, 5, 0.06)
+    surface("floor", (0.030, 0.048, 0.052), (0.020, 0.034, 0.038), (0.13, 0.17, 0.17), 0.2, 0.26, 5, 0.06, patchy=0.6)
     surface("wood", (0.235, 0.105, 0.045), (0.125, 0.050, 0.022), (0.42, 0.24, 0.13), 0.0, 0.42, 5, 0.2, (1.5, 16, 16))
     surface("brass", (0.66, 0.42, 0.15), (0.42, 0.25, 0.09), (0.92, 0.72, 0.38), 1.0, 0.26, 8, 0.05)
     surface("enamel", (0.030, 0.150, 0.100), (0.022, 0.115, 0.078), (0.30, 0.30, 0.26), 0.0, 0.18, 8, 0.02, coat=0.8)
@@ -464,7 +464,7 @@ def slab():
     s.line([[(680 + k * 200, 60), (680 + k * 200, 612)] for k in range(-3, 4)] + [[(40, 336), (1320, 336)]], 1, (0.30, 0.62, 0.59))
     for k in range(0, 13):
         s.text(34 + k * 100, 78, str(k * 10), 22, (0.62, 0.95, 0.90))
-    m = surface("slab", (1, 1, 1), rough=0.20, relief=0, dirt=0.0, coat=0.5, picture=(i := s.image("slab")))
+    m = surface("slab", (1, 1, 1), rough=0.24, patchy=0.15, relief=0, dirt=0.0, coat=0.5, picture=(i := s.image("slab")))
     nodes, links, node = nodes_of(m)
     shader = nodes["Principled BSDF"]
     links.new(node("ShaderNodeTexImage", node("ShaderNodeUVMap", uv_map="UVMap").outputs[0], image=i).outputs["Color"], shader.inputs["Emission Color"])
@@ -826,7 +826,7 @@ def tanks():
     specimen("wing", mesh, at(0, 0, 0, 14, 0, 187), moves("float_wing", (x, y, 1.42)), 1.04, 0.55)
     mesh, _ = creature("shellback", ("band",))
     (x, y), *_ = TANKS["shell"]
-    specimen("shell", mesh, at(0, 0, 0, 30, 12, 0), moves("float_shell", (x, y, 1.36)), 0.60, 0.6)
+    specimen("shell", mesh, at(0, 0, 0, 205, 12, 0), moves("float_shell", (x, y, 1.36)), 0.60, 0.6)
     mesh, _ = creature("swarmling", None, "death", 0.55)
     (x, y), *_ = TANKS["egg"]
     specimen("young", mesh, at(0, 0, 0, 60, 20, 25), moves("float_egg", (x, y, 1.33)), 0.195, 0.9)
@@ -921,6 +921,34 @@ def table():
         for e in (-1, 1):
             put("paint", box((0.085, 0.100, 0.085), (e * 1.055, s * 0.545, 0.010)), DECK, bevel=0.014)
         put("strip", box((0.010, 0.94, 0.014), (s * 1.103, 0, -0.050)), DECK)
+    # the tray in which they lie: a padded rim, and clamps that can be pushed up to any of them
+    wide, deep = 0.80, 0.405
+    corner = 0.16
+    edge = []
+    for sx, sy, a0 in ((1, 1, 0), (-1, 1, 90), (-1, -1, 180), (1, -1, 270)):
+        for k in range(6):
+            a = math.radians(a0 + 18 * k)
+            edge.append(Vector((sx * (wide - corner) + corner * math.cos(a), sy * (deep - corner) + corner * math.sin(a))))
+    n = len(edge)
+    middles = [(edge[k] - edge[k - 1]).normalized() + (edge[(k + 1) % n] - edge[k]).normalized() for k in range(n)]
+    outward = [Vector((m.y, -m.x)).normalized() for m in middles]
+    for name, section in (("navy", ((0.0, 0.0), (0.004, 0.044), (0.020, 0.060), (0.044, 0.056), (0.056, 0.036), (0.058, 0.0))), ("brass", ((0.024, 0.0615), (0.028, 0.066), (0.038, 0.064), (0.040, 0.0585)))):
+        bm = bmesh.new()
+        loops = [[bm.verts.new((*(q + o * d), h)) for q, o in zip(edge, outward)] for d, h in section]
+        for a, b in zip(loops, loops[1:]):
+            for k in range(n):
+                bm.faces.new((a[k], a[(k + 1) % n], b[(k + 1) % n], b[k]))
+        bm.normal_update()
+        if sum(f.normal.z for f in bm.faces) < 0:
+            bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+        bm.transform(DECK)
+        picture(name, bm).data.shade_smooth()
+    for cx, cy, turn in ((-0.42, -deep, 0), (0.20, -deep, 0), (-0.42, deep, 180), (0.20, deep, 180), (-wide, 0.0, -90), (wide, 0.0, 90)):
+        c = DECK @ at(cx, cy, 0, turn)
+        put("paint", box((0.110, 0.085, 0.050), (0, -0.045, 0.062)), c, bevel=0.012)
+        put("steel", box((0.064, 0.120, 0.024), (0, 0.020, 0.082)), c, bevel=0.006)
+        put("rubber", box((0.090, 0.030, 0.060), (0, 0.085, 0.066)), c, bevel=0.012)
+        put("amber", box((0.034, 0.004, 0.012), (0, -0.089, 0.062)), c)
     # the ledge in front, level again, where her things lie
     x, y, z = LEDGE
     put("wood", box((2.10, 0.20, 0.034), (x, y, z - 0.017)), bevel=0.008)
@@ -939,29 +967,27 @@ def table():
     put("strip", box((1.20, 0.006, 0.014), (x, y - 0.432, 0.13)))
 
 
-GATE = 0.66
+GATE = 0.60
 
 
 def scanner():
-    """A gate that glides along the table. What it sees by is a sheet of light, see `effects`."""
+    """It glides along the rail behind them, and looks through them with a thin sheet of light, see `effects`."""
     p = moves("scanner", DECK @ Vector((-0.86, 0, 0)))
     moving[p].rotation_euler = (math.radians(TILT), 0, 0)
-    for dy in (-0.545, 0.545):
-        put("navy", box((0.120, 0.070, 0.070), (0, dy, 0.045)), bevel=0.012, part=p)
-        put("paint", box((0.044, 0.034, GATE - 0.06), (0, dy, GATE / 2 + 0.03)), bevel=0.008, part=p)
-    put("navy", box((0.085, 1.16, 0.070), (0, 0, GATE)), bevel=0.018, part=p)
-    put("panel", box((0.050, 0.94, 0.014), (0, 0, GATE + 0.040)), bevel=0.004, part=p)
-    put("strip", box((0.020, 0.98, 0.010), (0, 0, GATE - 0.038)), part=p)
-    put("amber", box((0.050, 0.008, 0.016), (0, -0.583, GATE)), part=p)
+    put("navy", box((0.150, 0.080, 0.080), (0, 0.550, 0.050)), bevel=0.014, part=p)
+    put("paint", box((0.052, 0.040, GATE - 0.10), (0, 0.560, GATE / 2 + 0.03)), bevel=0.010, part=p)
+    put("navy", box((0.120, 0.120, 0.090), (0, 0.530, GATE)), bevel=0.020, part=p)
+    put("strip", box((0.020, 0.012, 0.064), (0, 0.467, GATE)), part=p)
+    put("amber", box((0.050, 0.008, 0.014), (0, 0.468, GATE - 0.034)), part=p)
 
 
-RING = Vector((-0.44, -0.55, 2.06))
+RING = Vector((0.33, -0.58, 2.235))
 
 
 def lamp():
     """The ring lamp over the table, on an arm that hangs from the ceiling."""
-    way = (Vector((0.02, -1.22, 0.80)) - RING).normalized()
-    m = Matrix.Translation(RING) @ way.to_track_quat("Z", "Y").to_matrix().to_4x4() @ Matrix.Scale(1.12, 4)
+    way = (Vector((-0.10, -1.08, 0.80)) - RING).normalized()
+    m = Matrix.Translation(RING) @ way.to_track_quat("Z", "Y").to_matrix().to_4x4() @ Matrix.Scale(0.86, 4)
 
     def ring(name, sections, sides=48):
         bm = bmesh.new()
@@ -977,7 +1003,7 @@ def lamp():
     put("dark", rings([(-0.075, 0.030), (-0.060, 0.045), (-0.020, 0.045), (-0.006, 0.036)], 20), m, bevel=0.004, smooth="round")
     put("brass", rings([(-0.006, 0.030), (0.006, 0.026)], 20), m, smooth="round")
     hub = m @ Vector((0, 0, -0.07))
-    elbow, shoulder = Vector((-1.04, -0.42, 2.20)), Vector((-0.80, -0.02, 2.36))
+    elbow, shoulder = Vector((0.52, -0.34, 2.34)), Vector((0.50, -0.02, 2.42))
     for a, b, r in ((hub, elbow, 0.024), (elbow, shoulder, 0.030)):
         put("cream", between(a, b, r, r, 12), smooth="round")
     side = Vector((0.0, 0.032, 0.02))
@@ -1062,7 +1088,8 @@ def lights():
         return o
 
     teal, warm, ember, violet = (0.36, 1.0, 0.86), (1.0, 0.90, 0.76), (1.0, 0.30, 0.05), (0.45, 0.20, 1.0)
-    light("AREA", RING + Vector((0.05, -0.05, -0.03)), 46, warm, 0.50, (0, -0.85, 0.8), 130)
+    light("AREA", RING + Vector((-0.05, -0.05, -0.03)), 34, warm, 0.40, (-0.1, -0.85, 0.8), 130)
+    light("AREA", (-0.75, -1.30, 2.60), 26, warm, 0.40, (-0.15, -0.80, 0.8), 110)
     for name, ((x, y), r, z0, z1, liquid) in TANKS.items():
         light("POINT", (x, y - 0.02, z0 + (z1 - z0) * 0.25), 5 if liquid == "liquid" else 0.5, teal if liquid == "liquid" else ember, r * 0.5)
         if liquid == "liquid":
@@ -1129,18 +1156,52 @@ def figure(turn=Matrix()):
     return out
 
 
+def person(place, move="talk", when=0.3):
+    """Dr. Nwosu herself, if she has been made; else somebody grey."""
+    path = next((p for p in (ROOT / "assets/models/nwosu.glb", SCRATCH / "nwosu.glb") if p.exists()), None)
+    if not path:
+        return figure(place @ ROUND)
+    before = set(bpy.data.objects), set(bpy.data.actions)
+    bpy.ops.import_scene.gltf(filepath=str(path))
+    root = bpy.data.objects.new("person", None)
+    bpy.context.collection.objects.link(root)
+    for o in set(bpy.data.objects) - before[0] - {root}:
+        if o.parent is None:
+            o.parent = root
+        if o.type == "ARMATURE":
+            for track in o.animation_data.nla_tracks:
+                track.mute = True
+            action = next(a for a in bpy.data.actions if a not in before[1] and a.name.startswith(move))
+            o.animation_data.action = action
+            o.animation_data.action_slot = action.slots[0]
+    root.matrix_world = place
+
+
+LENGTH = {  # how long each is as it was made, as the game has it (`length` in station.rs)
+    "swarmling": 0.3, "shard": 0.3, "skitterer": 0.5, "spore": 0.6, "mender": 0.6, "crawler": 0.7, "wraith": 0.7, "husk": 0.7, "geode": 0.7, "magmite": 0.8, "warden": 0.8,
+    "shellback": 0.9, "manta": 0.9, "brood": 0.9, "siphon": 1.0, "burrower": 1.6, "queen": 1.7, "titan": 2.0, "hulk": 2.0, "hollow": 2.0,
+}
+# How each of them has to be put on the table so that it lies on it and in its middle, all in the measure of `bench`:
+# how far to its right, ahead and up (x, y, z of Blender), how many degrees it is turned about the vertical, and how
+# much larger or smaller than 1 long it is shown. (In the game's axes: x, z = -y, y = z.)
+LIES = {
+    "swarmling": (0.03, -0.13, 0.01, 0, 0.85), "shard": (0.0, 0.01, 0.09, 0, 0.72), "skitterer": (-0.02, -0.17, 0.08, 0, 0.95), "spore": (-0.2, 0.07, 0.05, -25, 0.78),
+    "mender": (-0.01, -0.15, -0.03, 0, 1.0), "crawler": (-0.01, -0.0, -0.03, 0, 1.0), "wraith": (-0.14, 0.02, 0.03, -20, 0.85), "husk": (-0.02, -0.01, 0.02, 0, 1.0),
+    "geode": (-0.09, -0.01, 0.02, 0, 0.72), "magmite": (0.01, -0.1, 0.01, 0, 0.86), "warden": (-0.2, -0.22, 0.0, -15, 0.74), "shellback": (-0.09, 0.02, -0.1, 0, 0.86),
+    "manta": (0.08, 0.01, -0.04, 0, 1.05), "brood": (-0.04, -0.05, -0.07, 0, 1.25), "siphon": (-0.07, 0.12, 0.04, 0, 1.2), "burrower": (-0.04, -0.14, -0.02, 0, 1.2),
+    "queen": (-0.09, 0.08, -0.01, 0, 1.1), "titan": (0.01, -0.04, -0.02, 0, 0.86), "hulk": (0.01, -0.05, -0.02, 0, 0.84), "hollow": (-0.02, -0.02, -0.09, 0, 0.8),
+}
+
+
 def lying(name, place):
-    """One of the dead as the game will lay it on the table: about 1 m long before the scale of `bench`."""
+    """One of the dead as the game lays it on the table: at the end of `death`, 1 long before the scale of `bench`."""
     mesh, _ = creature(name, None, "death", 1.0)
-    c = np.array([v.co for v in mesh.vertices])
-    lo, hi = c.min(0), c.max(0)
-    k = 1.0 / max(hi[:2] - lo[:2])
-    mesh.transform(Matrix.Scale(k, 4) @ Matrix.Translation((-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -np.percentile(c[:, 2], 12))))
     for m in mesh.materials:
-        m.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 0.5
+        m.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 0.8
     o = bpy.data.objects.new(name, mesh)
     bpy.context.collection.objects.link(o)
-    o.matrix_world = place
+    aside, ahead, up, turn, size = LIES.get(name, (0, 0, 0, 0, 1))
+    o.matrix_world = place @ Matrix.Translation((aside, ahead, up)) @ Matrix.Rotation(math.radians(turn), 4, "Z") @ Matrix.Scale(size / LENGTH[name], 4)
     return o
 
 
@@ -1393,7 +1454,7 @@ def effects():
         v.done()
     # light that hangs in the air: before the ring lamp, the tanks, the desk lamp, the plants
     v = Veil("halos")
-    v.card(0.85, 0.85, Matrix.Translation(RING + Vector((0, -0.10, 0))), (1.0, 0.92, 0.78, 0.20))
+    v.card(0.60, 0.60, Matrix.Translation(RING + Vector((0, -0.10, 0))), (1.0, 0.92, 0.78, 0.20))
     for name in ("wing", "shell"):
         (x, y), r, z0, z1, _ = TANKS[name]
         v.card(0.95, 0.75, at(x, y - r - 0.03, z0 + 0.08), (0.25, 1.0, 0.85, 0.16))
@@ -1415,21 +1476,21 @@ def effects():
     v.done()
     bubbles()
     hologram()
-    # the light by which the scanner sees: a wedge below its bar, and where it falls on the table
+    # the light by which the scanner sees: thin sheets from its eye to the table, and the line where they end
     v = Veil("scanner_light", "scanner")
-    top, low, w, d = GATE - 0.04, 0.004, 0.085, 0.47
-    dim, lit = (*TEAL, 0.20), (*TEAL, 0.42)
-    for s in (-1, 1):
-        v.face([(s * w, -d, low), (s * w, d, low), (0.004 * s, d, top), (0.004 * s, -d, top)], [(0, 0), (1, 0), (1, 1), (0, 1)], dim, None, "sheet")
-        v.face([(-w, s * d, low), (w, s * d, low), (0.004, s * d, top), (-0.004, s * d, top)], [(0, 0), (1, 0), (1, 1), (0, 1)], lit, None, "sheet")
-    v.face([(-0.012, -d, low), (0.012, -d, low), (0.012, d, low), (-0.012, d, low)], [(0, 0)] * 4, (0.80, 1.0, 0.97, 0.85))
-    v.face([(-0.30, -d * 1.3, low - 0.001), (0.30, -d * 1.3, low - 0.001), (0.30, d * 1.3, low - 0.001), (-0.30, d * 1.3, low - 0.001)], [(0, 0), (1, 0), (1, 1), (0, 1)], (*TEAL, 0.55), None, "halo")
+    eye, low, d = Vector((0, 0.455, GATE)), 0.006, 0.46
+    for lean, thick in ((-0.16, 0.30), (0.0, 0.22), (0.16, 0.30)):  # (one is seen on edge, the others from the side)
+        a, b = Vector((lean * 0.55, d, low)), Vector((lean, -d, low))
+        v.face([tuple(b), tuple(a), tuple(eye + Vector((0, 0, -0.03))), tuple(eye + Vector((0, 0, 0.03)))], [(0, 0), (1, 0), (1, 1), (0, 1)], (*TEAL, thick), None, "sheet")
+        v.face([(a.x - 0.007, a.y, low), (b.x - 0.007, b.y, low), (b.x + 0.007, b.y, low), (a.x + 0.007, a.y, low)], [(0, 0)] * 4, (0.70, 1.0, 0.96, 0.70 if lean else 0.95))
+    v.face([(-0.34, -d * 1.2, low - 0.002), (0.34, -d * 1.2, low - 0.002), (0.34, d * 1.2, low - 0.002), (-0.34, d * 1.2, low - 0.002)], [(0, 0), (1, 0), (1, 1), (0, 1)], (*TEAL, 0.50), None, "halo")
+    v.card(0.34, 0.34, at(0, 0.44, GATE), (*TEAL, 0.60))
     v.done()
     # the shade of whatever lies on the table: it is lit from below, but not there
     v = Veil("shade")
     lie = ON_TABLE @ Matrix.Rotation(math.radians(90), 4, "Z") @ Matrix.Rotation(math.radians(-90), 4, "X")
-    v.card(1.45, 1.00, lie, (0.0, 0.030, 0.036, 0.80))
-    v.card(1.05, 0.55, lie @ Matrix.Translation((0, -0.0008, 0)), (0.0, 0.016, 0.022, 0.80))
+    v.card(1.42, 0.92, lie, (0.0, 0.045, 0.055, 0.85))
+    v.card(1.15, 0.58, lie @ Matrix.Translation((0, -0.001, 0)), (0.0, 0.016, 0.022, 0.95))
     v.done()
     # steam over the tea
     for n in range(2):
@@ -1460,9 +1521,18 @@ def effects():
         v.done()
     # moonlight that falls in through the window
     v = Veil("moonlight")
-    for x, wide, aside, thick in ((-0.26, 0.30, -0.55, 0.13), (0.10, 0.22, -0.30, 0.10), (0.33, 0.18, -0.12, 0.08)):
-        a, b = Vector((x, 2.60, 2.30)), Vector((x + aside, 0.55, 0.65))
-        v.face([(b.x - wide * 0.9, b.y, b.z), (b.x + wide * 0.9, b.y, b.z), (a.x + wide / 2, a.y, a.z), (a.x - wide / 2, a.y, a.z)], [(0.5, 0), (0.5, 0), (0.5, 1), (0.5, 1)], [(0.72, 0.52, 1.0, 0.0), (0.72, 0.52, 1.0, 0.0), (0.72, 0.52, 1.0, thick), (0.72, 0.52, 1.0, thick)])
+    for x, wide, aside, thick in ((-0.24, 0.62, -0.50, 0.30), (0.08, 0.50, -0.28, 0.24), (0.32, 0.42, -0.10, 0.18)):
+        a, b = Vector((x, 2.58, 2.75)), Vector((x + aside, 0.60, 0.20))
+        v.face([(b.x - wide * 0.9, b.y, b.z), (b.x + wide * 0.9, b.y, b.z), (a.x + wide / 2, a.y, a.z), (a.x - wide / 2, a.y, a.z)], [(0, 0), (1, 0), (1, 1), (0, 1)], (0.74, 0.55, 1.0, thick), None, "mist")
+    v.done()
+    # a few of the panes are coloured
+    v = Veil("panes")
+    r = OPEN * 2 / 3 / math.sqrt(3)
+    for col, row, tint in ((-1, 0, (0.10, 0.80, 0.70)), (1, 0, (1.0, 0.45, 0.10)), (-1, 1, (1.0, 0.50, 0.12)), (0, -1, (0.95, 0.30, 0.45)), (0, 2, (0.10, 0.80, 0.70))):
+        c = Vector(((col + 0.5 * (row % 2)) * r * math.sqrt(3), 1.98 + row * r * 1.5))
+        ring = [c + r * Vector((math.cos(math.radians(30 + 60 * k)), math.sin(math.radians(30 + 60 * k)))) for k in range(6)]
+        ring = [(max(-OPEN, min(OPEN, p.x)), 2.875, min(p.y, SHOULDER + (OPEN - abs(p.x)) * math.tan(math.radians(30)))) for p in ring]
+        v.face(ring, [(0, 0)] * 6, (*tint, 0.26))
     v.done()
     # in front of everything, out of focus
     v = Veil("front")
@@ -1495,14 +1565,16 @@ def hologram():
     def here(q):
         return (Vector(q) - middle) * k
 
-    for n in range(17):
+    for f in mesh.polygons:
+        v.face([here(mesh.vertices[i].co) for i in f.vertices], [(0, 0)] * len(f.vertices), (*TEAL, 0.055))
+    for n in range(13):
         bm = bmesh.new()
         bm.from_mesh(mesh)
-        at_y = -0.34 + 0.72 * n / 16
+        at_y = -0.34 + 0.72 * n / 12
         cut = bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, at_y, 0), plane_no=(0, 1, 0))["geom_cut"]
         for e in cut:
             if isinstance(e, bmesh.types.BMEdge) and e.calc_length() > 0.004:
-                v.tube(here(e.verts[0].co), here(e.verts[1].co), 0.0014, (*TEAL, 0.42), 3)
+                v.tube(here(e.verts[0].co), here(e.verts[1].co), 0.0012, (*TEAL, 0.50), 3)
         bm.free()
     for name, a, b in rods:
         a, b = here(a), here(b)
@@ -1678,6 +1750,8 @@ def cull(o, others):
                 hit = tree.ray_cast(eye, way_there.normalized(), way_there.length - 0.0015)
                 if hit[0] is None:
                     best = k
+        if not best and f.calc_area() > 0.12 and f.normal.y < -0.2:
+            best = 60.0  # (what is behind the gaps between other things: hardly seen, but not a hole)
         if best:
             f[fine] = best * detail[f.material_index]
         else:
@@ -1733,9 +1807,13 @@ def flatten(objects):
                 flat += abs(sum(a.x * b.y - b.x * a.y for a, b in zip(c, c[1:] + c[:1]))) / 2
             want = sum((f[fine] if fine else o["fine"]) * f.calc_area() for f in piece) / max(solid, 1e-12)
             k = want * math.sqrt(solid / flat) / 2048 if flat > 1e-14 else 0.0
-            for f in piece:
-                for l in f.loops:
-                    l[uv].uv = l[uv].uv * k
+            corners = [l[uv] for f in piece for l in f.loops]
+            c = np.array([l.uv for l in corners]) * k
+            c -= c.min(0)
+            for axis in (0, 1):  # what is very long, like a girder, would decide how small all the rest gets
+                c[:, axis] *= min(1.0, 0.36 / max(1e-9, c[:, axis].max()))
+            for l, at_uv in zip(corners, c):
+                l.uv = at_uv
             pieces.append((want, solid * want**2, o, bm, [f.index for f in piece], sheet))
     pieces.sort(key=lambda p: -p[0])
     share = {}
@@ -1894,7 +1972,7 @@ def developed(n, a):
     return m
 
 
-QUALITY = 92
+QUALITY = 93
 SAMPLES = 400
 
 
@@ -1902,7 +1980,7 @@ SAMPLES = 400
 
 LAMPS = [  # where the game puts its lights: colour and watts
     (Vector((-0.25, -5.20, 2.35)), (1.0, 0.90, 0.78), 75),
-    (RING + Vector((0.10, -0.12, -0.02)), (0.86, 1.0, 0.92), 70),
+    (Vector((-0.55, -1.75, 2.15)), (0.90, 1.0, 0.94), 80),
     (Vector((1.35, -2.90, 1.85)), (0.55, 0.38, 1.0), 45),
 ]
 
@@ -2021,7 +2099,7 @@ def tell(out, objects):
         print("   animation", a["name"], round(max(about["accessors"][s["input"]]["max"][0] for s in a["samplers"]), 2), "s,", len(a["channels"]), "channels")
 
 
-def show(names=("crawler", "shellback", "manta")):
+def show(names=("crawler", "shellback", "manta", "swarmling", "spore", "burrower")):
     """The finished file as the game shows it: textures as they are, and only its lamps light her and the dead."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.scene.render.fps = FPS
@@ -2042,13 +2120,13 @@ def show(names=("crawler", "shellback", "manta")):
     for name in ("camera", "camera_near"):
         eyes[name] = camera(name + "_eye", (0, 0, 0), 0)
         eyes[name].matrix_world = room[name].matrix_world @ Matrix.Rotation(math.radians(90), 4, "X")
-    figure(room["stand"].matrix_world @ ROUND)
+    person(room["stand"].matrix_world)
     body = None
     for n, name in enumerate(names):
         if body:
             bpy.data.objects.remove(body)
         body = lying(name, room["bench"].matrix_world)
-        bpy.context.scene.frame_set((130, 40, 330)[n % 3])
+        bpy.context.scene.frame_set((130, 40, 330, 190, 90, 260)[n % 6])
         shoot(f"show_{name}", eyes["camera"], (824, 1830), 48)
         if n == 0:
             shoot("show_near", eyes["camera_near"], (824, 1830), 48)
@@ -2062,7 +2140,7 @@ if __name__ == "__main__" and wanted("look"):
     settle()
     bpy.context.scene.cycles.transparent_max_bounces = 24
     print("triangles", triangles([o for o in bpy.data.objects if o.type == "MESH"]))
-    figure(STAND @ ROUND)
+    person(STAND)
     lying("crawler", ON_TABLE)
     eye = camera("eye", EYE, DOWN)
     shoot("look", eye, (824, 1830), 64)

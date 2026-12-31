@@ -160,3 +160,22 @@ Also where they come from, still things, baked, up to 8,000 triangles:
 - `nest`, the mound of the Hive, stands on its three hexes at 1.75 times its size.
 
 The `reactor` stands on three hexes as well: its origin is the one in front, the two others are at -y.
+
+## The bio lab
+
+`room_bio.glb`, made by `room_bio.py`: she stands in front on the right, and behind her on the left one of the dead
+lies on a tray before the window. 1 unit is 1 metre. All that is solid is lit by Cycles once, as seen from `camera`,
+and shows two sheets of 2048 points as they are (`KHR_materials_unlit`); all one can see through is on a third,
+`effects`, coloured by the corners. What no camera can see is left out: two metres to the side there are holes.
+
+Points: `camera` and `camera_near` (they look along their own -z, y up), `stand`, `bench`, `fx_0`, `fx_1`, and
+`lamp_0` to `lamp_2` (`r g b power`, watts as in Blender). The animation `room` repeats after 20 seconds.
+
+What lies on `bench` is first made 1 long. That alone doesn't make it lie well: some have their middle elsewhere, or
+sink in. The table `LIES` in the script says for each creature where to put it, how to turn it and how large.
+
+`-- look` makes a picture of the scene without baking, `-- show` some of the finished file (with Dr. Nwosu, if
+`nwosu.glb` is there, and six of the dead), `-- draft` bakes quickly. They are in `target/scratch`.
+
+The screen, the notes and the labels are drawn by the script, the creatures in the glasses are the game's own.
+Nothing in it comes from elsewhere.
