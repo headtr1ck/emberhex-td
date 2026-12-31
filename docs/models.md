@@ -150,6 +150,35 @@ The script measures the body by rays from all sides, so a changed creature only 
 again, and a new kind a line in its table `BODIES`. Then `tools/icons.py -- alphas` makes the portraits.
 What the pieces are made of stands twice, in the script for the portraits and in `dress.rs` for the game.
 
+## People
+
+Those who live on the station, seen from close by: `reyes`, `nwosu` and `varga`. Each is made by its own script in
+`tools/models`; what they share is in `people.py` (bodies, cloth, hair, baking) and `moves.py` (how they move). One unit
+is 1 m, they stand on z = 0 between their feet and face +y. At most 25,000 triangles, 60 bones in one skin, two JPEGs and
+3 MB each.
+
+    flatpak run org.blender.Blender --background --factory-startup --python "$PWD/tools/models/nwosu.py"
+
+fetches what it needs into `target/scratch/mh`, writes `assets/models/nwosu.glb`, loads it again and leaves pictures of it in
+`target/scratch` (`look_nwosu.png`, `moves_nwosu.png`). With `-- draft` it is quicker, coarser, and stays in
+`target/scratch`; with `-- moves` only the animations are made anew. Cloth that has fallen once is kept there too.
+
+| Animation | What it is for |
+|---|---|
+| `idle` | Loop: stands there, breathes, looks round |
+| `talk` | Loop: speaks to the player with head and hands, not with the mouth |
+| `work` | Loop: is busy, and looks up now and then |
+| `glad` | Once, about 2 s |
+
+All begin and end in about the same pose, and none of them touches the face. That is the game's part, with the shape keys
+of the mesh `<id>_face`: `open`, `wide` and `round` for the mouth while speaking, `smile`, `blink` and `brows`. The bones `eye_l` and `eye_r`
+turn the eyes, and the lids go along a little.
+
+Bodies, expressions, skins and teeth come from [MakeHuman](https://static.makehumancommunity.org) and are CC0: the base mesh, its
+targets and weights as they lie in [MPFB](https://github.com/makehumancommunity/mpfb2) (only its data; its code is GPL and not used here), the
+`makehuman_system_assets` and the `faceunits01` pack. Not every pack there is CC0, so look before you take another. Clothes, hair
+and gear are made by the scripts.
+
 ## Places
 
 Also where they come from, still things, baked, up to 8,000 triangles:

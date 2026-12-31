@@ -182,15 +182,18 @@ class Body:
             out = x * p["foot_" + s][3]
             self.limb("thigh_" + s, "calf_" + s, "foot_" + s, foot, (0.10 * x + math.sin(math.radians(out)) , 1, 0))
             self.turn["foot_" + s] = turned((0, 0, 1), -out)
-        look = Vector(p["eyes"])
-        for s in "lr":
-            e = "eye_" + s
+        # both eyes turn by the same angle, only for what is near a little inwards
+        look, mid = Vector(p["eyes"]), Vector()
+        for e in ("eye_l", "eye_r"):
             self.at[e] = self.at["head"] + self.turn["head"] @ (self.head[e] - self.head["head"])
-            d = self.turn["head"].transposed() @ (look - self.at[e])
-            d.normalize()
-            turn = max(-32, min(32, math.degrees(math.atan2(-d.x, d.y))))
-            up = max(-22, min(20, math.degrees(math.asin(d.z))))
-            self.turn[e] = self.turn["head"] @ turned((0, 0, 1), turn) @ turned((1, 0, 0), up)
+            mid += self.at[e] / 2
+        d = self.turn["head"].transposed() @ (look - mid)
+        near = min(2.0, math.degrees(math.atan2(0.03, d.length)))
+        d.normalize()
+        turn = max(-24, min(24, math.degrees(math.atan2(-d.x, d.y))))
+        up = max(-17, min(13, math.degrees(math.asin(d.z))))
+        for e, x in (("eye_l", -1), ("eye_r", 1)):
+            self.turn[e] = self.turn["head"] @ turned((0, 0, 1), turn + x * near) @ turned((1, 0, 0), up)
         for n in self.names:
             if n.startswith("coat_"):
                 s, x = n[-1], -1 if n[-1] == "l" else 1
@@ -205,7 +208,7 @@ class Body:
                 go(n, Matrix.Identity(3))
 
     def fingers(self, s, bent):
-        hand, (f0, n0) = "hand_" + s, self.hands[s]
+        n0 = self.hands[s][1]
         out = (self.head[f"index_01_{s}"] - self.head[f"pinky_01_{s}"]).normalized()
         for k, name in enumerate(FINGERS):
             for j, share in ((1, 0.95), (2, 1.05), (3, 0.62)):

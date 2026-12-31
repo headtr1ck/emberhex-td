@@ -21,10 +21,11 @@ from pathlib import Path
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Euler, Matrix, Quaternion, Vector, kdtree, noise
+from mathutils import Matrix, Vector, kdtree, noise
 from mathutils.bvhtree import BVHTree
 
-ROOT = Path(__file__).resolve().parents[2]
+sys.stdout.reconfigure(line_buffering=True)
+ROOT = Path(__file__).parent.absolute().parents[1]
 CACHE = ROOT / "target" / "scratch" / "mh"
 PACKS = "https://files.makehumancommunity.org/"
 FETCH = {  # folder: where it comes from. All of it is CC0
@@ -384,20 +385,20 @@ def lamps(at, k=1.0):
     """As the game lights them: a warm lamp from one side, a cooler one from behind, a little light from everywhere."""
     for o in [o for o in bpy.data.objects if o.type == "LIGHT"]:
         bpy.data.objects.remove(o)
-    for where, colour, power in (((-1.1, 1.5, 0.75), (1.0, 0.82, 0.62), 34), ((1.25, -0.9, 0.7), (0.45, 0.75, 1.0), 38), ((1.6, 1.5, 0.1), (0.55, 0.8, 0.9), 9)):
+    for where, colour, power in (((-1.1, 1.5, 0.75), (1.0, 0.82, 0.62), 62), ((1.25, -0.9, 0.7), (0.45, 0.75, 1.0), 60), ((1.6, 1.5, 0.1), (0.55, 0.8, 0.9), 18)):
         l = bpy.data.lights.new("lamp", "POINT")
         l.energy, l.color, l.shadow_soft_size, l.use_shadow = power * k, colour, 0.05, False
         linked("lamp", l).location = Vector(at) + Vector(where)
     w = bpy.data.worlds.new("w")
     w.use_nodes = True
-    w.node_tree.nodes["Background"].inputs[0].default_value = (0.055, 0.06, 0.075, 1)
+    w.node_tree.nodes["Background"].inputs[0].default_value = (0.10, 0.11, 0.13, 1)
     bpy.context.scene.world = w
 
 
 def shoot(path, target, turn=0.0, up=0.0, away=1.5, size=(412, 412), lens=45, engine="BLENDER_EEVEE"):
     """A picture of `target` from `away`, turned round it by `turn` degrees (0: from the front). `lens` is the field of view upwards."""
     s = bpy.context.scene
-    cam = bpy.data.objects.get("eye") or linked("eye", bpy.data.cameras.new("eye"))
+    cam = bpy.data.objects.get("lookout") or linked("lookout", bpy.data.cameras.new("lookout"))
     cam.data.sensor_fit, cam.data.angle = "VERTICAL", math.radians(lens)
     cam.data.clip_start = 0.02
     a, u = math.radians(turn), math.radians(up)
@@ -620,26 +621,67 @@ def tree(*objects):
 
 
 def opened(o, half):
-    """Opens cloth down the middle of the front: `half(z)` is how far from the middle its edge is."""
-    drop(o, lambda c: (np.abs(c[:, 0]) < half(c[:, 2])) & (c[:, 1] > 0.0))
-    v = points(o)
+    """Opens cloth down the middle of the front, with a clean cut: `half(z)` is how far from the middle its edge is."""
     bm = bmesh.new()
     bm.from_mesh(o.data)
-    for e in bm.edges:
-        if len(e.link_faces) == 1:
-            for x in (e.verts[0].index, e.verts[1].index):
-                p = v[x]
-                if p[1] > 0.0 and abs(p[0]) < half(p[2]) + 0.022 and abs(p[2]) > 0:
-                    p[0] = math.copysign(half(p[2]), p[0])
+    side = lambda p: abs(p.x) - float(half(np.array([p.z]))[0]) if p.y > 0 else 1.0
+    value = {v: side(v.co) for v in bm.verts}
+    new = set()
+    for e in [e for e in bm.edges if value[e.verts[0]] * value[e.verts[1]] < 0]:
+        a, b = e.verts
+        if a.co.y > 0 and b.co.y > 0:
+            new.add(bmesh.utils.edge_split(e, a, value[a] / (value[a] - value[b]))[1])
+    for f in list(bm.faces):
+        two = [v for v in f.verts if v in new]
+        if len(two) == 2:
+            try:
+                bmesh.utils.face_split(f, *two)
+            except ValueError:  # they are neighbours: the cut runs along its rim
+                pass
+    gone = [f for f in bm.faces if side(f.calc_center_median()) < 0]
+    bmesh.ops.delete(bm, geom=gone, context="FACES")
+    bmesh.ops.dissolve_degenerate(bm, dist=0.0008, edges=bm.edges[:])
+    bm.to_mesh(o.data)
     bm.free()
+
+
+def front(o, s, zs, wide=0.018):
+    """The front edge of opened cloth on one side, at the heights `zs`, as an even line."""
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    q = np.array([v.co for v in bm.verts if v.is_boundary and v.co.y > 0.02 and v.co.x * s > 0])
+    bm.free()
+    near = []
+    for z in zs:
+        d = np.abs(q[:, 2] - z)
+        d = np.maximum(d - max(0, d.min() - 0.01), 0)  # beyond its ends it stays where it ends
+        near.append(np.exp(-((d / wide) ** 2)) * (np.abs(q[:, 0]) < np.abs(q[d < 0.02, 0]).min() + 0.02))
+    near = np.array(near)
+    return near @ q / near.sum(1, keepdims=True) * [1, 1, 0] + np.array(zs)[:, None] * [0, 0, 1]
+
+
+def straight(o, low, top, reach=0.03):
+    """Draws the front edges of cloth, ragged from its fall, into an even line."""
+    v = points(o)
+    zs = np.arange(low, top, 0.006)
+    for s in (1, -1):
+        k = np.nonzero((v[:, 1] > 0.02) & (v[:, 0] * s > 0) & (v[:, 2] > low) & (v[:, 2] < top))[0]
+        want, have = front(o, s, zs, 0.022), front(o, s, zs, 0.004)
+        p = v[k]
+        shift = np.stack([np.interp(p[:, 2], zs, (want - have)[:, i]) for i in (0, 1)], 1)
+        x = np.interp(p[:, 2], zs, have[:, 0])
+        near = np.exp(-(((p[:, 0] - x) / reach) ** 2)) * step(low, low + 0.03, p[:, 2]) * step(top, top - 0.02, p[:, 2])
+        v[k, :2] += shift * near[:, None]
     moved(o, v)
 
 
-def grid(name, v, mat=None, closed=False, smooth=True):
-    """Faces between rows of points: `v` is rows x columns x 3."""
+def grid(name, v, mat=None, closed=False, smooth=True, ends=False):
+    """Faces between rows of points: `v` is rows x columns x 3. `ends`: closes the first and the last column too."""
     v = np.asarray(v, float)
     n, m = v.shape[:2]
     faces = [(i * m + k, i * m + (k + 1) % m, (i + 1) * m + (k + 1) % m, (i + 1) * m + k) for i in range(n - 1) for k in range(m if closed else m - 1)]
+    if ends:
+        faces += [tuple(i * m for i in range(n)), tuple(i * m + m - 1 for i in reversed(range(n)))]
     uv = np.array([(k / m, i / n) for i in range(n) for k in range(m)])
     return mesh(name, v.reshape(-1, 3), faces, np.array([uv[c] for f in faces for c in f]), mat, smooth)
 
@@ -876,7 +918,7 @@ def alone(o):
     bpy.context.view_layer.objects.active = o
 
 
-def unrolled(o, angle=62):
+def unrolled(o, angle=48):
     """Lays the surface out flat."""
     alone(o)
     while o.data.uv_layers:
@@ -913,10 +955,10 @@ KINDS = {  # roughness, metallic. Each is a material in the game, and all share 
     "skin": (0.50, 0.0),
     "wet": (0.16, 0.0),
     "eye": (0.07, 0.0),
-    "hair": (0.52, 0.0),
+    "hair": (0.74, 0.0),
     "cloth": (0.82, 0.0),
     "leather": (0.46, 0.0),
-    "metal": (0.34, 0.85),
+    "metal": (0.36, 0.60),
     "glass": (0.06, 0.0),
     "glow": (0.4, 0.0),
 }
@@ -962,7 +1004,9 @@ class Person:
         bpy.ops.object.mode_set(mode="EDIT")
         bpy.ops.mesh.select_all(action="SELECT")
         bpy.ops.uv.select_all(action="SELECT")
-        bpy.ops.uv.pack_islands(rotate=True, margin_method="FRACTION", margin=0.0022, shape_method="CONCAVE")
+        # a margin in the end's measure would make it try again and again: many minutes with many small pieces
+        wide = math.sqrt(sum(area(c)[1] for c in copies) / 0.72)
+        bpy.ops.uv.pack_islands(rotate=True, margin_method="ADD", margin=0.0011 * wide, shape_method="CONCAVE")
         bpy.ops.object.mode_set(mode="OBJECT")
         for p, c in zip(mine, copies):
             u = uvs(c) * [1, 1 - STRIP]
@@ -1039,8 +1083,13 @@ class Person:
                 bpy.data.images.remove(image)
                 return a.reshape(n, n, 4)
 
+            mine = {o for p in group for o in p["high"]}
+            for o in highs:  # quicker: only shade needs to know about the others
+                o.hide_render = o not in mine
             c = one("DIFFUSE", 16, pass_filter={"COLOR"})
             r = one("NORMAL", 16, normal_space="TANGENT")
+            for o in highs:
+                o.hide_render = False
             s.world.light_settings.distance = 0.30
             wide = one("AO", 64)[..., 0]
             s.world.light_settings.distance = 0.018
@@ -1147,6 +1196,9 @@ class Person:
         if kind == "glow":
             links.new(next(n for n in nodes if n.type == "TEX_IMAGE").outputs[0], nodes["Principled BSDF"].inputs["Emission Color"])
             nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 1.6
+        if kind == "glass":
+            nodes["Principled BSDF"].inputs["Alpha"].default_value = 0.20
+            m.surface_render_method = "BLENDED"
         m.use_backface_culling = kind not in ("cloth", "hair")
         return m
 
@@ -1189,14 +1241,13 @@ def use_graphics_card():
 
 def kept(h, make, *more):
     """Cloth takes minutes to fall, so what `make` made is kept until it or the body changes. It returns one object."""
-    key = hashlib.sha1(inspect.getsource(make).encode() + h.v.astype(np.float32).tobytes()).hexdigest()[:16]
+    key = hashlib.sha1(inspect.getsource(make).encode() + repr(more).encode() + h.v.astype(np.float32).tobytes()).hexdigest()[:16]
     path = ROOT / "target" / "scratch" / "cloth" / f"{make.__name__}_{key}.npz"
     if not path.exists():
         o = make(h, *more)
         path.parent.mkdir(parents=True, exist_ok=True)
         f = [tuple(p.vertices) for p in o.data.polygons]
         np.savez_compressed(path, v=points(o), n=[len(x) for x in f], f=np.concatenate(f))
-        name = o.name
         bpy.data.objects.remove(o)
     d = np.load(path)
     return mesh(make.__name__, d["v"], np.split(d["f"], np.cumsum(d["n"])[:-1]))
@@ -1210,8 +1261,78 @@ def dummy(h):
     return mesh("dummy", *subdivided(v, f, 1))
 
 
-def settle(h):
-    """After shaping: where the corners really are once the surface is smooth, and what each shape key does to them."""
+def marks(h):
+    """The joints that clothes are cut by."""
+    return {n: h.middle(f"joint-{n}") for n in ("neck", "pelvis", "r-elbow", "r-hand", "r-eye", "head", "r-knee", "r-ankle", "mouth", "r-shoulder")}
+
+
+def along(v, a, b):
+    """How far something is from a to b: 0 to 1."""
+    return (np.asarray(v) - a) @ (b - a) / ((b - a) @ (b - a))
+
+
+def folded(v):
+    """Both halves on the right one."""
+    q = np.array(v)
+    q[:, 0] = np.abs(q[:, 0])
+    return q
+
+
+def trousers(h):
+    """Work trousers, wide, held at the waist and in the boots."""
+    m = marks(h)
+    o = tights(h, lambda c: (c[:, 2] < m["pelvis"][2] + 0.14) & (c[:, 2] > 0.20) & (np.abs(c[:, 0]) < 0.26), 2, lambda v: 0.008 + 0.010 * step(0.85, 0.5, v[:, 2]), "trousers")
+    even(o, 14)
+    cut(o, (0, 0, m["pelvis"][2] + 0.09), (0, 0, 1))
+    held = lambda v: np.maximum(step(m["pelvis"][2] + 0.06, m["pelvis"][2] + 0.08, v[:, 2]), step(0.30, 0.26, v[:, 2]))
+    drape(o, [dummy(h)], held, 45, 0.075, stiff=18, bend=4, gap=0.004)
+    even(o, 2)
+    return o
+
+
+def jacket(h, right=0.62, left=0.20, ease=0.017, neck_open=0.062, full=0.055):
+    """Wide enough to move in, held at the waist and at the cuffs, which are so far down the forearms."""
+    m = marks(h)
+    neck, low, elbow, wrist, arm = m["neck"], m["pelvis"][2] + 0.055, m["r-elbow"], m["r-hand"], m["r-shoulder"]
+    o = tights(h, lambda c: c[:, 2] > low - 0.05, 2, lambda v: ease + 0.006 * step(1.2, 1.05, v[:, 2]), "jacket")
+    even(o, 25)
+    cut(o, neck + [0, 0.04, -0.004], (0, 0.42, 1))
+    cut(o, (0, 0, low), (0, 0, -1))
+    for s in (1, -1):
+        e, w = elbow * [s, 1, 1], wrist * [s, 1, 1]
+        cut(o, e + (w - e) * (right if s == 1 else left), w - e)
+    opened(o, lambda z: neck_open * step(1.27, 1.42, z))
+
+    def held(v):
+        q = folded(v)
+        end = np.where(v[:, 0] > 0, right, left)
+        t = along(q, elbow, wrist) - 3 * (q[:, 0] < elbow[0] - 0.12)
+        return np.maximum.reduce([step(neck[2] - 0.055, neck[2] - 0.03, v[:, 2]) * (q[:, 0] < 0.15), step(end - 0.08, end - 0.03, t), step(low + 0.025, low + 0.01, v[:, 2])])
+
+    def much(v):
+        q = folded(v)
+        t = along(q, elbow, wrist) - 3 * (q[:, 0] < elbow[0] - 0.12)
+        return full + 0.05 * np.exp(-(((t + 0.05) / 0.35) ** 2)) + 0.04 * step(low + 0.16, low + 0.05, v[:, 2])
+
+    drape(o, [dummy(h)], held, 50, much, stiff=22, bend=6, gap=0.006, mass=0.35)
+    v = points(o)
+    pit = np.exp(-(((np.abs(v) - np.abs(arm + [-0.015, 0.01, -0.09])) * [1, 0.35, 1] / 0.055) ** 2).sum(1))
+    even(o, 25, hold=1 - pit)
+    even(o, 2)
+    straight(o, 1.24, neck[2] - 0.02)
+    return o
+
+
+def tongue_up(h):
+    """With an open mouth the tongue lies higher and further forward, or one looks into a dark hole."""
+    d = np.zeros_like(h.v)
+    g = h.groups["helper-tongue"]
+    d[g] = [0, 0.0015, 0.0025]
+    return d
+
+
+def settle(h, lids=0.17, warm=0.10):
+    """`lids`: how far they hang over the eyes at rest; `warm`: how much of a smile there always is. After shaping: where the corners really are once the surface is smooth, and what each shape key does to them."""
     body = [a for a, _, g in h.faces if g == "body"]
     v0, f0, used = compact(h.v, body)
 
@@ -1220,19 +1341,20 @@ def settle(h):
         out[used] = subdivided(v[used], f0, 1)[0][: len(used)]
         return out
 
+    both = lambda n: h.unit(n + "Left") + h.unit(n + "Right")
+    h.v = h.v + both("eyeBlink") * lids + both("mouthSmile") * warm + both("eyeSquint") * lids * 1.2 + both("cheekSquint") * warm
     h.cage = h.v
     h.on = smooth(h.v)
-    both = lambda n: h.unit(n + "Left") + h.unit(n + "Right")
     blink = both("eyeBlink")
     # so far that the lids just meet
     up, down = UPPER[0][6], LOWER[0][5]
     need = h.v[up, 2] - h.v[down, 2] - 0.0002
     blink = blink * np.clip(need / -blink[up, 2], 0.8, 1.5)
     keys = {
-        "open": h.unit("jawOpen") * 0.62 + both("mouthLowerDown") * 0.18 + both("mouthUpperUp") * 0.12,
+        "open": tongue_up(h) + h.unit("jawOpen") * 0.62 + both("mouthLowerDown") * 0.18 + both("mouthUpperUp") * 0.12,
         "wide": both("mouthStretch") * 0.42 + both("mouthSmile") * 0.30 + both("mouthLowerDown") * 0.40 + both("mouthUpperUp") * 0.25 + h.unit("jawOpen") * 0.10,
         "round": h.unit("mouthFunnel") * 0.55 + h.unit("mouthPucker") * 0.55 + h.unit("jawOpen") * 0.14,
-        "smile": both("mouthSmile") * 0.78 + both("cheekSquint") * 0.75 + both("eyeSquint") * 0.30 + both("mouthDimple") * 0.15,
+        "smile": both("mouthSmile") * 0.78 + both("cheekSquint") * 0.75 + both("eyeSquint") * lids * 1.2 + both("mouthDimple") * 0.15,
         "blink": blink,
         "brows": h.unit("browInnerUp") * 0.75 + both("browOuterUp") * 0.85 + both("eyeWide") * 0.22,
     }
@@ -1465,7 +1587,7 @@ def strokes(name, roots, ways, outs, lengths, width, colours, mat, lift=0.0004, 
     return tinted(o, np.array(c))
 
 
-def brows(h, surface, colour, other, line=((-0.95, 1.20), (-0.2, 1.62), (0.75, 1.80), (1.85, 1.25)), n=150, thick=0.0052, long=0.0085, seed=2, mat=None, width=0.00042, tidy=0.25):
+def brows(h, surface, colour, other, line=((-0.95, 1.46), (-0.2, 1.68), (0.75, 1.80), (1.85, 1.25)), n=150, thick=0.0052, long=0.0085, seed=2, mat=None, width=0.00042, tidy=0.25):
     """Brows of single hairs. `line`: from the nose outwards, in eye sizes from the middle of the eye."""
     chance = np.random.default_rng(seed)
     roots, ways, outs, lengths, colours = [], [], [], [], []
@@ -1494,16 +1616,93 @@ def brows(h, surface, colour, other, line=((-0.95, 1.20), (-0.2, 1.62), (0.75, 1
     return strokes("brow_hairs", roots, ways, outs, lengths, width, linear(np.array(colours)), mat)
 
 
-def mouth(h):
-    """Teeth and tongue, light, with how they move."""
-    out = []
-    for name, kind in (("helper-upper-teeth", "teeth"), ("helper-lower-teeth", "teeth"), ("helper-tongue", "tongue")):
-        f = [a for a, _, g in h.faces if g == name]
-        v, f2, used = compact(h.v, f)
-        o = mesh(name[7:], v, f2)
-        out.append((o, kind, {k: d[used] for k, d in h.keys.items()}))
-    return out
+def fitted(h, path):
+    """A thing made for the base mesh (CC0), as it sits on this body. Returns its corners, faces, texture corners, and what each corner hangs on."""
+    v, vt, faces = read_obj(next(path.glob("*.obj")))
+    scale, rows, reading = [1, 1, 1], [], False
+    lines = next(path.glob("*.mhclo")).read_text().splitlines()
+    for l in lines:
+        q = l.split()
+        if not q or q[0].startswith("#"):
+            continue
+        if q[0] in ("x_scale", "y_scale", "z_scale"):
+            k = "xyz".index(q[0][0])
+            a, b = int(q[1]), int(q[2])
+            ours = {0: 0, 1: 2, 2: 1}[k]  # their y is our z
+            scale[k] = abs(h.cage[a, ours] - h.cage[b, ours]) / float(q[3])
+        elif q[0] == "verts":
+            reading = True
+        elif reading and q[0].lstrip("-").isdigit():
+            rows.append([float(x) for x in q] if len(q) == 9 else [float(q[0])] * 3 + [1, 0, 0, 0, 0, 0])
+        elif reading:
+            reading = False
+    r = np.array(rows)
+    at, w = r[:, :3].astype(int), r[:, 3:6]
+    off = r[:, 6:] * scale
+    out = (h.cage[at] * w[..., None]).sum(1) + np.stack((-off[:, 0], off[:, 2], off[:, 1]), -1)
+    return out, [f for f, _, _ in faces], np.array([vt[i] for _, t, _ in faces for i in t]), (at, w)
 
+
+def arch(v, f, moves, name):
+    """A smooth band laid over one row of teeth, gum to edge and a little inwards; what the teeth look like is baked on it."""
+    t = tree(mesh("t", v, f))
+    bpy.data.objects.remove(bpy.data.objects["t"])
+    up = v[:, 2].mean() if name == "upper" else 0
+    c = np.array([0, v[:, 1].max() - 0.026, 0])
+    turns = np.radians(np.linspace(-72, 72, 17))
+    q = v - c
+    r, a = np.hypot(q[:, 0], q[:, 1]), np.arctan2(q[:, 0], q[:, 1])
+    rows = []
+    for x in turns:
+        near = (np.abs(a - x) < 0.14) & (q[:, 1] > -0.02)
+        front = near & (r > r[near].max() - 0.007)
+        rows.append((r[front].max(), v[front, 2].min(), v[front, 2].max()))
+    far, low, high = smooth_row(np.array(rows), 4).T
+    edge, gum = (low, high) if up else (high, low)
+    out = []
+    for k in (0.05, 0.28, 0.52, 0.76, 0.96):
+        z = gum + (edge - gum) * k
+        d = np.array([[math.sin(x), math.cos(x), 0] for x in turns])
+        hit = []
+        for i in range(len(turns)):
+            m = t.ray_cast(Vector((*(c + d[i] * 0.06)[:2], z[i])), Vector(-d[i]), 0.06)
+            hit.append(0.06 - m[3] if m[0] and abs(0.06 - m[3] - far[i]) < 0.006 else np.nan)
+        hit = np.array(hit)
+        hit = np.where(np.isnan(hit), far - 0.0005, hit)
+        hit = smooth_row(hit, 3)
+        out.append(c + d * hit[:, None] + [0, 0, 1] * z[:, None])
+    d = np.array([[math.sin(x), math.cos(x), 0] for x in turns])
+    out.append(c + d * (hit - 0.0025)[:, None] + [0, 0, 1] * (edge + (gum - edge) * -0.01)[:, None])
+    out.append(c + d * (hit - 0.0060)[:, None] + [0, 0, 1] * (edge + (gum - edge) * 0.25)[:, None])
+    return facing(grid(name, np.array(out)), (0, 1, 0))
+
+
+def mouth(h):
+    """Teeth with their gums, as far as one sees them, and the tongue; light and detailed, with how they move."""
+    out = []
+    v, f, uv, (at, w) = fitted(h, SYSTEM / "teeth" / "teeth_base")
+    v = v - [0, 0.0025, 0]  # or they show between closed lips
+    m = painted("teeth", (1, 1, 1), image=picture("teeth", np.clip(pixels(SYSTEM / "teeth/teeth_base/teeth.png") * [1.45, 1.38, 1.26], 0, 1)))
+    high = mesh("teeth_high", v, f, uv, m)
+    moves = {k: (d[at] * w[..., None]).sum(1) for k, d in h.keys.items()}
+    below = np.linalg.norm(moves["open"], axis=1)
+    below = below > (below.min() + below.max()) / 2
+    for name, k in (("upper", ~below), ("lower", below)):
+        new = np.cumsum(k) - 1
+        part = [tuple(new[i] for i in q) for q in f if all(k[i] for i in q)]
+        o = arch(v[k], part, moves, name)
+        b = Skin(v[k], part).bind(points(o))
+        out.append((o, high, {n: Skin.carry(b, d[k]) for n, d in moves.items()}))
+    f = [a for a, _, g in h.faces if g == "helper-tongue"]
+    v, f2, used = compact(h.v, f)
+    o = mesh("tongue", v, f2)
+    fine = finer(o, 1)
+    fine.data.materials.append(painted("tongue", (0.80, 0.38, 0.36), grain=(600, 0.0006)))
+    light = fewer(o, 230)
+    b = Skin(v, f2).bind(points(light))
+    out.append((light, fine, {k: Skin.carry(b, d[used]) for k, d in h.keys.items()}))
+    bpy.data.objects.remove(o)
+    return out
 
 def braid(path, out, radius, turn=0.0, each=0.017, sides=6, fine=5):
     """Three strands plaited along a path; `out` says for each point which way is away from the head. Returns rows of points, one tube each."""
@@ -1581,32 +1780,6 @@ def soft_spots(v, spots):
     return c
 
 
-def shown(name, arm, meshes, tag="", look=None):
-    """Pictures of the whole person and of the face, from all sides and with each shape key."""
-    out = ROOT / "target" / "scratch"
-    head = arm.matrix_world @ arm.data.bones["head"].head_local
-    at = Vector((0, head.y + 0.03, head.z + 0.03))
-    lamps(at)
-    face = next(o for o in meshes if o.data.shape_keys)
-    ps = []
-
-    def take(where, *a, **k):
-        ps.append(out / f"{name}_{len(ps)}.png")
-        shoot(ps[-1], where, *a, **k)
-
-    for turn, up in ((0, 0), (35, 4), (90, 0), (-40, -6)):
-        take(at, turn, up, 1.05, (412, 480), 28)
-    for turn in (0, 40, 90, 180):
-        take(Vector((0, 0, 0.86)), turn, 3, 3.6, (412, 480), 32)
-    for k in SHAPES:
-        face.data.shape_keys.key_blocks[k].value = 1
-        take(at, 12, 0, 0.75, (412, 480), 26)
-        face.data.shape_keys.key_blocks[k].value = 0
-    take(at, 12, 0, 0.75, (412, 480), 26)
-    take(at + Vector((0, 0, 0.02)), 15, 0, 0.32, (412, 480), 24)
-    sheet(out / f"look_{name}{tag}.png", ps, 4)
-
-
 def made(p, colours, moves):
     """All of it: pack, bake, put together, move, export, and look at what was exported. `colours`: of the eyes, and of the hair."""
     p.pack()
@@ -1626,14 +1799,18 @@ def moving(name, moves):
     view(name)
 
 
+def exported(name):
+    return ROOT / ("target/scratch" if "draft" in sys.argv else "assets/models") / f"{name}.glb"
+
+
 def export(name):
-    out = ROOT / "assets/models" / f"{name}.glb"
+    out = exported(name)
     s = bpy.context.scene
     s.render.fps, s.frame_start = 24, 0
     for b in bpy.data.objects[name].pose.bones:
         b.matrix_basis = Matrix()
     bpy.ops.export_scene.gltf(
-        filepath=str(out), export_format="GLB", export_image_format="JPEG", export_image_quality=86, export_jpeg_quality=86, export_animation_mode="NLA_TRACKS",
+        filepath=str(out), export_format="GLB", export_image_format="JPEG", export_image_quality=82, export_jpeg_quality=82, export_animation_mode="NLA_TRACKS",
         export_force_sampling=True, export_frame_step=2, export_morph=True, export_morph_normal=True, export_morph_animation=False, export_vertex_color="ACTIVE", export_extras=False,
         export_lights=False, export_cameras=False,
     )
@@ -1689,7 +1866,7 @@ def smaller(path):
 def loaded(name):
     """The exported file, in an empty scene."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=str(ROOT / "assets/models" / f"{name}.glb"))
+    bpy.ops.import_scene.gltf(filepath=str(exported(name)))
     arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
     return arm, [o for o in bpy.data.objects if o.type == "MESH" and o.parent == arm]
 
@@ -1837,7 +2014,7 @@ def collar(name, surface, centre, up, angles, profile, mat, down=None, start=0.4
             n = n if n.dot(Vector(way[j]) + Vector((0, 0, 0.5))) > 0 else -n
             rows[i, j] = np.array(hit + n * above)
         rows[i] = smooth_row(rows[i], 3, closed)
-    return grid(name, rows, mat, closed=closed)
+    return grid(name, rows, mat, closed=closed, ends=not closed and len(rows) > 6)
 
 
 def facing(o, way):
@@ -1900,6 +2077,32 @@ def finer(o, levels=2):
 
 
 # --- hair that lies in locks ----------------------------------------------------------------------
+
+
+def fuzz(h, surface, middle, line, colour, mat, n=1500, long=0.010, seed=6, spread=5.0, turns=(-120, 120), way=None):
+    """The fine hairs along the hairline (`line`: its height for a turn from the front, in degrees), so that it doesn't end like a cap."""
+    chance = np.random.default_rng(seed)
+    roots, ways, outs, lengths, colours = [], [], [], [], []
+    for _ in range(n):
+        a = chance.uniform(*turns)
+        q = chance.beta(1.2, 2.2)
+        u = math.radians(line(a) + 4 - q * spread * 2)
+        d = np.array([math.sin(math.radians(a)) * math.cos(u), math.cos(math.radians(a)) * math.cos(u), math.sin(u)])
+        hit = surface.ray_cast(Vector(middle + d * 0.4), Vector(-d))
+        if not hit[0] or hit[3] > 0.36:
+            continue
+        roots.append(np.array(hit[0])), outs.append(np.array(hit[1]))
+        ways.append(np.array([d[0] * 0.3 + chance.normal(0, 0.5), -0.6, 0.9 + chance.normal(0, 0.4)]) if way is None else way(d) + chance.normal(0, 0.3, 3))
+        lengths.append(long * chance.uniform(0.5, 1.2) * (1 - 0.6 * q))
+        colours.append(np.array(colour) * chance.uniform(0.8, 1.5))
+    return strokes("fuzz", roots, ways, outs, lengths, 0.00040, linear(np.array(colours)), mat, lift=0.0002, segments=2)
+
+
+def under_hair(v, middle, line, colour):
+    """Tints for the skin of the head: `colour` where hair grows, so that none of it shines through."""
+    q = v - middle
+    up, turn = np.degrees(np.arctan2(q[:, 2], np.hypot(q[:, 0], q[:, 1]))), np.degrees(np.arctan2(q[:, 0], q[:, 1]))
+    return 1 + (np.array(colour) - 1) * step(0.5, 7, up - line(turn))[:, None]
 
 
 def locks(name, skull, middle, roots, flow, long, wide, lift, chance, steps=5, colour=(1, 1, 1), dark=0.42, curl=0.0, hug=0.0012, ridge=0.35, bands=9, clear=None):
@@ -1997,7 +2200,7 @@ def distance(v, line):
     return out
 
 
-def face(p, h, flesh, spots, extra=(), count=6900, below=-0.035, density=2.1, lash=None, teeth=(0.80, 0.76, 0.68), zone=None, sculpt=None, paint=None):
+def face(p, h, flesh, spots, extra=(), count=6900, below=-0.035, density=2.1, lash=None, zone=None, sculpt=None, paint=None):
     """Head and neck, eyes, lashes, teeth and tongue. `extra`: more detailed things to bake on the skin. Returns the light head."""
     neck, e = h.middle("joint-neck"), h.middle("joint-r-eye")
     low, high, used = bodypart(h, "head", lambda c: c[2] > neck[2] + below - 0.25 * (c[1] - neck[1]) and abs(c[0]) < 0.14, 3)
@@ -2012,9 +2215,8 @@ def face(p, h, flesh, spots, extra=(), count=6900, below=-0.035, density=2.1, la
     bpy.data.objects.remove(low)
     light.name = "head"
     p.part(light, [high, *[x(surface) for x in extra]], "skin", density, face=True)
-    for o, kind, d in mouth(h):
-        o.data.materials.append(painted(kind, teeth if kind == "teeth" else (0.55, 0.25, 0.25), grain=(500, 0.0004)))
-        p.part(o, None, "wet", 1.0, layer="mouth", bone="head", deltas=d, ao=0.25)
+    for o, fine, d in mouth(h):
+        p.part(o, fine, "wet", 1.6 if o.name in ("upper", "lower") else 0.6, layer=o.name, bone="head", deltas=d, ao=0.15, reach=0.0045)
     ink, moves = lashes(h, **(lash or {}))
     v = points(ink)
     w = p.bones.only(len(v), "head")
@@ -2040,22 +2242,47 @@ def webbing(name, surface, keys, wide, mat, thick=0.003, n=16, over=0.001, up=No
     for q in path:
         hit, nor, *_ = surface.find_nearest(Vector(q))
         nor = np.array(nor)
-        if nor @ (q - np.array(hit)) < 0 and np.linalg.norm(q - np.array(hit)) > 0.004:
-            nor = -nor
         at.append(np.array(hit)), out.append(nor)
-    at, out = smooth_row(at, 3), smooth_row(out, 6)
+    at, out = smooth_row(at, 3), smooth_row(out, 3)
     t = np.gradient(at, axis=0)
     t /= np.linalg.norm(t, axis=1, keepdims=True) + 1e-12
     out = out - t * (out * t).sum(1, keepdims=True)
     out /= np.linalg.norm(out, axis=1, keepdims=True)
     s = np.cross(t, out)
     w = wide / 2
-    rows = [at + s * a * w + out * (over + b * thick) for a, b in ((-1, -0.3), (-0.94, 1), (0.94, 1), (1, -0.3))]
+    high = {}
+    for a in (-1, 1):  # each edge lies on what is below it there
+        row = []
+        for q, n_, x in zip(at, out, s):
+            hit = surface.ray_cast(Vector(q + x * a * w + n_ * 0.05), Vector(-n_), 0.09)
+            row.append(0.05 - hit[3] if hit[0] else 0.0)
+        high[a] = smooth_row(np.maximum(np.array(row), smooth_row(np.array(row), 3)), 2)[:, None]
+    rows = [at + s * a * w + out * (high[1 if a > 0 else -1] + over + b * thick) for a, b in ((-1, -0.3), (-0.94, 1), (0.94, 1), (1, -0.3))]
     o = grid(name, np.array(rows), mat)
     k = sum(np.array(q.normal) @ out[min(n - 1, i % (n - 1))] for i, q in enumerate(o.data.polygons))
     if k < 0:
         o.data.flip_normals()
     return sharp(o)
+
+
+def over_shoulder(surface, xs, front, back, middle, ahead=0.02):
+    """Points for a strap that goes from the height `front` up the chest, over the shoulder and down the back to `back`.
+    `xs`: how far to the side it is in front, on the shoulder, behind. `middle`: the height it turns round."""
+    out = []
+    for t in np.linspace(0, 1, 15):
+        x = np.interp(t, [0, 0.35, 0.5, 1], [xs[0], (xs[0] + xs[1]) / 2, xs[1], xs[2]])
+        if t < 0.35 or t > 0.65:
+            y = 1 if t < 0.5 else -1
+            z = np.interp(t, [0, 0.35], [front, middle]) if y > 0 else np.interp(t, [0.65, 1], [middle, back])
+            start, way = (x, ahead + y * 0.35, z), (0, -y, 0)
+        else:
+            a = (t - 0.35) / 0.30 * math.pi
+            way = np.array([0, -math.cos(a), -math.sin(a)])
+            start = np.array([x, ahead, middle]) - way * 0.35
+        hit = surface.ray_cast(Vector(start), Vector(way))
+        if hit[0]:
+            out.append(np.array(hit[0]))
+    return smooth_row(np.array(out), 2)
 
 
 def placed_on(surface, start, way):
@@ -2087,7 +2314,8 @@ def hanging(p, v, top, low):
     for s, x in SIDES.items():
         for f, y in (("f", 1), ("b", -1)):
             q = step(-0.06, 0.06, v[:, 0] * x) * step(-0.07, 0.09, v[:, 1] * y - 0.02 * y)
-            tail[:, p.bones.names.index(f"coat_{f}{s}")] = q
+            if f"coat_{f}{s}" in p.bones.names:
+                tail[:, p.bones.names.index(f"coat_{f}{s}")] = q
     tail /= np.maximum(tail.sum(1, keepdims=True), 1e-9)
     down = step(top - 0.02, low, v[:, 2])[:, None]
     return w * (1 - k) + (hip * (1 - down) + tail * down) * k
