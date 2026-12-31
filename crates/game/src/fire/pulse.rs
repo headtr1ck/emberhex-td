@@ -56,6 +56,7 @@ pub fn fires(s: &mut Fired) {
         (Some(Ending::PowderKeg), _) => {
             (way.time, way.bend) = (quick + 0.06, Vec3::Y * 0.45);
             fx.show(way.time + 0.6, move |c, part| keg(c, &way, part * (way.time + 0.6)));
+            fx.after(way.time, move |fx| breaks_open(fx, way.hit()));
         }
         (Some(_), _) => {
             way.bend = across * side * 0.9;
@@ -63,7 +64,8 @@ pub fn fires(s: &mut Fired) {
         }
         _ if t.level < TOP => {
             let level = t.level;
-            let life = way.time + GAP * f32::from(level) + 0.18;
+            way.time = quick + 0.015;
+            let life = way.time + GAP * f32::from(level) + SPLASH;
             fx.show(life, move |c, part| slugs(c, &way, part * life, level));
         }
         (_, 0) => {
@@ -81,52 +83,108 @@ pub fn fires(s: &mut Fired) {
     }
 }
 
-/// So long after one slug comes the next of the same shot.
-const GAP: f32 = 0.036;
+/// So long after one bolt comes the next of the same shot.
+const GAP: f32 = 0.050;
+/// How long one sees where it hit.
+const SPLASH: f32 = 0.26;
 
-/// How large the slugs of one shot are at this level: from the third on a heavy one comes last.
+/// How large the bolts of one shot are at this level: from the third on a heavy one comes last.
 fn sizes(level: u8) -> &'static [f32] {
     match level {
         1 => &[1.0],
         2 => &[1.0, 1.0],
-        _ => &[0.9, 0.9, 1.6],
+        _ => &[0.85, 0.85, 1.7],
     }
 }
 
-/// Levels 1 to 3: short, fat slugs, a cross at the muzzle, a small splash. One, two, or two and a heavy one.
+/// It beats twice, as a heart does: the second time weaker.
+fn beats(t: f32, life: f32) -> f32 {
+    fades(t, life) + 0.55 * fades(t - life * 0.9, life)
+}
+
+/// Levels 1 to 3: a bead of plasma that pushes waves before it, and rings where it strikes. One, two, or two and
+/// a heavy one.
 fn slugs(c: &mut Canvas, w: &Way, t: f32, level: u8) {
     for (i, big) in sizes(level).iter().enumerate() {
         let t = t - GAP * i as f32;
-        let cross = fades(t, 0.075);
-        if cross > 0.0 {
-            c.stamp(true, Look::Star, w.from, 0.24 * big, 0.0, lit(TEAL, 2.4 * cross));
-            c.spot(true, w.from, 0.10 * big, lit(PALE, 1.6 * cross));
+        let heavy = *big > 1.2;
+        let flash = beats(t, 0.045);
+        if flash > 0.0 {
+            // (it sits in the mouth, also while the barrel jumps back)
+            let ahead = w.ahead(0.0);
+            let root = w.from - ahead * 0.08;
+            splinter(c, root, w.from + ahead * 0.24 * big, 0.17 * big.sqrt(), lit(TEAL, 2.2 * flash));
+            splinter(c, root, w.from + ahead * 0.14 * big, 0.08 * big.sqrt(), lit(PALE, 2.6 * flash));
         }
         let part = t / w.time;
         if (0.0..1.0).contains(&part) {
-            slug(c, w, part, *big);
+            bolt(c, w, part, *big);
         }
-        let there = fades(t - w.time, 0.17);
-        if there > 0.0 {
-            let out = bursts((t - w.time) / 0.17) * 0.26 * big;
-            fan(c, w.hit(), -w.ahead(1.0), 4, 2.6, (out * 0.55, out + 0.07), 0.07 * big, lit(TEAL, 3.0 * there));
-            c.spot(true, w.hit(), 0.12 * big, lit(PALE, 1.4 * there * there));
-            if *big > 1.2 {
-                hoop(c, w.hit(), 0.12 + out * 0.5, 10, 0.0, 0.07 * there, lit(TEAL, 2.2 * there));
+        // two rings go out from there, one after the other
+        let hit = t - w.time;
+        for (late, far) in [(0.0, 0.24), (0.07, 0.17)] {
+            let there = fades(hit - late, SPLASH - 0.07);
+            if there > 0.0 {
+                let wide = far * big.sqrt() * (0.25 + 0.75 * bursts((hit - late) / 0.15));
+                let corners = if heavy { 14 } else { 10 };
+                hoop(
+                    c,
+                    w.hit(),
+                    wide,
+                    corners,
+                    0.0,
+                    0.075 * big.sqrt() * (0.3 + 0.7 * there),
+                    lit(TEAL.mix(&PALE, 0.5 * there), 2.4 * there),
+                );
             }
+        }
+        let there = fades(hit, 0.12);
+        if there > 0.0 {
+            c.spot(true, w.hit(), 0.17 * big.sqrt(), lit(PALE, 1.8 * there));
+            let out = bursts(hit / 0.12) * 0.24 * big.sqrt();
+            fan(
+                c,
+                w.hit(),
+                -w.ahead(1.0),
+                if heavy { 5 } else { 3 },
+                2.4,
+                (out * 0.5, out + 0.09),
+                0.065 * big.sqrt(),
+                lit(TEAL, 3.0 * there),
+            );
         }
     }
 }
 
-/// Pointed in front, drawn out behind, and white inside.
-fn slug(c: &mut Canvas, w: &Way, part: f32, big: f32) {
-    let at = w.at(part);
-    let tail = w.at((part - 0.42 * big / w.long()).max(0.0));
-    let tip = at + w.ahead(part) * 0.09 * big;
-    c.ray(at, tail, 0.17 * big, lit(TEAL, 2.4));
-    c.ray(at, tip, 0.17 * big, lit(TEAL, 2.4));
-    c.ray(at, at.lerp(tail, 0.6), 0.08 * big, lit(LinearRgba::WHITE, 3.0));
-    c.spot(true, at, 0.13 * big, lit(TEAL, 1.0));
+/// A round bead, white inside, that pushes a bow of light before it, and echoes behind it that get smaller: one beat
+/// and its rest. The heavy one is a ring that turns round its bead, with two bows.
+fn bolt(c: &mut Canvas, w: &Way, part: f32, big: f32) {
+    let (at, ahead) = (w.at(part), w.ahead(part));
+    let across = ahead.cross(Vec3::Y).normalize_or(Vec3::X);
+    let gone = w.long() * part;
+    let heavy = big > 1.2;
+    let throb = 1.0 + 0.18 * (part * 3.0 * TAU).sin();
+    c.spot(true, at, 0.14 * big * throb, lit(TEAL, 1.5));
+    c.spot(true, at, 0.065 * big * throb, lit(PALE, 3.4));
+    for k in 1..if heavy { 5 } else { 4 } {
+        let back = 0.115 * big.sqrt() * k as f32;
+        if back < gone {
+            let left = 1.0 - k as f32 / 5.0;
+            c.spot(true, at - ahead * back, 0.075 * big.sqrt() * left, lit(TEAL.mix(&PALE, 0.4 * left), 3.0 * left));
+        }
+    }
+    for k in 0..if heavy { 2 } else { 1 } {
+        let (front, half) = ((0.10 + 0.08 * k as f32) * big.sqrt(), (0.135 + 0.05 * k as f32) * big.sqrt() * throb);
+        let point = |i: usize| {
+            let x = i as f32 / 3.0 - 1.0;
+            let light = lit(TEAL.mix(&PALE, 0.5), 2.4 * (1.0 - 0.75 * x * x) / (1.0 + k as f32));
+            (at + ahead * (front - half * 1.15 * x * x) + across * (half * x), 0.045 * (1.0 - 0.7 * x * x), light)
+        };
+        c.glow(6, point);
+    }
+    if heavy {
+        hoop(c, at, 0.13 * throb, 8, part * 5.0, 0.05, lit(PALE, 2.2));
+    }
 }
 
 /// The gatling: needles, thin and long, so many that they are a stream, and a tongue of flame that never rests.
@@ -415,9 +473,7 @@ fn keg(c: &mut Canvas, w: &Way, t: f32) {
     }
     let hit = t - w.time;
     if hit >= 0.0 {
-        let there = fades(hit, 0.12);
-        c.stamp(true, Look::Star, w.hit(), 0.42, w.luck * PI, lit(FIRE, 2.8 * there));
-        puff(c, w.hit() + Vec3::Y * 0.1, 0.30, w.odd(3), (hit, 0.5), SMOKE);
+        puff(c, w.hit() + Vec3::Y * 0.15, 0.36, w.odd(3), (hit - 0.05, 0.5), SMOKE);
         // the powder: a crackle here, a crackle there
         for i in 0..3 {
             let beat = (hit * 18.0) as u32 + 7 * i;
@@ -425,6 +481,18 @@ fn keg(c: &mut Canvas, w: &Way, t: f32) {
             c.stamp(true, Look::Star, at, 0.12, w.odd(beat) * PI, lit(GOLD, 3.2 * (1.0 - hit / 0.6) * (1.0 - (hit * 18.0).fract())));
         }
     }
+}
+
+/// A keg that hits somebody goes off, too: small, but with all that belongs to it.
+fn breaks_open(fx: &mut Effects, at: Vec3) {
+    let way = Way { from: at, to: at, bend: Vec3::ZERO, time: 0.0, luck: fx.chance() };
+    fx.show(0.5, move |c, part| {
+        staves(c, &way, part * 0.7, 0.38);
+        let there = fades(part, 0.5);
+        c.ring(true, at.with_y(at.y.max(OVER)), 0.12 + 0.32 * bursts(part * 2.0), 0.08, lit(FIRE, 2.0 * there));
+    });
+    fx.flames(at, 1, 0.30, FIRE);
+    fx.sparks(at, 3, 2.0, GOLD);
 }
 
 /// The burning end of a fuse.

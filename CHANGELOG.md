@@ -38,6 +38,8 @@ that of its release.
 - **The first bombs have a character of their own, too.** A new mortar throws iron balls with a burning fuse,
   later shells that wind two threads round each other, and heavy ones that leave rings in the air and a mushroom
   of smoke. Clusters whirl and crack like fireworks, and Sleepers come down on small parachutes.
+- **The pulse gun has a pulse.** Its beads of light push a bow before them and ring twice where they strike.
+  Powder kegs burst when they hit.
 
 ### Changed
 
