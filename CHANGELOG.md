@@ -43,6 +43,7 @@ that of its release.
 
 ### Changed
 
+- Drones shoot from their guns, each level in its own way, and their bombs burst in a green ring.
 - **Towers take aim.** Their barrels follow the next target up and down too while they load, and every
   shot, beam, bomb and mine leaves the right barrel along it. Guns side by side, the three of the Trident, the
   five of the Hydra and the three rays of the Prism each turn to a target of their own, and drones look at theirs.

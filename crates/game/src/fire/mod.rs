@@ -172,6 +172,10 @@ pub fn own_burst(b: &Battle, fx: &mut Effects, n: usize) -> bool {
     if matches!(b.events.get(n + 1), Some(Event::Fired { tower, at: goal }) if *goal == at && is(*tower, &|t| t.kind == Tower::Flak)) {
         return true;
     }
+    if drones::dropped(&b.sim, at, radius) {
+        drones::bombed(fx, world(at, if high { HIGH } else { 0.05 }), radius);
+        return true;
+    }
     // and of who dies burning by a powder keg before it blows up
     let kegs = b.sim.towers.iter().any(|t| t.stats.ending == Some(Ending::PowderKeg));
     let keg = kegs && b.events[..n].iter().any(|e| matches!(e, Event::Died { at: dead, .. } if *dead == at));

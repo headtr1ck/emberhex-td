@@ -100,6 +100,9 @@ fn a_shot_of_a_drone_is_cheap() {
         g.change::<Battle>().paused = true;
         let (bits, shows) = cost(&mut g, |fx, b| {
             let d = &b.sim.drones[0];
+            if look == (TOP, 2) {
+                return fire::drones::bombed(fx, world(d.at, 0.05), 0.75);
+            }
             fire::drones::fires(fx, &b.sim, d, Transform::from_translation(world(d.at, 1.1)), world(d.at + Pos::new(0.6, 0.0), 0.15));
         });
         println!("drone {look:?}: {bits} bits, {shows} shows");
