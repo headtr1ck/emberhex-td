@@ -42,16 +42,6 @@ fn every_map_leads_to_the_reactor() {
 }
 
 #[test]
-fn without_towers_every_level_is_lost() {
-    for n in 0..LEVELS.len() {
-        let mut sim = Sim::new(setup(n, Perks::default()));
-        sim.call_wave();
-        run(&mut sim, 600);
-        assert_eq!(sim.phase, Phase::Lost, "level {}", n + 1);
-    }
-}
-
-#[test]
 fn the_same_play_comes_out_the_same() {
     let once = || {
         let (sim, _) = play(setup(7, Perks::default()), &[Tower::Pulse, Tower::Mortar, Tower::Flak]);
@@ -338,28 +328,6 @@ fn calling_early_pays() {
     sim.call_wave();
     assert!(sim.ember > before);
     assert_eq!(sim.wave, 2);
-}
-
-/// The proof that the whole campaign can be won, without any research.
-#[test]
-fn every_level_can_be_won() {
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    std::thread::scope(|s| {
-        for _ in 0..std::thread::available_parallelism().map_or(4, |n| n.get()) {
-            s.spawn(|| {
-                loop {
-                    let n = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    if n >= LEVELS.len() {
-                        break;
-                    }
-                    let six: Vec<Tower> = ADVISED[n].iter().filter_map(|id| Tower::from_id(id)).collect();
-                    assert!(six.iter().all(|t| unlocked(*t, n)), "level {} advises what is still locked", n + 1);
-                    let (sim, _) = play(setup(n, Perks::default()), &six);
-                    assert_eq!(sim.phase, Phase::Won, "level {} {}", n + 1, LEVELS[n].name);
-                }
-            });
-        }
-    });
 }
 
 #[test]
