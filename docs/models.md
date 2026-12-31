@@ -21,6 +21,10 @@ Built with `make()`. Named points (`pivot()`), all optional except `head` for to
 
 `level_…` points can also be `head_level_2` or `barrels_level_2` and so on, where they move with those.
 
+Also known: `spin_level_N`; `spin_0`, `spin_1`, … for rotors; `fire` for flames shown only while firing; and
+`drone_N` for parked drones, hidden while the real ones fly. The spin of `tesla` holds only its lightning,
+which the game lets flicker.
+
 | Id | What it is |
 |---|---|
 | `pulse` | Fast twin gun, the basic tower |

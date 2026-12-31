@@ -1,6 +1,6 @@
 # Design
 
-*Draft, to be agreed on before the game is built. All numbers are starting points for playtesting.*
+*What the game is and why. The numbers live in `crates/sim/src/kinds.rs`; the balance is measured, see below.*
 
 ## The game
 
@@ -15,7 +15,7 @@ feeding grounds, and your reactor burns refined ember, so they come for it in wa
 
 ## The map
 
-A grid of hexagons, about 8 across and 15 down. A hex is one of these:
+A grid of hexagons, 9 across and 17 down. A hex is one of these:
 
 | Hex | Build on it? | Do walkers cross it? |
 |---|---|---|
@@ -46,14 +46,24 @@ These four are enough for both kinds of mission, and for mixing them:
 
 | Tower | Job | Final forms (pick one) |
 |---|---|---|
-| **Pulse turret** | Cheap, fast, hits air and ground | Minigun, or long-range railgun |
-| **Mortar** | Slow, splash damage, ground only | One huge shell, or cluster bombs |
-| **Cryo emitter** | Slows enemies | Freezes solid, or makes them take more damage |
-| **Laser** | Ignores armour, burns hotter the longer it holds a target | Splits between targets, or one beam that melts bosses |
-| **Relay** | Doesn't attack, boosts the six hexes around it | More range, or faster fire |
+| **Pulse Gun** | Cheap, fast, air and ground, weak against armour | Gatling, or Ember Rounds that burn |
+| **Mortar** | Round blasts from far away, ground only | Siege Shell, or Cluster |
+| **Cryo Emitter** | Slows everything around it | Deep Freeze, or Brittle Cold (more harm from everything) |
+| **Flamethrower** | A short cone through any armour, ground only | Inferno, or Napalm that stays on the ground |
+| **Flak Battery** | Bursts among flyers, air only | Shrapnel, or Wingbreaker that slows |
+| **Railgun** | One shot through everything in a line | Lance across the whole map, or Twin Rails |
+| **Tesla Coil** | Lightning that leaps on and stuns | Storm, or Overload |
+| **Rocket Battery** | Rockets that follow, air and ground | Salvo of six, or one Warhead |
+| **Minelayer** | Mines on the enemies' way | Heavy Mines, or Shock Mines |
+| **Laser** | Burns hotter the longer it holds, ignores armour | Prism (three beams), or Focus for bosses |
+| **Relay** | Doesn't fight, boosts the six hexes around it | Overcharge, or Far Sight |
+| **Toxin Sprayer** | Clouds of poison, ground only | Corrosion of armour, or Plague that spreads |
+| **Drone Pad** | Drones that hunt over a wide area | Swarm of five, or two Hunters |
 
 A tower has three levels, then one of its two final forms. Selling gives back 70% of what was
-spent, so rebuilding a maze has a price.
+spent, or all of it until the next wave begins, so that a mistake costs nothing.
+
+You start with three towers and win the others along the campaign. Six go along on a mission.
 
 ## Enemies
 
@@ -61,52 +71,70 @@ spent, so rebuilding a maze has a price.
 |---|---|
 | **Crawler** | Nothing special |
 | **Skitterer** | Fast: slow it down, or make its way longer |
-| **Shellback** | Armoured: small hits hardly hurt it |
-| **Swarm** | Many at once: splash damage |
+| **Swarmling** | Many at once: blasts, fire and lightning |
+| **Shellback** | Armour: small shots hardly hurt it |
 | **Spore** | Flies: a maze doesn't help |
+| **Manta** | Flies fast, and has armour |
 | **Mender** | Heals those around it: kill it first |
-| **Burrower** | The boss |
+| **Brood Mother** | Bursts into six swarmlings: mind where |
+| **Wraith** | Immune to energy, can't be slowed |
+| **Magmite** | Immune to fire, resists poison, has armour |
+| **The Burrower** | Boss. Dives, and can't be hit below ground |
+| **The Queen** | Boss. Flies, and drops spores all the way |
+| **The Titan** | Last boss. Its stamps knock out the towers near it |
+
+Armour comes off every solid shot and half of it off a blast; energy, fire and poison ignore it.
 
 ## A mission
 
 1. You see the map, the enemies' way and what the first wave is made of, and build in your own time.
-2. 10 to 15 waves. Your collectors recover the ember from every creature killed, and the fabricator
+2. 6 to 20 waves. Your collectors recover the ember from every creature killed, and the fabricator
    builds towers from it: ember is the money, and larger creatures hold more. Calling a wave early
    earns extra.
 3. Every enemy that gets through costs reactor integrity. At zero the mission is lost.
-4. The integrity left at the end gives one to three stars.
+4. Lose no more than 2 of 20 integrity for three stars, no more than 10 for two.
 
-You can build while paused, and play at normal or double speed.
+You can build while paused, and play at one, two or three times the speed.
 
 ## The campaign
 
-Stars buy small, permanent upgrades. Each mission has its own reason to play differently:
+Fifty levels in five sectors of ten, on fifteen maps, three to a sector: the Violet Canyons, the
+Ice Shelf, the Poison Marsh, the Ember Fields and the Hive. Nearly every level brings something
+new or puts a known thing in a new place, and says so in one line before it begins. Every tenth is
+a boss.
 
-| # | Kind | What makes it different |
-|---|---|---|
-| 1 | Canyon | Learning to build |
-| 2 | Canyon | A long bend: one good spot covers the path twice |
-| 3 | Open field | Learning to build a maze |
-| 4 | Open field | First flyers: the maze isn't enough |
-| 5 | Canyon | Shellbacks, and few places to build |
-| 6 | Mixed | A canyon that opens into a field |
-| 7 | Open field | Two entrances |
-| 8 | Canyon | Two paths that cross |
-| 9 | Open field | Lots of rock, little ember |
-| 10 | Mixed | The Burrower |
+Stars buy research: ten small improvements in five steps each, which can be taken back and spent
+anew at any time. Every level can be won without any.
 
-An endless mode comes later.
+## Balance
+
+It is measured, not guessed:
+
+- `bench` puts each tower alone against each enemy and prints the harm it does for its price. Each
+  should be the best at something, and none at everything.
+- A scripted player that knows all numbers (`crates/sim/src/bot.rs`) plays each level with many
+  loadouts. `balance` finds how strong the creatures may be before it loses, and sets the level to
+  a part of that: 45% in the first, rising to over 80% in the last.
+- A careless player that builds anything anywhere should win the first levels mostly, and the later
+  ones hardly ever.
+- A test plays all fifty levels with the scripted player and no research, and fails if one is lost.
 
 ## Touch
 
-- Tap a hex to see the towers you can put there. Pick one to see its range and the enemies' new
-  way, and tap again to confirm.
-- Tap a tower to upgrade or sell it.
-- A wrong tap never costs anything.
+One control for everything, the **bloom**:
+
+- Touch a hex and it blooms: your six towers open round it like petals, each with its price.
+- Slide onto a petal to see how far that tower reaches, and the way the enemies would take. Let go
+  to build it. Slide back to the middle and let go, and nothing has happened.
+- Whoever would rather tap: let go at once and the petals stay open. Touch one to build.
+- A tower blooms the same way: upgrade at the top (the two final forms side by side), sell and aim
+  at the bottom.
+
+The petals are larger than the hexes, so that a thumb can hit them, and always stay on the screen.
 
 ## The look
 
-Simple 3D seen from a fixed, tilted camera. Dark violet rock. Cyan for everything of yours, orange
+3D seen from a fixed, tilted camera. Dark rock, in the colour of its sector. Cyan for everything of yours, orange
 for everything hostile, so a glance tells you what is a threat.
 
 Towers and creatures are modelled by scripts in `tools/models`, run in Blender without a window.
@@ -123,20 +151,13 @@ Each writes a glTF file for the game and pictures to judge it by.
   and balance can be tested without a screen, and scripted players can check that a mission can be
   won but isn't trivial.
 - `crates/game`: what you see and touch, with Bevy.
-- Missions are data files: the map, the waves, the starting money, the towers allowed.
-
-## Steps
-
-1. **Bevy on the phone.** The touch test runs well on a Pixel 9 Pro.
-2. **First playable.** Two small maps, one canyon and one open field. Pulse turret, mortar and
-   cryo emitter with three levels each; crawler, skitterer and spore; ten waves. Plain shapes, no
-   sound. *Is it fun?* If not, change it before adding more.
-3. **The full set.** All towers with their final forms, all enemies, sound and effects.
-4. **The campaign.** Ten missions, stars, upgrades, saved games.
-5. **Endless mode.**
+- All that glows, burns or hovers is drawn into two meshes made anew each frame
+  (`crates/game/src/canvas.rs`): however much happens, that is two things to draw.
+- Sounds, music, icons and interface pictures come from scripts in `tools`, like the models.
 
 ## Still open
 
-- The name
-- Whether towers need power from the reactor, so that not everything can run at once. Left out
-  until the basics have been played.
+- How it runs on the phone: so far it has only been measured on a desktop computer (300 creatures
+  at 250 frames a second). Shadows and smooth edges therefore start switched off on Android.
+- An endless mode.
+- Whether the difficulty that suits the scripted player also suits people.
