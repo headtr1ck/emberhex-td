@@ -68,16 +68,18 @@ class Ink:
         verts = [(middle[0] + r * math.cos(2 * math.pi * i / parts), middle[1] + r * math.sin(2 * math.pi * i / parts), z) for r, z in ((r0, z0), (r1, z1)) for i in range(parts)]
         self.add(verts, [(*colour, a0)] * parts + [(*colour, a1)] * parts, [(i, (i + 1) % parts, parts + (i + 1) % parts, parts + i) for i in range(parts)])
 
-    def body(self, bm, colour, bright=1.0, alpha=(0.30, 0.95), low=None):
+    def body(self, bm, colour, bright=1.0, alpha=(0.30, 0.95), pale=0.35):
         """A thing as a ghost: its edges against what is behind it shine, its middle is thin."""
         bm.normal_update()
         bm.verts.index_update()
         tones = []
+        low, high = min(v.co.z for v in bm.verts), max(v.co.z for v in bm.verts)
         for v in bm.verts:
             look = (EYE - v.co).normalized()
             rim = (1 - abs(v.normal.dot(look))) ** 1.4
             lit = 0.13 + 0.80 * rim + 0.55 * max(0, v.normal.dot(LAMP)) ** 1.5
-            tones.append((*[min(1, c * lit * bright + 0.35 * rim * rim) for c in colour], alpha[0] + (alpha[1] - alpha[0]) * min(1, rim + 0.25 * max(0, v.normal.z))))
+            lit *= 0.45 + 0.75 * min(1, (v.co.z - low) / max(0.05, (high - low) * 0.7))  # it stands on the light and fades towards it
+            tones.append((*[min(1, c * lit * bright + pale * rim * rim) for c in colour], alpha[0] + (alpha[1] - alpha[0]) * min(1, rim + 0.25 * max(0, v.normal.z))))
         self.add([v.co.copy() for v in bm.verts], tones, [tuple(v.index for v in f.verts) for f in bm.faces])
 
     def object(self, name, stuff, parent, at=(0, 0, 0)):
@@ -292,7 +294,7 @@ def stasis(root, moves):
     moves(walker.object("stasis_walker", "ghost", root), comes)
 
 
-def bolt(ink, a, b, chance, colour, wide=0.0036, high=0.045, parts=9):
+def bolt(ink, a, b, chance, colour, wide=0.0036, high=0.040, parts=9):
     a, b = Vector(a), Vector(b)
     way = []
     for i in range(parts + 1):
@@ -318,11 +320,11 @@ def surge(root, moves):
     lines.object("surge_field", "glow", root)
     veil.object("surge_ground", "veil", root)
     bodies = Ink()
-    bodies.body(model("reactor", 1500, None, 0, 0.150, (0, 0, 0.003)), linear("ff8a10"), 1.35, (0.72, 1.0))
+    bodies.body(model("reactor", 1500, None, 0, 0.150, (0, 0, 0.003)), linear("ffa21c"), 1.0, (0.70, 1.0), 0.10)
     kinds = ["tesla", "laser", "pulse", "cryo", "pulse", "tesla"]
     for i, at in enumerate(places):
         away = math.atan2(-at[0], at[1])
-        bodies.body(model(kinds[i], 560, None, away, 0.150, (*at, 0.003)), linear("ff8a10"), 1.1, (0.62, 1.0))
+        bodies.body(model(kinds[i], 560, None, away, 0.150, (*at, 0.003)), linear("ff9410"), 0.62, (0.60, 1.0), 0.06)
     bodies.object("surge_towers", "ghost", root)
     chance = random.Random(21)
     top = (0, 0, 0.205)
@@ -331,7 +333,7 @@ def surge(root, moves):
         ink, shine = Ink(), Ink()
         for i, at in enumerate(places):
             if (i + n) % 2 == 0 or n == 3:
-                bolt(ink, top, (at[0], at[1], 0.115), chance, white if (i + n) % 3 else gold)
+                bolt(ink, top, (at[0], at[1], 0.085), chance, white if (i + n) % 3 else gold)
                 shine.ring(0.0, 0.055, 0.008, gold, 0.8, 0.0, 20, at)
         shine.ring(0.0, 0.10, 0.009, gold, 0.7, 0.0, 28)
 

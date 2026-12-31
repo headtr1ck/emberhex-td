@@ -696,6 +696,15 @@ def overhead():
         if i % 5 == 2:
             continue
         button(m, 0.028 if i % 5 == 0 else 0.018, chance.choice(["gold", "cyan", "gold_dim", "cyan_dim", "cyan"]))
+    front = a.y - 0.0012
+    words("WATCH YOUR HEAD", frame((0, front, a.z + 0.004), (1, 0, 0), (0, 0, 1)), 0.030)
+    for side in (-1, 1):
+        for i in range(7):
+            x = side * (0.20 + 0.028 * i)
+            bm = bmesh.new()
+            bm.faces.new([bm.verts.new((x + dx, front, a.z + 0.004 + dz)) for dx, dz in ((-0.013, -0.014), (0.001, -0.014), (0.013, 0.014), (-0.001, 0.014))])
+            put(bm, "yellow", smooth=None)
+        bolts([(side * x, a.y, a.z + 0.004) for x in (0.155, 0.41, 0.47, 0.53)], (0, -1, 0), 0.008)
     words("AIR", frame((-1.31 + 0.105 * 12, a.y - 0.002, a.z + 0.03), (1, 0, 0), (0, 0, 1)), 0.035)
     for side in (-1, 1):
         beam((side * 1.36, a.y, a.z + 0.06), (side * 1.55, 0.6, 2.84), 0.09, 0.09, (0, 0, -1))
@@ -781,12 +790,12 @@ def plant(at):
 
 
 def note(at, lines, turn=0.0):
-    at = at @ Matrix.Rotation(turn, 4, "Z")
+    at = at @ Matrix.Rotation(turn, 4, "Z") @ Matrix.Diagonal((1.5, 1.5, 1.0, 1))
     bm = bmesh.new()
     bm.faces.new([bm.verts.new(p) for p in ((-0.034, -0.034, 0.009), (0.034, -0.034, 0.012), (0.034, 0.034, 0.002), (-0.034, 0.034, 0.002))])
     put(bm, "paper", at, smooth=None, dense=1.6)
     for i, text in enumerate(lines):
-        words(text, at @ Matrix.Translation((0, 0.016 - 0.019 * i, 0.008 - 0.002 * (i == 0) * 3)), 0.016, "ink")
+        words(text, at @ Matrix.Translation((0, 0.014 - 0.024 * i, 0.004 + 0.0045 * i)) @ Matrix.Rotation(-0.12, 4, "X"), 0.022, "ink")
 
 
 def of_the_station():
@@ -799,7 +808,7 @@ def of_the_station():
     m = Matrix.Translation((TABLE.x, TABLE.y, TABLE.z - 0.0035)) @ Matrix.Rotation(math.radians(38), 4, "Z") @ Matrix.Translation((0, 0.468, 0))
     mug(m @ Matrix.Rotation(math.radians(-60), 4, "Z"), True)
     plant(Matrix.Translation(on(-1, 10.3, 6, 0.30).translation))
-    note(on(1, 11.4, 3, 0.80, 0.030), ["4012", "+ 1"], 0.12)
+    note(on(1, 11.6, 3, 0.80, 0.030), ["4012", "+ 1"], 0.12)
     now["group"] = "room"
 
 
@@ -834,6 +843,17 @@ def lights():
 
     # the sun beside the giant, low and gold, through the right half of the window
     area((6.4, 7.5, 4.6), (-0.5, -1.6, 1.0), 1.0, (1.0, 0.62, 0.30), 4200, 60)
+    # (but not onto the table and the desk before the window, where words and holograms have to be read)
+    at, to = Vector((6.4, 7.5, 4.6)), Vector((0, -0.05, 0.85))
+    middle = to.lerp(at, 0.45)
+    along = Vector((0, 1, -0.16)).normalized()
+    side = along.cross(at - to).normalized()
+    bm = bmesh.new()
+    bm.faces.new([bm.verts.new(middle + along * a + side * b) for a, b in ((-1.15, -0.42), (1.15, -0.42), (1.15, 0.42), (-1.15, 0.42))])
+    mesh = bpy.data.meshes.new("card")
+    bm.to_mesh(mesh)
+    card = bpy.data.objects.new("card", mesh)
+    scene.collection.objects.link(card)
     # the sky and the violet ground
     sky = area((0, 4.5, 3.4), (0, -2, 1.0), 5.0, (0.26, 0.32, 1.0), 150)
     sky.visible_glossy = False  # (or the table and the desks shine like water, with words lying over them)
@@ -1297,7 +1317,7 @@ def main():
     baked = bake(whole, [], 64 if quick else 260)
     np.save(CACHE / "baked.npy", baked)
     for o in list(bpy.data.objects):
-        if o.type in ("LIGHT", "CAMERA") or o is unseen:
+        if o.type in ("LIGHT", "CAMERA") or o is unseen or o.name == "card":
             bpy.data.objects.remove(o)
 
     scene.world = None

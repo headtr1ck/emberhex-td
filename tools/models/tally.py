@@ -31,7 +31,7 @@ body, face = [], []
 # ── the skeleton: where each part turns, and what it hangs from ──
 
 HOOP, INNER, ROD = 0.405, 0.352, 0.322  # corners of the abacus; how far its bars and the rods with the beads are from the middle
-SHOULDER, ELBOW, WRIST = Vector((0, -0.32, 2.72)), Vector((0.34, -0.40, 2.40)), Vector((0, -0.07, 2.105))
+SHOULDER, ELBOW, WRIST = Vector((0, -0.32, 2.72)), Vector((-0.34, -0.40, 2.40)), Vector((0, -0.07, 2.105))
 PIVOTS = {
     "root": (None, Vector((0, 0, 0))),
     "arm_1": ("root", SHOULDER),
@@ -251,34 +251,6 @@ def mask():
         p, normal = on(side * 0.082, 0.146, 0.001)
         part(rings([(-0.004, 0.0065), (0.004, 0.0065), (0.005, 0.005)], 10), "steel", "core", at=Matrix.Translation(p) @ normal.to_track_quat("Z", "Y").to_matrix().to_4x4())
 
-    # what its voice comes from: a row of slits under the eye, higher in the middle, each with a bar of light in it
-    count = 20
-    for b in range(BARS):
-        u = (b - (BARS - 1) / 2) / ((BARS - 1) / 2)
-        x0, half, high = u * SPREAD, 0.0066, slit(u)
-        z0 = voice_line(x0)
-        rows = []
-        for w, lift in ((0.0012, 0.0004), (0.0004, 0.0022), (-0.0010, 0.0004)):
-            ring = []
-            for i in range(count):
-                a = 2 * math.pi * (i + 0.5) / count
-                x, z = (half + w) * math.cos(a), (half + w) * math.sin(a)
-                ring.append(on(x0 + x, z0 + z + (high - half) * (1 if z > 0 else -1), lift)[0])
-            rows.append(ring)
-        for start, end, material in ((0, 2, "steel"), (2, 3, "black")):
-            bm = bmesh.new()
-            made = [[bm.verts.new(p) for p in ring] for ring in (rows[start : end + 1] if end < 3 else rows[2:])]
-            for a, c in zip(made, made[1:]):
-                for i in range(count):
-                    bm.faces.new((a[i], a[(i + 1) % count], c[(i + 1) % count], c[i]))
-            if material == "black":
-                bm.faces.new(made[-1])
-            for f in bm.faces:
-                f.normal_update()
-                if f.normal.y < 0:
-                    f.normal_flip()
-            part(bm, material, "core", keep=True)
-
     def ribbon(points, wide, material, lift=0.0012):
         """A flat band on the mask, for cracks and marks."""
         bm = bmesh.new()
@@ -315,12 +287,7 @@ def voice_line(x, curve=1.0):
     return -0.1570 + curve * 2.0 * x * x
 
 
-BARS, SPREAD = 9, 0.068
-
-
-def slit(u):
-    """Half the height of a slit, u from -1 to 1 along the row."""
-    return 0.0118 + 0.0092 * (1 - u * u)
+BARS, SPREAD = 7, 0.063
 
 
 def features(on):
@@ -498,35 +465,43 @@ def features(on):
         blocks.append((o, {"brows": lambda p: swing(p, 0.030, 0.006, 0.003), "smile": lambda p: swing(p, 0.007, -0.004, 0.002), "sad": lambda p: swing(p, 0.004, 0.024, 0.004), "blink": lambda p: swing(p, -0.006, 0.0, 0.0), "round": lambda p: swing(p, 0.008, 0.0, 0.001)}))
 
     def bars():
-        glow = (1.0, 1.0, 1.0)
+        """Lights in a row, that are dots when it is silent and rise and fall as bars when it speaks."""
+        r = 0.0062
         for b in range(BARS):
             u = (b - (BARS - 1) / 2) / ((BARS - 1) / 2)
             x0 = u * SPREAD
-            half = 0.0036
-            high = 0.0040 + 0.0035 * (1 - u * u)
             z0 = voice_line(x0)
             y = on(x0, z0)[0].y
+            smile, sad = 0.0120 * (u * u - 0.35), -0.0170 * (u * u - 0.35)
+            hole = bmesh.new()
+            f = hole.faces.new([hole.verts.new(on(x0 + 0.0088 * math.cos(a), z0 + 0.0088 * math.sin(a), 0.0014)[0]) for a in (2 * math.pi * k / 16 for k in range(16))])
+            f.normal_update()
+            if f.normal.y < 0:
+                f.normal_flip()
+            o = part(hole, "black", "core", into=face, keep=True)
+            blocks.append((o, {"smile": lambda p, d=smile: Vector((0, 0.0006, d)), "sad": lambda p, d=sad: Vector((0, 0.0006, d))}))
             bm = bmesh.new()
-            shape = [(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)]
-            low = [bm.verts.new(EYE + Vector((x0 + half * sx, y - 0.002, z0 + high * sz))) for sx, sz, _ in shape]
-            top = [bm.verts.new(EYE + Vector((x0 + half * 0.8 * sx, y + 0.0052, z0 + high * 0.86 * sz))) for sx, sz, _ in shape]
-            for i in range(4):
-                bm.faces.new((low[i], low[(i + 1) % 4], top[(i + 1) % 4], top[i]))
-            bm.faces.new(top)
-            o = part(bm, "voice", "core", False, into=face, tint=lambda p, y=y: glow if (p - EYE).y > y else [c * 0.45 for c in glow])
+            rim = [(x0 + r * k * math.cos(a), y + lift, z0 + r * k * math.sin(a)) for k, lift in ((1.0, -0.001), (1.0, 0.0035), (0.74, 0.0058)) for a in (2 * math.pi * (n + 0.5) / 14 for n in range(14))]
+            points = [bm.verts.new(EYE + Vector(p)) for p in rim]
+            for row in (0, 14):
+                for n in range(14):
+                    m = (n + 1) % 14
+                    bm.faces.new((points[row + n], points[row + m], points[row + 14 + m], points[row + 14 + n]))
+            bm.faces.new(points[28:])
+            o = part(bm, "voice", "core", True, into=face, tint=lambda p, y=y: (1.0,) * 3 if (p - EYE).y > y + 0.005 else (0.55,) * 3)
 
-            def tall(p, k, dx=0.0, dz=0.0, x0=x0, z0=z0, thin=0.0):
+            def bar(p, long, dz=0.0, thin=0.0, x0=x0, z0=z0):
                 d = p - EYE
-                return Vector((dx - (d.x - x0) * thin, 0, (d.z - z0) * k + dz))
+                return Vector((-(d.x - x0) * thin, 0, (long if d.z > z0 else -long) - (d.z - z0) * thin + dz))
 
             middle = 1 - u * u
             blocks.append((o, {
-                "open": lambda p, m=middle, t=tall: t(p, (0.3 + 1.75 * m) if m > 0.2 else 0.9),
-                "wide": lambda p, m=middle, t=tall, u=u: t(p, 1.7 - 1.3 * m, 0.0, 0.0),
-                "round": lambda p, m=middle, t=tall, u=u: t(p, (1.75 if m > 0.6 else -0.45)),
-                "smile": lambda p, t=tall, u=u: t(p, 0.15, 0.0, 0.0085 * (u * u - 0.35)),
-                "sad": lambda p, t=tall, u=u: t(p, -0.10, 0.0, -0.0120 * (u * u - 0.35)),
-                "brows": lambda p, m=middle, t=tall: t(p, 0.25 * m),
+                "open": lambda p, m=middle, t=bar: t(p, 0.0035 + 0.0125 * m),
+                "wide": lambda p, m=middle, t=bar: t(p, 0.0100 - 0.0085 * m),
+                "round": lambda p, m=middle, t=bar: t(p, 0.0125) if m > 0.8 else t(p, 0.0, 0.0, 0.35),
+                "smile": lambda p, t=bar, d=smile: t(p, 0.0006, d),
+                "sad": lambda p, t=bar, d=sad: t(p, 0.0, d),
+                "brows": lambda p, m=middle, t=bar: t(p, 0.0022 * m),
             }))
 
     iris()
@@ -625,8 +600,8 @@ def arm():
         for z in (-1, 1):
             part(rings([(long * 0.98 * z, r * 0.55), (long * 1.16 * z, r * 0.5)], 12), "brass", bone, at=m)
 
-    joint(SHOULDER, (0.3, 1, 0), "root", 0.042, 0.040)
-    joint(ELBOW, (0.2, 1, 0), "arm_1", 0.040, 0.046)
+    joint(SHOULDER, (-0.3, 1, 0), "root", 0.042, 0.040)
+    joint(ELBOW, (-0.2, 1, 0), "arm_1", 0.040, 0.046)
     joint(WRIST, (0, 1, 0.0), "neck", 0.030, 0.036, "steel")
     for a, b, bone, material in ((SHOULDER, ELBOW, "arm_1", "ceramic"), (ELBOW, WRIST, "arm_2", "ceramic")):
         along = b - a
@@ -638,20 +613,20 @@ def arm():
         for k in (0.062, long - 0.090):
             part(rings([(k, 0.031 * r), (k + 0.012, 0.031 * r)], 14), "dark", bone, at=m)
     # a cable that goes along it, held with tape
-    side = Vector((0.030, 0.042, 0.022))
-    way = [SHOULDER + Vector((0.03, 0.05, 0.03)), SHOULDER.lerp(ELBOW, 0.35) + side, SHOULDER.lerp(ELBOW, 0.8) + side, ELBOW + Vector((0.060, 0.055, 0.010)), ELBOW + Vector((0.050, 0.055, -0.060)), ELBOW.lerp(WRIST, 0.35) + Vector((0.022, 0.045, -0.030)), ELBOW.lerp(WRIST, 0.75) + Vector((0.020, 0.040, -0.030)), WRIST + Vector((0.045, 0.030, 0.0)), Vector((0.05, -0.02, 2.035))]
+    side = Vector((-0.030, 0.042, 0.022))
+    way = [SHOULDER + Vector((-0.03, 0.05, 0.03)), SHOULDER.lerp(ELBOW, 0.35) + side, SHOULDER.lerp(ELBOW, 0.8) + side, ELBOW + Vector((-0.060, 0.055, 0.010)), ELBOW + Vector((-0.050, 0.055, -0.060)), ELBOW.lerp(WRIST, 0.35) + Vector((-0.022, 0.045, -0.030)), ELBOW.lerp(WRIST, 0.75) + Vector((-0.020, 0.040, -0.030)), WRIST + Vector((-0.045, 0.030, 0.0)), Vector((-0.05, -0.02, 2.035))]
 
     def held(p):
         if (p - SHOULDER).length < 0.075:
             return {"root": 1.0}
         k = (p - ELBOW).dot((SHOULDER - ELBOW).normalized()) - (p - ELBOW).dot((WRIST - ELBOW).normalized())
         k = min(1.0, max(0.0, 0.5 + k / 0.16))
-        far = min(1.0, max(0.0, (2.17 - p.z) / 0.07)) if p.x < 0.2 else 0.0
+        far = min(1.0, max(0.0, (2.17 - p.z) / 0.07)) if abs(p.x) < 0.2 else 0.0
         w = {"arm_1": k * (1 - far), "arm_2": (1 - k) * (1 - far), "neck": far}
         return {a: b for a, b in w.items() if b > 0.001}
 
     part(cable(way, 0.0085, 8, 5), "rubber", held)
-    for k, bone, a, b, shift in ((0.55, "arm_1", SHOULDER, ELBOW, side * 0.4), (0.55, "arm_2", ELBOW, WRIST, Vector((0.010, 0.018, -0.012)))):
+    for k, bone, a, b, shift in ((0.55, "arm_1", SHOULDER, ELBOW, side * 0.4), (0.55, "arm_2", ELBOW, WRIST, Vector((-0.010, 0.018, -0.012)))):
         along = b - a
         m = Matrix.Translation(a.lerp(b, k) + shift) @ along.to_track_quat("Z", "Y").to_matrix().to_4x4()
         part(rings([(-0.016, 0.046), (0.016, 0.046)], 14), "tape", bone, at=m)

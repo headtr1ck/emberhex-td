@@ -508,17 +508,27 @@ def make_view(quick=False):
         o = bpy.data.objects.new("sun", l)
         o.rotation_euler = (-Vector(way)).to_track_quat("-Z", "Y").to_euler()
         scene.collection.objects.link(o)
+        return o
 
     # from the right and a little from behind the planet, low: long shadows, bright edges
-    sun((1.0, 0.02, 0.36), (1.0, 0.72, 0.52), 9.0, 1.5)
+    low = sun((1.0, 0.34, 0.36), (1.0, 0.72, 0.52), 9.0, 1.5)
+    high = sun((1.0, -0.62, 0.45), (1.0, 0.80, 0.62), 7.5, 1.5)
     sun((-0.7, -0.6, 0.6), (0.35, 0.45, 1.0), 0.35, 20)
     ground()
     planet()
+    # (the giant stands so far away that its sun may stand elsewhere: more of its face is lit)
+    for each, names in ((low, ("ground", "ember")), (high, ("Sphere", "Sphere.001", "rings"))):
+        lit = bpy.data.collections.new("lit")
+        for name in names:
+            lit.objects.link(bpy.data.objects[name])
+        each.light_linking.receiver_collection = lit
     dots = 24 if quick else 50
     land = shot("land", (-WIDE, WIDE, LOW, HIGH), dots, 48 if quick else 160)
     for o in list(bpy.data.objects):
         if o.type == "MESH":
             o.hide_render = True
+    low.light_linking.receiver_collection = None
+    high.hide_render = True
     ship()
     boat = shot("ship", SHIP, 60 if quick else 110, 64 if quick else 200)
 
