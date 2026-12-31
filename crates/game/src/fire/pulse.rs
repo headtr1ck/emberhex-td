@@ -38,9 +38,10 @@ pub fn fires(s: &mut Fired) {
     match (t.stats.ending, path(t.form)) {
         (Some(Ending::BulletStorm), _) => {
             let heat = t.heat;
-            // like water from a hose that is swung
-            way.bend = across * (s.sim.ticks as f32 * 0.31).sin() * (0.12 + 0.16 * heat);
-            fx.show(way.time + 0.26, move |c, part| storm(c, &way, part * (way.time + 0.26), heat));
+            // like water from a hose that is swung, and out of both its bundles
+            way.bend = across * (s.sim.ticks as f32 * 0.31).sin() * (0.05 + 0.07 * heat);
+            let ways = [way, Way { from: from - across * 2.0 * side, ..way }];
+            fx.show(way.time + 0.26, move |c, part| storm(c, &ways, part * (way.time + 0.26), heat));
             if luck < 0.5 {
                 casing(fx, foot, from, across);
             }
@@ -59,7 +60,8 @@ pub fn fires(s: &mut Fired) {
             fx.after(way.time, move |fx| breaks_open(fx, way.hit()));
         }
         (Some(_), _) => {
-            way.bend = across * side * 0.9;
+            // its necks stand out like the points of a star: each serpent leaves along its own and winds round
+            way = Way { time: quick + 0.05, ..way }.leaves((from - foot).with_y(0.0).normalize_or(Vec3::X));
             fx.show(way.time + 0.24, move |c, part| serpent(c, &way, part * (way.time + 0.24)));
         }
         _ if t.level < TOP => {
@@ -77,7 +79,6 @@ pub fn fires(s: &mut Fired) {
             fx.show(way.time + 0.6, move |c, part| coal(c, &way, part * (way.time + 0.6)));
         }
         _ => {
-            way.bend = across * side * 1.1;
             fx.show(way.time + 0.2, move |c, part| fork(c, &way, part * (way.time + 0.2)));
         }
     }
@@ -256,13 +257,15 @@ fn casing(fx: &mut Effects, foot: Vec3, from: Vec3, across: Vec3) {
 
 /// Bullet Storm: the stream sways like a jet of water. The hotter it runs the denser and the more golden it is,
 /// and the more petals the flame at its mouth has.
-fn storm(c: &mut Canvas, w: &Way, t: f32, heat: f32) {
+fn storm(c: &mut Canvas, ways: &[Way; 2], t: f32, heat: f32) {
     let colour = PALE.mix(&GOLD, heat);
     for i in 0..2 + (heat * 2.0).round() as u32 {
-        let t = t - 0.022 * i as f32;
-        tongue(c, w, t, i, 0.4 + heat);
+        let (w, t) = (&ways[i as usize % 2], t - 0.022 * i as f32);
+        // (its flame stands along the barrels, however the stream sways)
+        tongue(c, &Way { bend: Vec3::ZERO, ..*w }, t, i, 0.4 + heat);
         jet(c, w, t, i, colour, heat);
     }
+    let w = &ways[0];
     // sparks off whoever stands in it
     let hit = t - w.time;
     let there = fades(hit, 0.24) * heat;
@@ -275,11 +278,16 @@ fn storm(c: &mut Canvas, w: &Way, t: f32, heat: f32) {
     }
 }
 
+/// How a jet of it goes: straight out of the barrel, and it sways only further out.
+fn sways(w: &Way, part: f32) -> Vec3 {
+    w.from.lerp(w.to, part) + w.bend * (6.75 * part * part * (1.0 - part))
+}
+
 /// A piece of it, bent as its way is.
 fn jet(c: &mut Canvas, w: &Way, t: f32, i: u32, colour: LinearRgba, heat: f32) {
     let part = t / w.time;
     let long = (0.42 + 0.14 * heat) / w.long();
-    let point = |k: u32| w.at((part - long * k as f32 / 4.0).clamp(0.0, 1.0));
+    let point = |k: u32| sways(w, (part - long * k as f32 / 4.0).clamp(0.0, 1.0));
     for k in 0..4 {
         if part - long * k as f32 / 4.0 > 0.0 && part - long * (k + 1) as f32 / 4.0 < 1.0 {
             let glow = |k: u32| lit(colour, 3.4 * (1.0 - k as f32 / 4.0).powi(2) + 0.1);
@@ -505,17 +513,26 @@ fn spits(c: &mut Canvas, w: &Way, at: Vec3, t: f32) {
     }
 }
 
-/// Trident: three darts with barbs, from the outside round to where they meet.
+/// Trident: a dart with three points from each of its arms, straight along that, and a shaft of light behind it.
 fn fork(c: &mut Canvas, w: &Way, t: f32) {
-    let flash = fades(t, 0.07);
+    let flash = fades(t, 0.05);
     if flash > 0.0 {
-        fan(c, w.from, w.ahead(0.0), 3, 1.1, (0.0, 0.26), 0.09, lit(TEAL, 2.6 * flash));
+        // (it is over when the dart is out)
+        c.ray(w.from, w.from + w.ahead(0.0) * 0.30, 0.16, lit(TEAL, 2.4 * flash));
+        c.spot(true, w.from, 0.11, lit(PALE, 1.8 * flash));
     }
     let part = t / w.time;
     if (0.0..1.0).contains(&part) {
         let (at, ahead) = (w.at(part), w.ahead(part));
-        barbs(c, at + ahead * 0.10, ahead, 0.34);
-        c.ray(at, w.at((part - 0.55 / w.long()).max(0.0)), 0.06, lit(TEAL, 2.0));
+        let across = ahead.cross(Vec3::Y).normalize_or_zero();
+        // (it unfolds as it flies)
+        let wide = 0.10 * (part * 4.0).min(1.0);
+        for (side, tip) in [(-1.0, 0.10), (0.0, 0.20), (1.0, 0.10)] {
+            let root = at + across * side * wide - ahead * 0.10;
+            c.line(true, at - ahead * 0.16, root, 0.045, lit(TEAL, 2.2), lit(TEAL, 2.6));
+            splinter(c, at + across * side * wide + ahead * tip, root, 0.085, lit(PALE.mix(&TEAL, 0.35), 3.0));
+        }
+        c.ray(at, w.at((part - 0.6 / w.long()).max(0.0)), 0.07, lit(TEAL, 2.4));
     }
     let hit = t - w.time;
     let there = fades(hit, 0.2);
@@ -523,14 +540,6 @@ fn fork(c: &mut Canvas, w: &Way, t: f32) {
         // three pricks that go on through
         let far = 0.16 + 0.26 * bursts(hit / 0.2);
         fan(c, w.hit(), w.ahead(1.0), 3, 1.2, (far - 0.24, far), 0.09, lit(TEAL.mix(&PALE, there), 3.0 * there));
-    }
-}
-
-/// The head of an arrow.
-fn barbs(c: &mut Canvas, tip: Vec3, ahead: Vec3, long: f32) {
-    let across = ahead.cross(Vec3::Y).normalize_or_zero();
-    for side in [-0.5, 0.5] {
-        c.ray(tip, tip - (ahead + across * side) * long, 0.11, lit(PALE.mix(&TEAL, 0.35), 2.8));
     }
 }
 
@@ -639,5 +648,24 @@ mod tests {
     fn a_higher_level_sends_more() {
         let much = |level| sizes(level).iter().sum::<f32>();
         assert!(much(1) < much(2) && much(2) < much(3));
+    }
+
+    #[test]
+    fn a_serpent_leaves_along_its_neck_and_arrives() {
+        let straight = Way { from: Vec3::Y, to: Vec3::new(2.0, 0.2, 0.0), bend: Vec3::ZERO, time: 0.1, luck: 0.3 };
+        for turn in [0.0, 50.0_f32, -104.0] {
+            let neck = Quat::from_rotation_y(turn.to_radians()) * Vec3::X;
+            let w = straight.leaves(neck);
+            assert!(w.ahead(0.0).angle_between(neck) < 0.01, "{turn}");
+            assert!(w.at(0.0).distance(w.from) < 1e-5 && w.at(1.0).distance(w.to) < 1e-5);
+        }
+    }
+
+    #[test]
+    fn the_storm_leaves_along_its_barrels_and_arrives() {
+        let w = Way { from: Vec3::Y, to: Vec3::new(2.0, 0.0, 0.0), bend: Vec3::Z * 0.12, time: 0.1, luck: 0.3 };
+        assert!(sways(&w, 0.0).distance(w.from) < 1e-5 && sways(&w, 1.0).distance(w.to) < 1e-5);
+        assert!((sways(&w, 0.05) - w.from).angle_between(w.to - w.from) < 0.03);
+        assert!(sways(&w, 0.66).z > 0.11);
     }
 }

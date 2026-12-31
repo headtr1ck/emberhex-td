@@ -721,7 +721,7 @@ fn freeze(
 }
 
 /// How much of its way a glob has flown so many seconds after its last step. (The first is already behind it.)
-fn glob_flown(s: &Shot, ahead: f32) -> f32 {
+pub(crate) fn glob_flown(s: &Shot, ahead: f32) -> f32 {
     ((s.flown * s.time - DT + ahead) / (s.time - DT)).clamp(0.0, 1.0)
 }
 
@@ -1084,7 +1084,7 @@ fn events(
             Event::Arc { tower, points } => {
                 let Some((t, from)) = muzzle(tower) else { continue };
                 let points: Vec<_> = points[1..].iter().map(|p| aim(*p)).collect();
-                fire::tesla::fires(&mut fx, t, from, &points);
+                fire::tesla::fires(&mut fx, &b, t, from, &points);
                 play("tesla");
             }
             Event::Burst { at, high, radius, harm, by } => {
@@ -1382,7 +1382,9 @@ fn draw(
         }
         let mount = shown.towers.get(&t.id).and_then(|e| views.get(*e).ok());
         let (muzzles, ahead) = mount.map_or((vec![], Vec3::NEG_Z), |m| (m.mouths(t), m.ahead(t)));
-        let mut stage = fire::Stage { b: &b, t, at, muzzles, ahead, now, dt, going, canvas: &mut canvas, fx: &mut fx, sounds: &mut sounds };
+        let arms = mount.map_or(vec![], |m| m.fired.iter().map(|f| m.muzzles[f.muzzle].number).collect());
+        let mut stage =
+            fire::Stage { b: &b, t, at, muzzles, arms, ahead, now, dt, going, canvas: &mut canvas, fx: &mut fx, sounds: &mut sounds };
         match t.kind {
             Tower::Laser => fire::laser::burns(&mut stage, &mut beams),
             Tower::Railgun => fire::railgun::charges(&mut stage),
@@ -1427,8 +1429,10 @@ fn draw(
         }
     }
 
+    canvas.there.clear();
     for c in sim.creatures.iter().filter(|c| !c.under && c.inside <= 0.0 && c.health > 0.0) {
         let spec = c.spec();
+        canvas.there.insert(c.id, world(b.at(c.id, c.at), if spec.flies { HIGH } else { 0.12 }));
         let ground = height(map.cell(c.here));
         let at = b.at(c.id, c.at);
         // (sails throw a wide one)

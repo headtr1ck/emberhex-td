@@ -7,12 +7,13 @@ use bevy::prelude::*;
 use game3_sim::hex::Hex;
 use game3_sim::kinds::*;
 use game3_sim::map::Map;
-use game3_sim::sim::{Event, Shot, ShotKind, Zone};
+use game3_sim::sim::{DT, Event, Shot, ShotKind, Zone};
 
 use super::{Fired, Stage, luck};
 use crate::board::{height, world};
 use crate::canvas::{Canvas, Look};
 use crate::effects::*;
+use crate::view::glob_flown;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Brew {
@@ -89,6 +90,9 @@ pub fn fires(s: &mut Fired) {
     }
 }
 
+/// The thread behind a glob tears when it has flown so much of its way.
+const THREAD: f32 = 0.34;
+
 /// A drop that falls.
 fn drop_of(fx: &mut Effects, at: Vec3, speed: Vec3, size: f32, brew: Brew) {
     let [lit, body, _] = brew.tones();
@@ -138,6 +142,20 @@ fn blob(canvas: &mut Canvas, at: Vec3, size: f32, along: Vec3, phase: f32, tones
     canvas.spot(true, at + (up * 0.42 - right * 0.36) * size, size * 0.42, rgb(1.1, 1.3, 0.8));
 }
 
+/// A string of it from its head to where it is thin and ends: `at` tells where it is at each part of that.
+fn stream(canvas: &mut Canvas, at: impl Fn(f32) -> Vec3, wide: f32, [lit, body, rim]: [LinearRgba; 3]) {
+    const N: usize = 8;
+    let (right, up) = canvas.sides();
+    // (light falls on it from above on the left)
+    for (size, off, colour) in [(1.25, 0.0, rim), (1.0, 0.0, body), (0.34, 0.16, lit * 1.4)] {
+        let points: [(Vec3, f32, LinearRgba); N + 1] = std::array::from_fn(|i| {
+            let x = i as f32 / N as f32;
+            (at(x) + (up - right) * off * wide * (1.0 - x), wide * size * (1.0 - 0.85 * x), colour.with_alpha(1.0))
+        });
+        canvas.ribbon(false, &points);
+    }
+}
+
 /// A spore of the plague: a ball full of knobs.
 fn spore(canvas: &mut Canvas, at: Vec3, size: f32, turn: f32, thick: f32) {
     let (right, up) = canvas.sides();
@@ -183,19 +201,20 @@ pub fn flies(canvas: &mut Canvas, fx: &mut Effects, s: &Shot, part: f32, dt: f32
     let size = (part * 9.0 + 0.35).min(1.0);
     match brew {
         Brew::Plain => {
-            blob(canvas, place(part - 0.22), 0.05 * size, along, age * 1.3, tones, 1.0);
-            blob(canvas, place(part - 0.135), 0.072 * size, along, age * 1.2, tones, 1.0);
+            // a drop comes loose from its tail
+            stream(canvas, |x| place(part - 0.19 * x), 0.17 * size, tones);
+            blob(canvas, place(part - 0.27), 0.045 * size, along, age * 1.3, tones, 1.0);
             blob(canvas, here, 0.13 * size, along, age, tones, 1.0);
         }
         Brew::Acid => {
             // a jet out of a needle that falls apart into beads
-            for n in (0..7).rev() {
-                let p = part - n as f32 * 0.042;
-                if p > 0.0 {
-                    canvas.line(false, place(p - 0.05), place(p), 0.05, tones[1], tones[1].mix(&tones[0], 0.4));
-                    blob(canvas, place(p), 0.085 - 0.007 * n as f32, along * 1.3, age + n as f32, tones, 1.0);
+            stream(canvas, |x| place(part - 0.30 * x), 0.13 * size, tones);
+            for (behind, bead) in [(0.42, 0.030), (0.36, 0.040)] {
+                if part > behind {
+                    blob(canvas, place(part - behind), bead, along * 0.5, age + behind * 9.0, tones, 1.0);
                 }
             }
+            blob(canvas, here, 0.090 * size, along * 1.3, age, tones, 1.0);
         }
         Brew::Plague => spore(canvas, here, 0.145 * size, age * 0.5, 1.0),
         Brew::Nerve => {
@@ -263,6 +282,26 @@ pub fn drips(s: &mut Stage) {
             }
         }
     }
+    if brew != Brew::Nerve {
+        // a thread still hangs between the nozzle and what has just left it, thinner and thinner, and tears
+        for shot in s.b.sim.shots.iter().filter(|g| g.tower == t.id && g.kind == ShotKind::Glob) {
+            let Some(from) = s.fx.kept.get(&shot.id).map(left) else { continue };
+            let near = |a: &Vec3, b: &Vec3| a.distance(from).total_cmp(&b.distance(from));
+            let (Some(mouth), goal) = (s.muzzles.iter().copied().min_by(near), world(shot.goal, 0.0)) else { continue };
+            let flown = glob_flown(shot, s.b.part * DT);
+            let thick = 1.0 - flown / THREAD;
+            if thick > 0.0 {
+                // (the nozzle has jumped back meanwhile)
+                let way = |x: f32| arc(from, goal, flown * x) + (mouth - from) * (1.0 - x);
+                let waist = |x: f32| 0.02 + 0.07 * thick * (2.0 * x - 1.0).powi(2);
+                let points: [(Vec3, f32, LinearRgba); 7] = std::array::from_fn(|i| {
+                    let x = i as f32 / 6.0;
+                    (way(x), waist(x), brew.tones()[1].mix(&brew.tones()[0], 0.35).with_alpha(1.0))
+                });
+                s.canvas.ribbon(false, &points);
+            }
+        }
+    }
     if brew != Brew::Plague {
         return;
     }
@@ -314,21 +353,25 @@ fn splats(fx: &mut Effects, at: Vec3, radius: f32, brew: Brew) {
     fx.show(0.34, move |canvas, part| {
         let wide = radius * (0.20 + 0.42 * part);
         let tall = 0.42 * (part * PI).sin();
-        const N: usize = 11;
-        let point = |i: usize, out: f32| {
-            let a = turn + i as f32 / N as f32 * TAU;
-            at + Vec3::new(a.cos(), 0.0, a.sin()) * wide * out
+        // eleven soft points stand round it, each with a drop at its tip, and it gets clear as it falls
+        const POINTS: usize = 11;
+        const FINE: usize = 5;
+        let left = 1.0 - part * part;
+        let edge = |i: usize| {
+            let (a, on) = (turn + i as f32 / (POINTS * FINE) as f32 * TAU, (i % FINE) as f32 / FINE as f32);
+            let finger = i / FINE % POINTS;
+            let own = 0.65 + 0.35 * ((finger * 5 % POINTS) as f32 / POINTS as f32);
+            let up = 0.22 + 0.78 * own * (on * PI).sin().powi(3);
+            let way = Vec3::new(a.cos(), 0.0, a.sin()) * wide;
+            (at + way, at + way * (1.06 + 0.26 * up) + Vec3::Y * tall * up)
         };
-        for i in 0..N {
-            let high = tall * (0.65 + 0.35 * ((i * 5 % N) as f32 / N as f32));
-            let (a, b) = (point(i, 1.0), point(i + 1, 1.0));
-            // a low wall all round, and out of it thin fingers with a drop at their tips
-            let (c, d) = (point(i, 1.12) + Vec3::Y * high * 0.38, point(i + 1, 1.12) + Vec3::Y * high * 0.38);
-            let tip = (point(i, 1.35) + point(i + 1, 1.35)) * 0.5 + Vec3::Y * high;
-            let (low, top) = (body.with_alpha(0.85), lit.with_alpha(0.9));
-            canvas.face(false, [a, b, d, c], [low, low, top, top]);
-            canvas.face(false, [c.lerp(d, 0.28), c.lerp(d, 0.72), tip, tip], [top; 4]);
-            canvas.spot(false, tip, 0.045, lit.with_alpha(1.0));
+        let (low, top) = (body.with_alpha(0.55 * left), lit.with_alpha(0.75 * left));
+        for i in 0..POINTS * FINE {
+            let ((a, d), (b, c)) = (edge(i), edge(i + 1));
+            canvas.face(false, [a, b, c, d], [low, low, top, top]);
+            if i % FINE == FINE / 2 {
+                canvas.spot(false, d.lerp(c, 0.5), 0.05, lit.with_alpha(left));
+            }
         }
     });
 }
@@ -354,7 +397,9 @@ pub fn lies(canvas: &mut Canvas, fx: &mut Effects, map: &Map, z: &Zone, now: f32
     let (open, left) = there(z);
     let tones = brew.tones();
     let radius = z.radius * open;
-    canvas.pool(true, at, radius * 1.25, tones[1] * 0.45 * left);
+    // it shines when it bursts, and then lies there quietly
+    let fresh = (-age * 2.2).exp();
+    canvas.pool(true, at, radius * 1.25, tones[1] * (0.16 + 0.34 * fresh) * left);
     if brew == Brew::Nerve {
         creeps(canvas, at, radius, now, left);
         return;
@@ -364,9 +409,11 @@ pub fn lies(canvas: &mut Canvas, fx: &mut Effects, map: &Map, z: &Zone, now: f32
     for k in 0..4 {
         let a = any(k + 60) * TAU + now * 0.12 * if k % 2 == 0 { 1.0 } else { -1.0 };
         let spot = at + Vec3::new(a.cos(), 0.0, a.sin()) * radius * 0.34 + Vec3::Y * 0.012;
-        canvas.decal(true, Look::Fire, spot, radius * 0.5, a * 1.7, tones[0] * 0.30 * left);
+        canvas.decal(true, Look::Fire, spot, radius * 0.5, a * 1.7, tones[0] * (0.10 + 0.22 * fresh) * left);
     }
-    puddle(canvas, at, radius * if brew == Brew::Plague { 0.62 } else { 0.86 }, now + z.id as f32, tones, left);
+    let quiet = 0.55 + 0.45 * fresh;
+    let shades = [tones[0] * quiet, tones[1] * quiet, tones[2]];
+    puddle(canvas, at, radius * if brew == Brew::Plague { 0.62 } else { 0.86 }, now + z.id as f32, shades, left);
     let bubbles = match brew {
         Brew::Plain => 6,
         Brew::Acid => 9,
@@ -435,19 +482,22 @@ pub fn lies(canvas: &mut Canvas, fx: &mut Effects, map: &Map, z: &Zone, now: f32
 
 /// A puddle with a thick, shining edge that is never quite still.
 fn puddle(canvas: &mut Canvas, at: Vec3, radius: f32, now: f32, [lit, body, rim]: [LinearRgba; 3], left: f32) {
-    const N: usize = 26;
-    let point = |i: usize, size: f32, up: f32| {
+    // (so many that one doesn't see where they meet)
+    const N: usize = 48;
+    let edge: [Vec3; N + 1] = std::array::from_fn(|i| {
         let a = (i % N) as f32 / N as f32 * TAU;
-        let uneven = 0.11 * (a * 3.0 + now * 0.7).sin() + 0.08 * (a * 5.0 - now * 0.9).sin() + 0.04 * (a * 8.0 + now * 2.1).sin();
-        at + Vec3::new(a.cos(), 0.0, a.sin()) * radius * size * (1.0 + uneven) * (0.6 + 0.4 * left) + Vec3::Y * up
-    };
-    let (inner, outer) = (body.with_alpha(0.42 * left), rim.with_alpha(0.72 * left));
+        let uneven = 0.11 * (a * 3.0 + now * 0.7).sin() + 0.08 * (a * 5.0 - now * 0.9).sin() + 0.03 * (a * 8.0 + now * 2.1).sin();
+        Vec3::new(a.cos(), 0.0, a.sin()) * radius * (1.0 + uneven) * (0.6 + 0.4 * left)
+    });
+    let (inner, outer, none) = (body.with_alpha(0.42 * left), rim.with_alpha(0.66 * left), rim.with_alpha(0.0));
+    let on = |i: usize, size: f32, up: f32| at + edge[i] * size + Vec3::Y * up;
     for i in 0..N {
-        canvas.face(false, [at, point(i, 0.86, 0.0), point(i + 1, 0.86, 0.0), at], [inner, outer, outer, inner]);
-        canvas.face(false, [point(i, 0.86, 0.0), point(i, 1.0, 0.0), point(i + 1, 1.0, 0.0), point(i + 1, 0.86, 0.0)], [outer; 4]);
-        // light runs along its edge
-        let shine = (0.35 + 0.65 * (i as f32 * 0.9 + now * 1.6).sin().max(0.0)) * left;
-        canvas.strip(true, point(i, 0.95, 0.01), point(i + 1, 0.95, 0.01), 0.045, lit * 0.55 * shine, lit * 0.55 * shine);
+        canvas.face(false, [at, on(i, 0.88, 0.0), on(i + 1, 0.88, 0.0), at], [inner, outer, outer, inner]);
+        // it gets thin at its edge
+        canvas.face(false, [on(i, 0.88, 0.0), on(i, 1.06, 0.0), on(i + 1, 1.06, 0.0), on(i + 1, 0.88, 0.0)], [outer, none, none, outer]);
+        // light runs along it
+        let shine = |i: usize| lit * ((0.10 + 0.50 * ((i % N) as f32 / N as f32 * TAU * 3.0 + now * 1.6).sin().max(0.0)) * left);
+        canvas.strip(true, on(i, 0.94, 0.01), on(i + 1, 0.94, 0.01), 0.05, shine(i), shine(i + 1));
     }
 }
 
