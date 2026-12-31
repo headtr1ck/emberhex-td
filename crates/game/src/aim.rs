@@ -4,7 +4,7 @@
 use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
-use game3_sim::kinds::Tower;
+use game3_sim::kinds::{Ending, Tower};
 use game3_sim::sim::{Built, Creature, Event, GLOB, SHELL};
 
 use crate::battle::Battle;
@@ -169,7 +169,7 @@ fn swing(from: f32, to: f32, pace: Pace, run: f32) -> f32 {
 }
 
 /// Which arm takes which goal, so that they don't cross: both are given by how far to the left they are.
-fn share(arms: &[f32], goals: &[f32]) -> Vec<usize> {
+pub(crate) fn share(arms: &[f32], goals: &[f32]) -> Vec<usize> {
     let order = |of: &[f32]| {
         let mut order: Vec<usize> = (0..of.len()).collect();
         order.sort_by(|a, b| of[*a].total_cmp(&of[*b]));
@@ -238,7 +238,7 @@ fn next(b: &Battle, t: &Built, mine: Option<(Vec3, f32)>) -> (Vec<Vec3>, Pace) {
     if found.is_empty() {
         return (vec![], Pace::Rest);
     }
-    let goals = found.into_iter().take(if several(t) { t.stats.count as usize } else { 1 }).map(|c| match t.kind {
+    let goals = found.into_iter().take(if several(t) || spreads(t) { t.stats.count as usize } else { 1 }).map(|c| match t.kind {
         // the shot goes to where it will be, and a ray through it as far as it reaches
         Tower::Mortar => fire::aim(b, sim.ahead(c, SHELL)),
         Tower::Toxin => world(sim.ahead(c, GLOB), 0.0),
@@ -251,6 +251,18 @@ fn next(b: &Battle, t: &Built, mine: Option<(Vec3, f32)>) -> (Vec<Vec3>, Pace) {
 /// Whether it fires at several at once, with an arm for each.
 fn several(t: &Built) -> bool {
     matches!(t.kind, Tower::Pulse | Tower::Laser) && t.stats.count > 1
+}
+
+/// Whether each rocket of a salvo goes to somebody else: then it looks at the middle of them.
+fn spreads(t: &Built) -> bool {
+    t.kind == Tower::Rockets && t.stats.count > 2 && t.stats.ending != Some(Ending::Barrage)
+}
+
+/// How much of the time between two salvos one takes, if there is enough left to load any tube anew until the next:
+/// then each rocket can have the tube that points to its goal.
+pub(crate) fn fans(t: &Built) -> Option<f32> {
+    let part = 0.12 * t.stats.count as f32 * t.stats.rate;
+    (spreads(t) && part < 0.6).then_some(part)
 }
 
 /// Whether its barrels go up and down to aim. (The others throw, and their shots find their way.)
@@ -289,13 +301,18 @@ pub(crate) fn turns(
         let mine = mine.map(|x| (world(x.at, 0.1), (x.arming - FLIES).max(0.0)));
         let (goals, pace) = if shots.is_empty() || t.kind == Tower::Minelayer {
             next(&b, t, mine)
+        } else if spreads(t) {
+            let waits = b.sim.shots.iter().filter(|s| s.tower == t.id && s.flown <= 0.0);
+            (waits.map(|s| world(s.goal, 0.12)).chain(shots.last().copied()).collect(), Pace::Now)
         } else if several(t) {
             (shots[shots.len().saturating_sub(t.stats.count as usize)..].to_vec(), Pace::Now)
         } else {
             (shots[shots.len() - 1..].to_vec(), Pace::Now)
         };
         let still = t.out > 0.0 || b.paused || (m.hold > 0.0 && pace == Pace::Soon);
-        m.hold = if pace == Pace::Now { (0.35 / t.stats.rate).min(0.3) } else { m.hold - run };
+        // (rockets leave one after the other)
+        let all = if t.kind == Tower::Rockets { (0.12 * t.stats.count as f32).min(0.5 / t.stats.rate) } else { 0.0 };
+        m.hold = if pace == Pace::Now { (0.35 / t.stats.rate).min(0.3).max(all) } else { m.hold - run };
 
         // which muzzles they leave, if that doesn't depend on where the arms point
         let lasts = t.kind == Tower::Laser && !t.on.is_empty();

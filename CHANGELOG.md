@@ -36,9 +36,20 @@ that of its release.
   mine flips them onto their back, flyers that flak has hit spiral down, who burns runs on for a few steps,
   and poison swells them until they burst. Of a Cataclysm only the shadow is left, burnt into the ground.
   What lies there afterwards still tells what it was.
+- **Lava flows.** What the Magma Shell and the Eruption throw is one glowing pool on the way: it runs together,
+  a dark crust closes over it, and it cools. Hellfire leaves a low carpet of small flames. Neither climbs onto
+  the raised hexes any more, and one sees who walks through.
+- **The first bombs have a character of their own, too.** A new mortar throws iron balls with a burning fuse,
+  later shells that wind two threads round each other, and heavy ones that leave rings in the air and a mushroom
+  of smoke. Clusters whirl and crack like fireworks, and Sleepers come down on small parachutes.
+- **The pulse gun has a pulse.** Its beads of light push a bow before them and ring twice where they strike.
+  Powder kegs burst when they hit.
 
 ### Changed
 
+- Drones shoot from their guns, each level in its own way, and their bombs burst in a green ring.
+- Shock mines burst in violet lightning that runs round them, and the ground freezes where a cryo mine lands.
+- The rockets of a Salvo fan out, each along its tube to its own target.
 - **Towers take aim.** Their barrels follow the next target up and down too while they load, and every
   shot, beam, bomb and mine leaves the right barrel along it. Guns side by side, the three of the Trident, the
   five of the Hydra and the three rays of the Prism each turn to a target of their own, and drones look at theirs.
