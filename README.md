@@ -49,6 +49,8 @@ you see, `tools` the scripts that make the models, sounds and pictures. More in 
 ```sh
 cargo test --release                                             # also proves that every level can be won
 cargo run --release -p game3-sim --example balance               # how hard each level is, and for whom
+cargo run --release -p game3-sim --example play 7 game=my.txt    # play a level in words, for people and agents
+cargo run --release -p game3-sim --example arena towers          # how much each tower holds for its price
 GAME3_SCRIPT="wait 3; shot menu.png; quit" cargo run --release   # pictures without a hand, see script.rs
 ```
 

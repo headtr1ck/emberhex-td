@@ -34,6 +34,8 @@ impl Cell {
 pub struct Map {
     pub cells: Vec<Cell>,
     pub entrances: Vec<Hex>,
+    /// For each entrance the hex beside it, outside of the field, under which they come out of the ground.
+    pub tunnels: Vec<Hex>,
     /// The hex in front of the reactor, and all that it stands on: that one and the two behind it,
     /// as far as they are on the map. It is attacked wherever they reach it first.
     pub reactor: Hex,
@@ -83,7 +85,34 @@ impl Map {
         for hex in &core {
             cells[index(*hex).unwrap()] = Cell::Reactor;
         }
-        Self { cells, entrances, reactor, core }
+        let mut map = Self { cells, entrances, tunnels: vec![], reactor, core };
+        map.tunnels = map.entrances.iter().map(|e| map.tunnel(*e)).collect();
+        map
+    }
+
+    /// Whether one can walk or build there, or something stands there.
+    pub fn used(&self, hex: Hex) -> bool {
+        !matches!(self.cell(hex), None | Some(Cell::Rock))
+    }
+
+    /// Where the way out of the ground lies that ends at this entrance: beside the field, and where one can see it.
+    fn tunnel(&self, entrance: Hex) -> Hex {
+        let from = entrance.centre();
+        let middle = Pos::new(COLS as f32 / 2.0 - 0.25, from.y);
+        let bottom = |way: Pos| from + way * (4.0 / 3.0);
+        // no part of it may lie where one walks or builds
+        let fields = |way: Pos| {
+            (0..self.cells.len()).map(hex_of).filter(|h| self.used(*h) && h.centre().distance(bottom(way)) < 0.95).count() as f32
+        };
+        // nor may two of them grow into one
+        let others = || self.entrances.iter().filter(|e| **e != entrance);
+        let beside = |way: Pos| others().map(|e| (2.6 - bottom(way).distance(e.centre())).max(0.0) * 6.0).sum::<f32>();
+        let bad = |hex: &Hex| {
+            let way = hex.centre() - from;
+            (from + way * 1.5).distance(middle) - way.y.abs() * 3.0 + fields(way) * 100.0 + beside(way)
+        };
+        let free = entrance.neighbours().into_iter().filter(|h| !self.used(*h));
+        free.min_by(|a, b| bad(a).total_cmp(&bad(b))).unwrap_or(Hex::new(entrance.col, entrance.row - 1))
     }
 
     pub fn cell(&self, hex: Hex) -> Option<Cell> {

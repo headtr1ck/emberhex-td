@@ -8,7 +8,8 @@
 //! more of them, one behind the other), `wound PART` leaves all alphas that much of their health and `burn N` sets them on
 //! fire for N seconds, `kill HARM COLD` lets the first one die of a harm (its number), `kill ID LEVEL FORM COLD HARM` as if
 //! that tower had done it, or `kill lance`, `until COL ROW` waits until one is at a hex, `weak` leaves none of them any
-//! health, `look COL ROW FAR` looks at a hex from close by, `skip N` lets N seconds of the game go by at once,
+//! health, `strike COL ROW N` the lance's fireball in its Nth shape, `look COL ROW FAR` looks at a hex
+//! from close by, `skip N` lets N seconds of the game go by at once, `fired` waits until a tower fires,
 //! `fps` prints how fast it runs, and with `GAME3_FAST` how long the graphics chip needs for each step.
 //! `GAME3_SIZE=1280x2856` gives the window that size.
 
@@ -22,14 +23,17 @@ use game3_sim::bot::Bot;
 use game3_sim::hex::{Hex, Pos};
 use game3_sim::kinds::{ENEMIES, Enemy, HARMS, Harm, Tower, choice};
 use game3_sim::perks::THIRD;
+use game3_sim::powers::Power;
 use game3_sim::sim::{BREEDS, Breed, Creature, Event, Group, Sim, Wave, Weapon};
 use game3_sim::strengths::ADVISED;
 
 use crate::battle::{Battle, Begin};
 use crate::board::{height, on_map, world};
 use crate::camera::Near;
+use crate::effects::Effects;
 use crate::menus::Nav;
 use crate::save::Progress;
+use crate::strike;
 use crate::ui::Screen;
 
 #[derive(Resource)]
@@ -70,6 +74,9 @@ fn killed(sim: &mut Sim, i: usize, who: &str, [level, form, cold]: [f32; 3], har
             let stats = kind.stats(by.level, by.form);
             let high = sim.creatures[i].spec().flies;
             sim.events.push(Event::Burst { at, high, radius: stats.radius, harm: Harm::Blast, by: by.ending() });
+            if kind == Tower::Flak {
+                sim.events.push(Event::Fired { tower, at });
+            }
         }
         _ => {}
     }
@@ -91,6 +98,7 @@ fn play(
     mut pace: ResMut<Time<Virtual>>,
     spans: Res<DiagnosticsStore>,
     near: Option<Res<Near>>,
+    mut fx: ResMut<Effects>,
 ) {
     script.frames += 1;
     script.time += time.delta_secs();
@@ -298,6 +306,16 @@ fn play(
             script.wait = 0.4;
         }
         "look" => commands.insert_resource(Near(world(Hex::new(number(1) as i32, number(2) as i32).centre(), 0.0), number(3))),
+        "strike" => {
+            let ground = world(Hex::new(number(1) as i32, number(2) as i32).centre(), 0.05);
+            strike::strike(&mut fx, ground, Power::Lance.radius(1), strike::FORMS[number(3) as usize % strike::FORMS.len()]);
+        }
+        // to take pictures of one shot from its beginning
+        "fired" => {
+            if !battle.is_some_and(|b| b.events.iter().any(|e| matches!(e, Event::Fired { .. }))) {
+                script.lines.push_front(line);
+            }
+        }
         // the game runs so much slower: the script itself doesn't
         "slow" => pace.set_relative_speed(number(1)),
         "fps" => {

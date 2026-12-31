@@ -17,6 +17,8 @@ pub const REFUND: f32 = 0.7;
 pub const CONDENSED: u32 = 35;
 /// How long a husk lies before it gets up.
 pub const RISING: f32 = 1.6;
+/// How far it is, in hexes, from where creatures begin to the edge of the field where they come out.
+pub const TUNNEL: f32 = 0.95;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Group {
@@ -334,10 +336,10 @@ pub struct Creature {
     pub armour: f32,
     pub at: Pos,
     pub way: Pos,
-    from: Hex,
+    pub from: Hex,
     pub here: Hex,
     to: Hex,
-    along: f32,
+    pub along: f32,
     /// How far beside the middle of the way it walks just now, and where it would if it were alone; how fast
     /// it steps aside, and how it hurries or waits because of others (1 is its own pace).
     lane: f32,
@@ -375,6 +377,8 @@ pub struct Creature {
     pub brittle_time: f32,
     pub corroded: f32,
     pub under: bool,
+    /// How many hexes it still has to go in the tunnel before it steps onto the field. Nothing reaches it there.
+    pub inside: f32,
     /// What a warden's shield still holds back.
     pub shield: f32,
     /// Seconds until a husk stands again; it has done so when `risen`.
@@ -436,7 +440,7 @@ impl Creature {
         self.kind.body().times(self.grown())
     }
     fn there(&self) -> bool {
-        !self.gone && !self.under && self.rising <= 0.0 && self.health > 0.0
+        !self.gone && !self.under && self.inside <= 0.0 && self.rising <= 0.0 && self.health > 0.0
     }
     fn within(&self, of: Pos, range: f32) -> bool {
         self.at.distance(of) <= range + self.size() * 0.5
@@ -699,7 +703,7 @@ impl Walker {
             at: c.at,
             way: c.way,
             flies: spec.flies,
-            away: c.under || c.gone || c.health <= 0.0,
+            away: c.under || c.inside > 0.0 || c.gone || c.health <= 0.0,
             firm: c.stun > 0.0 || c.rising > 0.0,
             body,
             weight: body.flank * body.head * if c.boss() { 4.0 } else { 1.0 },
@@ -1338,6 +1342,7 @@ impl Sim {
             brittle_time: 0.0,
             corroded: 0.0,
             under: false,
+            inside: 0.0,
             shield: 0.0,
             rising: 0.0,
             risen: false,
@@ -1370,10 +1375,11 @@ impl Sim {
         }
         c.here = hex;
         c.to = self.field.next(hex).unwrap_or(hex);
-        // it comes in from outside, straight on
-        let ahead = c.to.neighbours().iter().position(|n| *n == hex).map(|i| hex.neighbours()[i]);
-        c.from = ahead.unwrap_or(Hex::new(hex.col, hex.row - 1));
-        c.at = hex.centre() + Pos::new(c.lane * 1.6, 0.0);
+        // it comes in over the edge where its tunnel ends
+        c.from = self.setup.map.tunnels[entrance % self.setup.map.tunnels.len()];
+        let (at, way) = bend(c.from, c.here, c.to, 0.0);
+        (c.at, c.way) = (at + way.across() * c.lane, way);
+        c.inside = TUNNEL;
         if c.boss() {
             self.events.push(Event::Boss(kind, (alpha > 1.0).then_some(breed)));
         }
@@ -1460,6 +1466,11 @@ impl Sim {
             if c.rising > 0.0 {
                 c.rising -= DT;
                 c.pace = 0.0;
+                continue;
+            }
+            if c.inside > 0.0 {
+                c.pace = c.speed();
+                c.inside = (c.inside - c.pace * DT).max(0.0);
                 continue;
             }
             c.clock += DT;
@@ -2297,7 +2308,8 @@ impl Sim {
         }
         self.creatures = left;
         for (at, high, most, by) in kegs {
-            let blast = Stats { damage: 55.0 + most * 0.12, radius: 1.15, ..Tower::Mortar.stats(1, 0) };
+            let ending = Some(Ending::PowderKeg);
+            let blast = Stats { damage: 55.0 + most * 0.12, radius: 1.15, ending, ..Tower::Mortar.stats(1, 0) };
             self.blast(at, high, &blast, Harm::Blast, Reach::Both, by);
         }
         for (at, poison, time, by) in plague {

@@ -6,7 +6,7 @@ use game3_sim::kinds::{ENEMIES, Enemy, Tower};
 use game3_sim::map::{Cell, hex_of};
 use game3_sim::maps::{self, MAPS};
 use game3_sim::perks::Perks;
-use game3_sim::sim::{Breed, Creature, DT, Group, Phase, Refusal, Setup, Sim, WALL, Wave};
+use game3_sim::sim::{Breed, Creature, DT, Group, Phase, Refusal, Setup, Sim, TUNNEL, WALL, Wave};
 
 use Enemy::*;
 
@@ -152,7 +152,7 @@ fn alone_each_takes_as_long_as_its_way_is() {
     for kind in ENEMIES.into_iter().filter(|e| !e.spec().flies && !matches!(e, Burrower | Hollow)) {
         for map in [0, 1] {
             let mut sim = field(map, vec![group(kind, 1, 1.0, 0.0)]);
-            let whole = f32::from(sim.field.steps(sim.setup.map.entrances[0]).unwrap());
+            let whole = TUNNEL + f32::from(sim.field.steps(sim.setup.map.entrances[0]).unwrap());
             let time = play(&mut sim, on_its_way) as f32 * DT;
             assert!((time / (whole / kind.spec().speed) - 1.0).abs() < 0.03, "{kind:?} on {map}: {time}");
         }

@@ -25,6 +25,7 @@ mod script;
 mod shells;
 mod sound;
 mod story;
+mod strike;
 #[cfg(test)]
 mod tests;
 mod ui;

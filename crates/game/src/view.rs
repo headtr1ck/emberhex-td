@@ -21,6 +21,7 @@ use crate::fire;
 use crate::models::{Models, stride};
 use crate::save::Progress;
 use crate::sound::Sounds;
+use crate::strike;
 
 /// How high flyers fly; the models have it built in.
 pub const HIGH: f32 = 0.9;
@@ -178,10 +179,8 @@ pub(crate) struct CreatureView {
     id: u32,
     kind: Enemy,
     yaw: f32,
-    /// Where it came from, seen from the entrance, and how much of that way it has done.
-    from: Vec3,
-    door: Vec3,
-    out: f32,
+    /// Which way its tunnel goes, seen from the entrance.
+    from: Pos,
     deep: f32,
     /// How far up it is on somebody's back.
     over: f32,
@@ -496,8 +495,20 @@ fn turning(mut nodes: Query<&mut Transform>, all: Query<(&Parts, &Turning)>, tim
     }
 }
 
-/// Where the slope out of a cave ends, as a part of the way from the entrance to its depth.
-const SLOPE: f32 = 0.3;
+/// How high above the ground one is, so many hexes before the edge of the field: down in a shaft, which ends
+/// there, or in the mouth of a mound, over whose rim and down whose side it climbs, and which reaches a
+/// little onto the first hex.
+fn tunnel(nest: bool, before: f32) -> f32 {
+    const MOUND: [(f32, f32); 7] = [(-0.20, 0.0), (-0.08, 0.10), (0.05, 0.26), (0.18, 0.46), (0.30, 0.68), (0.42, 0.80), (0.90, 0.25)];
+    if !nest {
+        return -1.5 * before.max(0.0);
+    }
+    let after = MOUND.iter().position(|m| m.0 > before).unwrap_or(MOUND.len() - 1);
+    let Some(from) = after.checked_sub(1).map(|n| MOUND[n]) else { return 0.0 };
+    let to = MOUND[after];
+    from.1 + (to.1 - from.1) * ((before - from.0) / (to.0 - from.0)).min(1.0)
+}
+
 /// How quickly one follows who climbs over another, each second.
 const CLIMB: f32 = 14.0;
 
@@ -515,6 +526,7 @@ fn creatures(
     let dt = time.delta_secs();
     let playing = !b.paused && b.sim.phase == Phase::Fighting;
     let speed = if playing { f32::from(b.speed) } else { 0.0 };
+    let nest = den(b.sector()) == "nest";
     for c in &b.sim.creatures {
         let at = b.at(c.id, c.at);
         let way = b.way(c.id, c.way);
@@ -523,25 +535,20 @@ fn creatures(
             let Some(m) = model_of(&models, c.kind) else { continue };
             // the new ones come up out of the ground, or down from their mound
             let map = &b.sim.setup.map;
-            let new = b.demo.is_none() && map.entrances.contains(&c.here);
-            let from = if new { into_ground(map, c.here) * 1.45 } else { Pos::default() };
-            let from = Vec3::new(from.x, if den(b.sector()) == "nest" { 0.65 } else { -1.5 }, from.y);
-            let out = if new { 0.0 } else { 1.0 };
+            let from = if c.inside > 0.0 { into_ground(map, c.here) } else { Pos::default() };
             let view = CreatureView {
                 id: c.id,
                 kind: c.kind,
-                yaw: if new { yaw(Pos::new(-from.x, -from.z)) } else { yaw(way) },
+                yaw: if c.inside > 0.0 { yaw(Pos::new(-from.x, -from.y)) } else { yaw(way) },
                 deep: low,
                 over: 0.0,
                 from,
-                door: world(c.here.centre(), 0.0),
-                out,
                 player: None,
                 lies: false,
                 iced: false,
                 white: false,
             };
-            let place = Transform::from_translation(world(at, low) + from * (1.0 - out))
+            let place = Transform::from_translation(world(at + from * c.inside, if c.inside > 0.0 { tunnel(nest, c.inside) } else { low }))
                 .with_rotation(Quat::from_rotation_y(view.yaw))
                 .with_scale(Vec3::splat(c.body().scale));
             let mut e = commands.spawn((OnField, view, WorldAssetRoot(m.scene.clone()), place));
@@ -553,24 +560,26 @@ fn creatures(
             continue;
         };
         let Ok((_, mut view, mut place)) = views.get_mut(*e) else { continue };
-        if view.out < 0.8 {
-            view.yaw = turn(view.yaw, yaw(Pos::new(-view.from.x, -view.from.z)), dt * 7.0 * speed.max(0.01));
-        } else {
-            view.yaw = turn(view.yaw, yaw(way), dt * 7.0 * speed.max(0.01));
-        }
-        view.out = (view.out + dt * speed * c.pace.max(0.4) / 1.6).min(1.0);
+        // (as far as it was a moment ago, like its place)
+        let late = c.pace * DT * (1.0 - b.part);
+        let inside = if c.inside > 0.0 { c.inside + late } else { 0.0 };
+        let ahead = if inside > 0.0 { Pos::new(-view.from.x, -view.from.y) } else { way };
+        view.yaw = turn(view.yaw, yaw(ahead), dt * 7.0 * speed.max(0.01));
         let goal = if c.under { -1.3 } else { low };
         view.deep += (goal - view.deep) * (dt * 6.0 * speed).min(1.0);
         // over somebody's back it goes up and down again, nose first
         let climb = c.over - view.over;
         view.over += climb * (dt * CLIMB * speed).min(1.0);
-        let slope = (climb * CLIMB / c.pace.max(0.3)).atan().clamp(-0.6, 0.6);
-        place.translation = world(at, view.deep + view.over) + view.from.with_y(0.0) * (1.0 - view.out);
-        if view.out < 1.0 {
-            // it is as deep as the slope where it is: at the entrance it is out, however far it still lags behind
-            let way = view.from.with_y(0.0);
-            let behind = (place.translation - view.door).dot(way) / way.length_squared();
-            place.translation.y += view.from.y * ((behind - SLOPE) / (1.0 - SLOPE)).clamp(0.0, 1.0);
+        let mut slope = (climb * CLIMB / c.pace.max(0.3)).atan().clamp(-0.6, 0.6);
+        place.translation = world(at + view.from * inside, view.deep + view.over);
+        let map = &b.sim.setup.map;
+        if inside > 0.0 || (map.entrances.contains(&c.here) && map.tunnels.contains(&c.from)) {
+            // up or down with its whole length, not only where its middle is
+            let gone = || if c.spec().flies { at.distance(c.from.centre().lerp(c.here.centre(), 0.5)) } else { c.along - late };
+            let before = if inside > 0.0 { inside } else { -gone() };
+            let (tail, nose) = (tunnel(nest, before + 0.15), tunnel(nest, before - 0.15));
+            place.translation.y += (tail + nose) / 2.0;
+            slope = ((nose - tail) / 0.3).atan().clamp(-0.9, 0.9);
         }
         view.iced = c.stun > 0.0 && c.slow >= 0.6;
         // stunned, it shivers
@@ -882,7 +891,8 @@ fn events(
             sounds.play(name);
         }
     };
-    for event in b.events.clone() {
+    let mut jumps = 0;
+    for (n, event) in b.events.clone().into_iter().enumerate() {
         let mut muzzle = |tower: u32| {
             let t = b.sim.tower(tower)?;
             let from = shown.towers.get(&tower).and_then(|e| views.get_mut(*e).ok()).and_then(|(mut v, p)| {
@@ -894,18 +904,20 @@ fn events(
             });
             Some((t, from.unwrap_or(world(t.at, 0.6))))
         };
-        let aim = |at: Pos| fire::aim(&b.sim, at);
+        let aim = |at: Pos| fire::aim(&b, at);
         match event {
             Event::Fired { tower, at } => {
                 let Some((t, from)) = muzzle(tower) else { continue };
+                jumps = 0;
                 // (a bomb that hung there makes its own smoke)
                 let hung = b.sim.shots.iter().any(|s| s.tower == tower && shown.flights.contains_key(&s.id));
-                if let Some(heard) = fire::fired(&mut fire::Fired { sim: &b.sim, t, from, to: at, fx: &mut fx }, hung) {
+                if let Some(heard) = fire::fired(&mut fire::Fired { b: &b, sim: &b.sim, t, from, to: at, fx: &mut fx }, hung) {
                     play(heard);
                 }
             }
             Event::Bounced { from, at } => {
-                fire::pulse::bounces(&mut fx, aim(from), aim(at));
+                fire::pulse::bounces(&mut fx, aim(from), aim(at), jumps);
+                jumps += 1;
             }
             Event::Ray { tower, to } => {
                 let Some((t, from)) = muzzle(tower) else { continue };
@@ -922,6 +934,14 @@ fn events(
                 if let Some(at) = dress::plates_at(&b.sim, at, radius).filter(|_| harm != Harm::Toxin) {
                     fx.glance(at);
                     fx.glance(at);
+                }
+                if fire::own_burst(&b, &mut fx, n) {
+                    if radius > 1.05 {
+                        play("burst_big");
+                    } else if !high {
+                        play("burst");
+                    }
+                    continue;
                 }
                 let at = world(at, if high { HIGH } else { 0.05 });
                 if let Some(by) = by {
@@ -1069,14 +1089,8 @@ fn events(
             }
             Event::Struck { at, radius } => {
                 let ground = world(at, 0.05);
-                let sky = ground + Vec3::Y * 18.0;
-                fx.beam(vec![sky, ground], radius * 1.5, CYAN * 1.3, 0.55);
-                fx.beam(vec![sky, ground], radius * 0.6, rgb(0.7, 0.95, 1.0) * 2.4, 0.4);
-                fx.explosion(ground + Vec3::Y * 0.15, radius * 1.25, CYAN);
-                fx.flames(ground, 8, radius * 0.9, FIRE);
-                fx.wave(ground, 0.2, radius * 2.6, CYAN * 2.6, 0.5);
-                fx.flash(ground, radius * 4.5, CYAN * 1.0, 0.5);
-                fx.shake = 0.9;
+                let form = strike::next(&mut fx);
+                strike::strike(&mut fx, ground, radius, form);
                 play("lance");
             }
             Event::Warded => {
@@ -1258,7 +1272,7 @@ fn draw(
         fire::minelayer::waits(&mut canvas, m, now);
     }
 
-    for c in sim.creatures.iter().filter(|c| !c.under && c.health > 0.0) {
+    for c in sim.creatures.iter().filter(|c| !c.under && c.inside <= 0.0 && c.health > 0.0) {
         let spec = c.spec();
         let ground = height(map.cell(c.here));
         let at = b.at(c.id, c.at);

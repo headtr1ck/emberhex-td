@@ -136,6 +136,8 @@ pub struct Effects {
     pub shake: f32,
     /// How many of the dead fall just now: the more there are, the less is made of each.
     pub falling: usize,
+    /// Which shape the last strike from the sky had.
+    pub struck: usize,
 }
 
 type Later = Box<dyn FnOnce(&mut Effects) + Send + Sync>;
@@ -162,13 +164,20 @@ impl Default for Effects {
             luck: 0x1234_5678,
             shake: 0.0,
             falling: 0,
+            struck: 0,
         }
     }
 }
 
 impl Effects {
     pub fn clear(&mut self) {
-        *self = Self { luck: self.luck, ..default() };
+        *self = Self { luck: self.luck, struck: self.struck, ..default() };
+    }
+
+    /// How many sparks, puffs and splinters there are now.
+    #[cfg(test)]
+    pub fn bits(&self) -> usize {
+        self.bits.len()
     }
 
     pub fn chance(&mut self) -> f32 {
@@ -340,7 +349,7 @@ impl Effects {
                     turn,
                     spin,
                     drag: 3.0,
-                    which: i,
+                    which: i + (turn * 9.0) as u32,
                     ..default()
                 });
             }

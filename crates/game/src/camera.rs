@@ -225,7 +225,7 @@ fn place(
             last.0 = b.number;
         }
         let t = time.elapsed_secs() * 0.06;
-        let eye = last.1 + Vec3::new(t.sin() * 13.0, 11.5, t.cos() * 13.0);
+        let eye = last.1 + Vec3::new(t.sin() * 16.5, 14.6, t.cos() * 16.5);
         Transform::from_translation(eye).looking_at(last.1, Vec3::Y)
     } else if let Some(near) = near {
         let look = Quat::from_rotation_x(-PITCH.to_radians());
