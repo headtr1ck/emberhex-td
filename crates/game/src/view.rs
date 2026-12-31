@@ -950,19 +950,34 @@ fn others(
         let goal = d.target.and_then(|id| sim.creatures.iter().find(|c| c.id == id));
         let goal = goal.map(|c| world(b.at(c.id, c.at), if c.spec().flies { HIGH } else { 0.15 }));
         let mut place = Transform::from_translation(world(at, up));
-        // it leans a little to where it looks, and the guns below it do the rest
+        let old = shown.others.get(&d.id).copied();
+        let mut own = old.and_then(|e| guns.get_mut(e).ok());
+        if let Some(own) = &mut own {
+            // it keeps off, where one sees it and what it does
+            let off = goal.map_or(Vec3::ZERO, |goal| (place.translation - goal).with_y(0.0));
+            let wants = off.normalize_or_zero() * (fire::drones::keeps(sim, d) - off.length()).max(0.0);
+            let wants = if goal.is_some() { wants } else { Vec3::ZERO };
+            own.away = own.away.lerp(wants, 1.0 - (-7.0 * b.passes(dt)).exp());
+            place.translation += own.away;
+        }
+        // it leans to where it looks, and the guns below it do the rest
         let to = (goal.unwrap_or(place.translation) - place.translation).normalize_or(Vec3::ZERO);
         let left = if goal.is_some() { f32::atan2(-to.x, -to.z) } else { yaw(b.way(d.id, d.way)) };
-        let look = Quat::from_rotation_y(left) * Quat::from_rotation_x(-0.18);
-        let old = shown.others.get(&d.id).copied();
+        let look = Quat::from_rotation_y(left) * Quat::from_rotation_x(-0.18 - 0.6 * (-to.y).max(0.0).asin());
         let was = old.and_then(|e| places.get(e).ok()).map_or(look, |t| t.rotation);
         // (it says so until the next step, and that may be some pictures later)
         let fires = d.shot && !b.paused && *step != sim.ticks;
         let soon = 1.0 - (-12.0 * b.passes(dt)).exp();
         place.rotation = if fires { look } else { was.slerp(look, soon) };
+        if let Some(own) = &mut own
+            && std::mem::take(&mut own.kicked)
+            && !fires
+        {
+            place.rotation *= Quat::from_rotation_x(0.35);
+        }
         seen.push((d.id, "drone", place));
         let mut from = place;
-        if let Some(mut gun) = old.and_then(|e| guns.get_mut(e).ok())
+        if let Some(mut gun) = own
             && let Some((barrels, hinge)) = gun.barrels
             && let Ok(mut turned) = places.get_mut(barrels)
         {
@@ -971,6 +986,12 @@ fn others(
             gun.pitch = if fires { down } else { gun.pitch + (down - gun.pitch) * soon };
             turned.rotation = Quat::from_rotation_x(gun.pitch);
             from = gun.muzzles.first().map_or(from, |m| place * *turned * m.rest);
+            gun.ends = from.translation;
+            if fires {
+                // it is thrown back, from the next picture on
+                gun.away += from.back().with_y(0.0) * 0.11;
+                gun.kicked = true;
+            }
             gun.fired = goal.filter(|_| fires).map(|goal| aim::Fires { muzzle: 0, goal, from: from.translation }).into_iter().collect();
         }
         if fires && let Some(to) = goal {
@@ -1427,6 +1448,11 @@ fn draw(
     }
 
     canvas.there.clear();
+    for d in &sim.drones {
+        if let Some(m) = shown.others.get(&d.id).and_then(|e| views.get(*e).ok()) {
+            canvas.there.insert(d.id, m.ends);
+        }
+    }
     for c in sim.creatures.iter().filter(|c| !c.under && c.inside <= 0.0 && c.health > 0.0) {
         let spec = c.spec();
         canvas.there.insert(c.id, world(b.at(c.id, c.at), if spec.flies { HIGH } else { 0.12 }));

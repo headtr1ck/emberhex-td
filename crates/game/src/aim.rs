@@ -60,6 +60,11 @@ pub(crate) struct Mount {
     pub hold: f32,
     /// The shots of this picture, or the beams, in their order.
     pub fired: Vec<Fires>,
+    /// Of a drone: how far beside its place on the map it is seen, and whether a shot has just thrown it back.
+    pub away: Vec3,
+    pub kicked: bool,
+    /// And where its guns end now.
+    pub ends: Vec3,
 }
 
 impl Mount {
