@@ -56,13 +56,51 @@ Unless it says otherwise the pictures showed level 4.
 | `rocket` | 1 | Homing missile in flight | 85 / 88 | A flame |
 | | 2 | The same | 90 / 85 | Nothing |
 
+### After the first release
+
+`relay` and `laser` were rebuilt, as judges had been least sure of them, and others that had been
+touched up without being judged again got their turn. Each row is one judge; from round 4 on they also
+saw two frames from the running game, last. The numbers are how sure they were from the small picture,
+from all pictures of the model, and from the game.
+
+| Model | Round | What the judge took it for | Sure | What was changed afterwards |
+|---|---|---|---|---|
+| `relay` | 1 | Beacon that boosts the six towers round it | 85 / 95 | |
+| | 1, level 1 | The same; from the small picture also "pushes one way" | 40 / 80 | Two arrows on top instead of one, which looked like a direction |
+| | 2 | Boosts its neighbours | 72 / 88 | |
+| | 2, level 1 | The same | 78 / 92 | In the game: light runs out along the arms, and arrows rise over each tower that is boosted |
+| | 3 | Lasting bonus for the towers on the six tiles that touch it, "more, better" | 85 / 92 / 97 | Less glow: it was one yellow blot in the game |
+| | 4 | Boosts the towers right next to it. "For recognisability alone: nothing, it is done" | 82 / 92 / 97 | Nothing |
+| `laser` | 1 | Laser of several beams that join, one target | 75 / 95 | |
+| | 1, level 1 | Laser, lasting; from the small picture a plasma cannon | 50 / 65 | Rings that get smaller instead of growing discs, a pointed mouth |
+| | 2 | Beam laser, one target; from the small picture perhaps a railgun or a rocket | 60 / 88 | |
+| | 2, level 1 | Laser; from the small picture a **coil gun** | 80 (wrong) / 80 | Bare crystal, a prism across the mouth |
+| | 3 | Laser, perhaps **spread into a fan**; "a hammer" | 45 / 75 | |
+| | 3, level 1 | The same | 50 / 65 | The prism was a mistake. Angular body with a slit, a small framed lens |
+| | 4 | Laser, a lasting beam at one target | 55 / 92 / 98 | |
+| | 4, level 1 | The same | 50 / 80 / 97 | The beam is pink like the tower (it was white and blue) |
+| `mine` | 1 | Mine that goes off when touched | 65 / 97, 50 / 93 | Large blue light and ring: red and yellow were too near the enemies' orange |
+| | 2 | The same | 55 / 95, 82 / 90 | Nothing |
+| `drone` | 1 | Armed drone sent out by another machine | 93 / 95, 97 / 88 | Two pale guns instead of a dark one nobody saw from above |
+| | 2 | The same | 95 / 97, 88 / 97 | Nothing |
+| `flak` | 1 | Flak against flyers | 75 / 93, 85 / 90 | Dish larger, higher, with a glowing rim |
+| | 2 | The same | 72 / 90, 78 / 92 | Nothing |
+| `flamer` | 1 | Flamethrower, a short cone | 95 / 99, 93 / 97 | Nothing. Both disliked flames that burn while idle; the game hides them then |
+| `dronepad` | 1 | Base of armed drones | 92 / 96, 85 / 96 | Nothing |
+| `minelayer` | 1 | Throws mines on the path | 87 / 95, 78 / 93 | The giant mine in the middle is as small as the others |
+| | 2 | The same | 70 / 92, 70 / 93 | No mines on the corners |
+| | 3 | The same | 65 / 95, 62 / 93 | No lamps on the corners either: they looked like mines |
+| | 4 | The same | 66 / 93 / 90 | Grey rails, no mine in the middle, armour on the feet |
+| | 5 | The same | 80 / 96 / 95 | Nothing |
+
 What the judges kept saying, and is still true:
 
 - **Laser and railgun** are both one long barrel pointing the same way. Pink against blue, and a
   round foot against four legs, tell them apart; for someone who can't see the colours it is only
-  the foot. The laser is the least sure of all towers at game size: always an energy cannon, not
-  always a beam. A beam that is seen firing will settle that.
-- **The relay** says "gives something to its neighbours", but not what.
+  the foot. Standing still and small, the laser is an energy cannon and not surely a beam; once it
+  has been seen firing nobody doubts it.
+- **The relay** says "makes its neighbours better", but not that it means damage, range and rate of
+  fire at once.
 - **Drone pad and minelayer** are crowded at level 4. Level 1 is clearer.
 - **Rockets, flamer and mines** look more like a cartoon than the rest. That is what makes them
   readable, so it stayed.
@@ -115,6 +153,23 @@ was. Every model was judged in the state it has now.
 | | 3 | The same | 90 | Nothing |
 | `nest` | 1 | Nest that spawns enemies | 92 | Larger mouth, fewer eggs |
 | | 2 | The same | 90 | Nothing |
+
+### After the first release
+
+`relay` and `laser` were rebuilt, as judges had been least sure of them, and four others had been
+touched up without being judged again. Two judges looked at each, neither knowing of the other; the
+numbers are the first one's and the second one's.
+
+| Model | What the judges took it for | Sure, small | Sure, all | What was changed afterwards |
+|---|---|---|---|---|
+| `relay`, level 4 | Beacon that boosts the six towers round it | 85 | 95 | |
+| `relay`, level 1 | The same from all pictures; from the small one "boosts, or pushes one way" | 40 | 80 | Two arrows instead of one, which looked like a direction |
+| `laser`, level 4 | Laser of several beams that join, one target | 75 | 95 | Rings that get smaller instead of growing discs, a pointed mouth instead of a stick of light, brackets |
+| `laser`, level 1 | Laser, a lasting beam at one target; from the small picture a plasma cannon | 50 | 65 | The same |
+| `mine` | Mine that goes off when touched | 65 / 50 | 97 / 93 | Large blue light and ring: the red and yellow were too near the enemies' orange |
+| `drone` | Armed drone sent out by another machine | 93 / 97 | 95 / 88 | Two pale guns instead of a dark one that nobody saw from above |
+| `flak` | Flak against flyers | 75 / 85 | 93 / 90 | Dish larger, higher and with a glowing rim |
+| `flamer` | Flamethrower, a short cone | 95 / 93 | 99 / 97 | Nothing. Both disliked flames that burn while idle; the game hides them then |
 
 What the judges kept saying, and is still true:
 
