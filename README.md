@@ -1,3 +1,5 @@
+<img src="docs/icon.png" alt="" width="120" align="right">
+
 # Emberhex TD
 
 [![Check](https://github.com/headtr1ck/emberhex-td/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/headtr1ck/emberhex-td/actions/workflows/check.yml)
@@ -7,7 +9,7 @@
 [![Bevy 0.20](https://img.shields.io/badge/Bevy-0.20-232326?logo=bevy&logoColor=white)](https://bevy.org)
 [![Licence: MIT](https://img.shields.io/github/license/headtr1ck/emberhex-td?color=blue)](LICENSE)
 
-A tower defense game for Android, on hexagons. No ads, nothing to buy.
+A relaxing tower defense game on hexagons, for Android. No ads, nothing to buy.
 
 Your drill has come down on a world whose creatures carry **ember** in their bodies, the very ore
 you came for. They want the reactor; you want the ember. Seventy levels in seven sectors,
