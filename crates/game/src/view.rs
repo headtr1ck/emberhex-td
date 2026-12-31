@@ -124,6 +124,8 @@ pub(crate) struct CreatureView {
     door: Vec3,
     out: f32,
     deep: f32,
+    /// How far up it is on somebody's back.
+    over: f32,
     player: Option<Entity>,
     dying: Option<Dying>,
     /// A husk that is down for the first time.
@@ -435,6 +437,8 @@ fn turning(mut nodes: Query<&mut Transform>, all: Query<(&Parts, &Turning)>, tim
 
 /// Where the slope out of a cave ends, as a part of the way from the entrance to its depth.
 const SLOPE: f32 = 0.3;
+/// How quickly one follows who climbs over another, each second.
+const CLIMB: f32 = 14.0;
 
 fn creatures(
     mut commands: Commands,
@@ -467,6 +471,7 @@ fn creatures(
                 kind: c.kind,
                 yaw: if new { yaw(Pos::new(-from.x, -from.z)) } else { yaw(way) },
                 deep: low,
+                over: 0.0,
                 from,
                 door: world(c.here.centre(), 0.0),
                 out,
@@ -477,7 +482,7 @@ fn creatures(
             };
             let place = Transform::from_translation(world(at, low) + from * (1.0 - out))
                 .with_rotation(Quat::from_rotation_y(view.yaw))
-                .with_scale(Vec3::splat(c.size() / c.spec().size));
+                .with_scale(Vec3::splat(c.body().scale));
             let e = commands.spawn((OnField, view, WorldAssetRoot(m.scene.clone()), place)).observe(find_player).id();
             shown.creatures.insert(c.id, e);
             continue;
@@ -491,7 +496,11 @@ fn creatures(
         view.out = (view.out + dt * speed * c.pace.max(0.4) / 1.6).min(1.0);
         let goal = if c.under { -1.3 } else { low };
         view.deep += (goal - view.deep) * (dt * 6.0 * speed).min(1.0);
-        place.translation = world(at, view.deep) + view.from.with_y(0.0) * (1.0 - view.out);
+        // over somebody's back it goes up and down again, nose first
+        let climb = c.over - view.over;
+        view.over += climb * (dt * CLIMB * speed).min(1.0);
+        let slope = (climb * CLIMB / c.pace.max(0.3)).atan().clamp(-0.6, 0.6);
+        place.translation = world(at, view.deep + view.over) + view.from.with_y(0.0) * (1.0 - view.out);
         if view.out < 1.0 {
             // it is as deep as the slope where it is: at the entrance it is out, however far it still lags behind
             let way = view.from.with_y(0.0);
@@ -503,7 +512,7 @@ fn creatures(
         if c.stun > 0.0 && playing && !view.iced {
             place.translation.x += (time.elapsed_secs() * 70.0 + c.id as f32).sin() * 0.012;
         }
-        place.rotation = Quat::from_rotation_y(view.yaw);
+        place.rotation = Quat::from_rotation_y(view.yaw) * Quat::from_rotation_x(slope);
         if c.under && fx.chance() < dt * 30.0 {
             let way = fx.any();
             let at = world(at, 0.0) + Vec3::new(way.x, 0.0, way.z) * 0.35;
@@ -557,7 +566,7 @@ fn creatures(
             && let Ok(mut player) = players.get_mut(p)
             && let Some(walk) = player.animation_mut(moves.walk)
         {
-            let pace = if c.stun > 0.0 { 0.0 } else { c.pace / stride(c.kind) * c.spec().size / c.size() * moves.walk_time };
+            let pace = if c.stun > 0.0 { 0.0 } else { c.pace / (stride(c.kind) * c.body().scale) * moves.walk_time };
             walk.set_speed(pace.min(5.0) * speed);
         }
     }
@@ -1670,12 +1679,13 @@ fn draw(
         let (size, dark) = shadow(c.size() * 1.25 + 0.08);
         let low = if spec.flies { 0.14 } else { ground + 0.02 };
         canvas.pool(false, world(at, low), size, dark);
-        let body = if spec.flies { HIGH } else { 0.16 };
+        let body = if spec.flies { HIGH } else { 0.16 + c.over };
         if c.boss() {
             // whoever leads them stands in a light of its own
             let beat = 0.75 + 0.25 * (now * 3.0).sin();
-            canvas.pool(true, world(at, low + 0.012), c.size() * 1.5 + 0.35, rgb(1.0, 0.07, 0.03) * (0.55 * beat));
-            canvas.ring(true, world(at, low + 0.014), c.size() * 0.95 + 0.2, 0.06, rgb(1.0, 0.10, 0.04) * (1.5 * beat));
+            let wide = c.body().legs;
+            canvas.pool(true, world(at, low + 0.012), wide * 2.0 + 0.35, rgb(1.0, 0.07, 0.03) * (0.55 * beat));
+            canvas.ring(true, world(at, low + 0.014), wide * 1.3 + 0.12, 0.06, rgb(1.0, 0.10, 0.04) * (1.5 * beat));
         }
         if c.brittle_time > 0.0 {
             // cracked: everything hits it harder
