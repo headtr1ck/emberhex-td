@@ -938,12 +938,7 @@ fn events(
                 }
             }
             Event::Frozen { at, radius } => {
-                fx.wave(world(at, 0.05), 0.2, radius, FROST * 3.0, 0.5);
-                for _ in 0..26 {
-                    let way = fx.any();
-                    let at = world(at, 0.2) + Vec3::new(way.x, 0.0, way.z) * radius * 0.7;
-                    fx.bit(Bit { at, speed: Vec3::Y * 0.5, life: 0.8, size: (0.09, 0.0), colour: FROST * 1.6, ..default() });
-                }
+                fire::cryo::freezes(&mut fx, &b, at, radius);
                 play("freeze");
             }
             Event::Healed { at } => {

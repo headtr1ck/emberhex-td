@@ -73,6 +73,12 @@ pub fn floor(map: &Map, at: Vec3) -> Vec3 {
     at.with_y(height(map.cell(Hex::at(on_map(at)))) + 0.03)
 }
 
+/// The same for the same number, and any other for another.
+pub fn luck(n: u32) -> f32 {
+    let n = (n ^ 0x9e37).wrapping_mul(0x9e37_79b1);
+    ((n ^ (n >> 15)).wrapping_mul(0x85eb_ca77) >> 8) as f32 / (1u32 << 24) as f32
+}
+
 /// A tower fired, and this is heard of it. `hung` says that its shot is one that hung in it.
 pub fn fired(shot: &mut Fired, hung: bool) -> Option<&'static str> {
     match shot.t.kind {

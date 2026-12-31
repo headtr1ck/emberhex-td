@@ -80,6 +80,11 @@ impl Canvas {
         if light { &mut self.light } else { &mut self.cover }
     }
 
+    /// A face with sharp edges that stands in the field like any other thing: what is before it hides it.
+    pub fn face(&mut self, light: bool, corners: [Vec3; 4], colours: [LinearRgba; 4]) {
+        self.sheet(light).quad(corners, SOLID, colours);
+    }
+
     /// A soft spot that faces the eye.
     pub fn spot(&mut self, light: bool, at: Vec3, size: f32, colour: LinearRgba) {
         let (r, u) = (self.right * size, self.up * size);
