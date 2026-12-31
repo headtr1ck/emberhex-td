@@ -11,10 +11,11 @@ use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
 use game3_sim::kinds::{ENEMIES, Enemy};
 use std::collections::HashMap;
+use std::f32::consts::PI;
 
 use crate::board::Land;
 use crate::corpses::{MOST, SPARE, Worn, flake, ichor};
-use crate::effects::{Bit, Effects};
+use crate::effects::{Bit, Effects, rgb};
 use crate::models::Models;
 use crate::ragdoll::Solid;
 
@@ -24,7 +25,9 @@ pub const FADES: f32 = 45.0;
 pub const WAITS: f32 = 1.3;
 pub const GOES: f32 = 3.0;
 /// So long it takes until a body looks like a shell.
-const DRIES: f32 = 2.5;
+const DRIES: f32 = 1.1;
+/// They are torn across the middle of their length.
+const TORN: f32 = 0.0;
 /// So many share one mesh.
 const EACH: usize = 10;
 /// A mesh is made anew no more often than this, in seconds.
@@ -32,16 +35,25 @@ const OFTEN: f32 = 0.1;
 /// How bright the picture of the ground is in the mean, which its colours are multiplied by.
 const GROUND: f32 = 0.473;
 
+/// What is left of a boss lies there so much longer, and the next wave doesn't sweep it away.
+const LASTS: f32 = 4.0;
+/// What flame peels away is gone in so long.
+pub const PEELS: f32 = 0.95;
+
 /// The light shell of a kind, made by `tools/models/shells.py`.
 pub struct Mould {
     /// Hung on the bones while it falls: with its colours, and without them for what is of one colour.
     pub limp: Handle<Mesh>,
     pub bare: Handle<Mesh>,
-    /// What is left when it is torn in two: the part with its head, and the other.
-    pub halves: [Half; 2],
+    /// A little larger than it, and seen only round its edge.
+    pub rim: Handle<Mesh>,
+    /// What there is of it when it comes apart, as far as somebody asked for it.
+    parts: HashMap<Part, Piece>,
     /// The middle of it, and how far it reaches from there.
     pub heart: Vec3,
     pub reach: Vec3,
+    /// So many corners are its own. Those after them are where it was cut.
+    own: usize,
     at: Vec<Vec3>,
     normal: Vec<Vec3>,
     colour: Vec<Vec3>,
@@ -52,30 +64,95 @@ pub struct Mould {
     order: Vec<f32>,
 }
 
-/// A half of a shell.
-pub struct Half {
+/// So many ways there are to cut one in two, from straight across its length all the way round.
+pub const WAYS: u8 = 8;
+
+/// What is left of a body that comes apart.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Part {
+    /// One side of a cut that goes one of the `WAYS`. Of a cut across, the first has the head.
+    Side(u8, bool),
+    /// All that hangs on this bone.
+    Limb(u16),
+}
+
+impl Part {
+    /// Which way it goes from the cut, seen from its model.
+    pub fn out(self) -> Vec3 {
+        let Part::Side(way, second) = self else { return Vec3::Y };
+        let a = f32::from(way) / f32::from(WAYS) * PI;
+        Vec3::new(a.sin(), 0.0, a.cos()) * if second { 1.0 } else { -1.0 }
+    }
+
+    /// The cut that goes along a line, seen from the model.
+    pub fn along(line: Vec3) -> u8 {
+        let a = line.z.atan2(-line.x);
+        (a / PI * f32::from(WAYS)).round().rem_euclid(f32::from(WAYS)) as u8
+    }
+}
+
+/// The mesh of a part, with the faces where it was cut closed.
+pub struct Piece {
     pub limp: Handle<Mesh>,
-    /// Which of the corners of the whole it has.
+    pub bare: Handle<Mesh>,
+    pub rim: Handle<Mesh>,
+    /// Which corners of the mould it has.
     corners: Vec<u32>,
     index: Vec<u32>,
     /// Which bones it hangs on.
     pub bones: Vec<bool>,
+    /// The outline of the cut, each line of it from one corner of the mould to another.
+    edge: Vec<[u32; 2]>,
 }
 
-/// They are torn across the middle of their length.
-pub const TORN: f32 = 0.0;
+/// The first is the one a corner hangs on most.
+fn most(bones: [u16; 4], weights: [f32; 4]) -> usize {
+    (0..4).max_by(|a, b| weights[*a].total_cmp(&weights[*b])).map_or(0, |k| bones[k] as usize)
+}
+
+/// The inside of them, where they are cut: neither red nor wet.
+const INSIDE: Vec3 = Vec3::new(0.17, 0.13, 0.20);
+/// What is seen against fire is drawn as if it were a whole hex nearer, or the flames would cover it.
+pub const BEFORE: f32 = 700_000.0;
+/// And what lies there a little, or the soot of the blast would lie over it: that is painted level with the hexes,
+/// while the path is lower.
+const ABOVE: f32 = 110_000.0;
+/// How wide the rim is, in hexes.
+const RIM: f32 = 0.013;
+
+/// Corners that lie in one place, with one number for each place.
+fn places(at: &[Vec3]) -> Vec<usize> {
+    let mut known: HashMap<[i32; 3], usize> = HashMap::new();
+    let key = |p: &Vec3| (*p * 2000.0).round().as_ivec3().to_array();
+    at.iter()
+        .map(|p| {
+            let n = known.len();
+            *known.entry(key(p)).or_insert(n)
+        })
+        .collect()
+}
 
 #[derive(Resource, Default)]
 pub struct Moulds {
     all: HashMap<Enemy, Mould>,
     /// What all of them wear, before it is tinted.
     pub coat: Handle<StandardMaterial>,
+    /// The rims there are: cool, for all that is dark, and warm, for what is seen against fire.
+    pub rims: [Handle<StandardMaterial>; 2],
     done: bool,
 }
+
+/// Parts somebody needs, each with the bones it hangs on if it is a limb. They are there in the next frame.
+#[derive(Resource, Default)]
+pub struct Wanted(pub Vec<(Enemy, Part, Vec<bool>)>);
 
 impl Moulds {
     pub fn get(&self, kind: Enemy) -> Option<&Mould> {
         self.all.get(&kind)
+    }
+
+    pub fn piece(&self, kind: Enemy, part: Part) -> Option<&Piece> {
+        self.all.get(&kind)?.piece(part)
     }
 }
 
@@ -86,36 +163,6 @@ fn luck(n: usize) -> f32 {
     h = h.wrapping_mul(0x85EB_CA6B);
     h ^= h >> 13;
     (h & 0xFFFF) as f32 / 65536.0
-}
-
-impl Half {
-    fn new(whole: &Mesh, meshes: &mut Assets<Mesh>, faces: &[u32]) -> Self {
-        let mut corners = faces.to_vec();
-        corners.sort_unstable();
-        corners.dedup();
-        let index = faces.iter().filter_map(|i| corners.binary_search(i).ok()).map(|i| i as u32).collect::<Vec<_>>();
-        let mut limp = whole.clone();
-        let mut bones = vec![];
-        fn some<T: Copy>(all: &mut Vec<T>, corners: &[u32]) {
-            *all = corners.iter().map(|i| all[*i as usize]).collect();
-        }
-        for (_, values) in limp.attributes_mut() {
-            match values {
-                VertexAttributeValues::Float32x2(v) => some(v, &corners),
-                VertexAttributeValues::Float32x3(v) => some(v, &corners),
-                VertexAttributeValues::Float32x4(v) => some(v, &corners),
-                VertexAttributeValues::Uint16x4(v) => {
-                    some(v, &corners);
-                    bones = vec![false; v.iter().flatten().max().map_or(0, |n| *n as usize + 1)];
-                    // (the first is the one it hangs on most)
-                    v.iter().for_each(|b| bones[b[0] as usize] = true);
-                }
-                _ => {}
-            }
-        }
-        limp.insert_indices(Indices::U32(index.clone()));
-        Self { limp: meshes.add(limp), corners, index, bones }
-    }
 }
 
 impl Mould {
@@ -144,18 +191,197 @@ impl Mould {
         };
         let order = at.iter().enumerate().map(when).collect();
         let (bones, weights) = (bones.clone(), weights.clone());
-        let index: Vec<u32> = index;
-        let whole = mesh.clone();
-        let side = |head: bool| -> Vec<u32> {
-            let there = |f: &&[u32]| (f.iter().map(|i| at[*i as usize].z).sum::<f32>() / 3.0 < TORN) == head;
-            index.chunks(3).filter(there).flatten().copied().collect()
-        };
-        let halves = [true, false].map(|head| Half::new(&whole, meshes, &side(head)));
         let reach = at.iter().fold(Vec3::ZERO, |far, p| far.max((p - middle).abs()));
-        let mut bare = whole;
+        let mut bare = mesh.clone();
         bare.remove_attribute(Mesh::ATTRIBUTE_COLOR);
-        let bare = meshes.add(bare);
-        Some(Self { limp, bare, halves, heart: middle, reach, at, normal, colour, bones, weights, index, order })
+        let mut mould = Self {
+            limp,
+            bare: meshes.add(bare),
+            rim: default(),
+            parts: HashMap::new(),
+            heart: middle,
+            reach,
+            own: at.len(),
+            at,
+            normal,
+            colour,
+            bones,
+            weights,
+            index,
+            order,
+        };
+        let all: Vec<u32> = (0..mould.own as u32).collect();
+        mould.rim = meshes.add(mould.hull(&all, &mould.index));
+        // most are torn across, and at once
+        mould.cut(0, meshes);
+        Some(mould)
+    }
+
+    pub fn piece(&self, part: Part) -> Option<&Piece> {
+        self.parts.get(&part)
+    }
+
+    /// Some of its corners as a mesh.
+    fn mesh(&self, corners: &[u32], index: &[u32]) -> Mesh {
+        fn some<T: Copy, U>(all: &[T], corners: &[u32], to: impl Fn(T) -> U) -> Vec<U> {
+            corners.iter().map(|i| to(all[*i as usize])).collect()
+        }
+        Mesh::new(PrimitiveTopology::TriangleList, default())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, some(&self.at, corners, |p| p.to_array()))
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, some(&self.normal, corners, |p| p.to_array()))
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, some(&self.colour, corners, |c| c.extend(1.0).to_array()))
+            .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(some(&self.bones, corners, |b| b)))
+            .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, some(&self.weights, corners, |w| w))
+            .with_inserted_indices(Indices::U32(index.to_vec()))
+    }
+
+    /// The same, but a little larger all round. (Only its far side is drawn, so of it one sees nothing but the rim.)
+    fn hull(&self, corners: &[u32], index: &[u32]) -> Mesh {
+        let at: Vec<Vec3> = corners.iter().map(|i| self.at[*i as usize]).collect();
+        // (corners in one place go the same way, or it would gape there)
+        let place = places(&at);
+        let mut out = vec![Vec3::ZERO; at.len()];
+        for (i, n) in place.iter().zip(corners) {
+            out[*i] += self.normal[*n as usize];
+        }
+        let at: Vec<[f32; 3]> = at.iter().zip(&place).map(|(p, i)| (p + out[*i].normalize_or_zero() * RIM).to_array()).collect();
+        let mut mesh = self.mesh(corners, index);
+        mesh.remove_attribute(Mesh::ATTRIBUTE_COLOR);
+        mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, at);
+        mesh
+    }
+
+    fn take(&self, faces: &[u32], edge: Vec<[u32; 2]>, meshes: &mut Assets<Mesh>) -> Piece {
+        let mut corners = faces.to_vec();
+        corners.sort_unstable();
+        corners.dedup();
+        let index: Vec<u32> = faces.iter().filter_map(|i| corners.binary_search(i).ok()).map(|i| i as u32).collect();
+        let mut bones = vec![false; self.bones.iter().flatten().max().map_or(0, |n| *n as usize + 1)];
+        corners.iter().for_each(|i| bones[most(self.bones[*i as usize], self.weights[*i as usize])] = true);
+        let limp = self.mesh(&corners, &index);
+        let mut bare = limp.clone();
+        bare.remove_attribute(Mesh::ATTRIBUTE_COLOR);
+        let rim = meshes.add(self.hull(&corners, &index));
+        Piece { limp: meshes.add(limp), bare: meshes.add(bare), rim, corners, index, bones, edge }
+    }
+
+    /// Cuts it in two, and closes both sides.
+    fn cut(&mut self, way: u8, meshes: &mut Assets<Mesh>) {
+        let out = Part::Side(way, true).out();
+        let far: Vec<f32> = self.at[..self.own].iter().map(|p| (p - self.heart.with_z(TORN)).dot(out)).collect();
+        // (the head is where z is less than nothing; every cut goes through the middle of that)
+        let mut faces: [Vec<u32>; 2] = default();
+        let mut edge: Vec<[u32; 2]> = vec![];
+        for f in self.index.clone().chunks(3) {
+            let side = |i: usize| usize::from(far[f[i] as usize] >= 0.0);
+            let sides = [side(0), side(1), side(2)];
+            let Some(alone) = (0..3).find(|i| sides[(i + 1) % 3] == sides[(i + 2) % 3] && sides[*i] != sides[(i + 1) % 3]) else {
+                faces[sides[0]].extend(f);
+                continue;
+            };
+            let [a, b, c] = [f[alone], f[(alone + 1) % 3], f[(alone + 2) % 3]];
+            let (ab, ac) = (self.between(a, b, &far), self.between(a, c, &far));
+            faces[sides[alone]].extend([a, ab, ac]);
+            faces[1 - sides[alone]].extend([ab, b, c, ab, c, ac]);
+            edge.push([ab, ac]);
+        }
+        // whatever hangs together in the outline is one face, and is filled from its middle
+        let ends: Vec<Vec3> = edge.iter().flatten().map(|i| self.at[*i as usize]).collect();
+        let place = places(&ends);
+        let mut with: Vec<usize> = (0..place.len()).collect();
+        fn root(with: &[usize], mut i: usize) -> usize {
+            while with[i] != i {
+                i = with[i];
+            }
+            i
+        }
+        for l in place.chunks(2) {
+            let (a, b) = (root(&with, l[0]), root(&with, l[1]));
+            with[a] = b;
+        }
+        let mut loops: HashMap<usize, Vec<[u32; 2]>> = HashMap::new();
+        for (l, line) in place.chunks(2).zip(&edge) {
+            loops.entry(root(&with, l[0])).or_default().push(*line);
+        }
+        let mut loops: Vec<_> = loops.into_iter().collect();
+        loops.sort_by_key(|l| l.0);
+        for (_, lines) in &loops {
+            let mean = lines.iter().flatten().map(|i| self.at[*i as usize]).sum::<Vec3>() / (lines.len() * 2) as f32;
+            for (side, faces) in faces.iter_mut().enumerate() {
+                let normal = out * if side == 0 { 1.0 } else { -1.0 };
+                let middle = self.corner(lines[0][0], mean, normal);
+                for [a, b] in lines {
+                    let (pa, pb) = (self.at[*a as usize], self.at[*b as usize]);
+                    let (a, b) = (self.corner(*a, pa, normal), self.corner(*b, pb, normal));
+                    let right = (pa - mean).cross(pb - mean).dot(normal) > 0.0;
+                    faces.extend(if right { [middle, a, b] } else { [middle, b, a] });
+                }
+            }
+        }
+        for (second, faces) in [false, true].into_iter().zip(faces) {
+            let piece = self.take(&faces, edge.clone(), meshes);
+            self.parts.insert(Part::Side(way, second), piece);
+        }
+    }
+
+    /// A new corner of a face where it was cut.
+    fn corner(&mut self, like: u32, at: Vec3, normal: Vec3) -> u32 {
+        let i = like as usize;
+        self.at.push(at);
+        self.normal.push(normal);
+        self.colour.push(INSIDE);
+        self.bones.push(self.bones[i]);
+        self.weights.push(self.weights[i]);
+        self.order.push(self.order[i]);
+        self.at.len() as u32 - 1
+    }
+
+    /// A new corner where the line between two others is cut.
+    fn between(&mut self, a: u32, b: u32, far: &[f32]) -> u32 {
+        // (from the same end both times, so that neighbours meet)
+        let (a, b) = if far[a as usize] < far[b as usize] { (a as usize, b as usize) } else { (b as usize, a as usize) };
+        let t = far[a] / (far[a] - far[b]);
+        let near = if t < 0.5 { a } else { b };
+        let new = self.corner(near as u32, self.at[a].lerp(self.at[b], t), self.normal[a].lerp(self.normal[b], t).normalize_or(Vec3::Y));
+        self.colour[new as usize] = self.colour[a].lerp(self.colour[b], t);
+        new
+    }
+
+    fn make(&mut self, part: Part, bones: &[bool], meshes: &mut Assets<Mesh>) {
+        if self.parts.contains_key(&part) {
+            return;
+        }
+        match part {
+            Part::Side(way, _) => self.cut(way, meshes),
+            Part::Limb(_) => {
+                let on = |i: &u32| bones.get(most(self.bones[*i as usize], self.weights[*i as usize])) == Some(&true);
+                let faces: Vec<u32> = self.index.chunks(3).filter(|f| f.iter().filter(|i| on(i)).count() > 1).flatten().copied().collect();
+                let piece = self.take(&faces, vec![], meshes);
+                self.parts.insert(part, piece);
+            }
+        }
+    }
+
+    /// The box round a part, or round all of it, seen from one of its bones.
+    pub fn span(&self, piece: Option<&Piece>, bone: Mat4, stiff: impl Fn(usize) -> bool) -> [Vec3; 2] {
+        let whole = || (0..self.own).collect::<Vec<_>>();
+        let corners = piece.map_or_else(whole, |p| p.corners.iter().map(|i| *i as usize).collect());
+        let mut both = [Vec3::MAX, Vec3::MIN];
+        for i in corners.into_iter().filter(|i| stiff(most(self.bones[*i], self.weights[*i]))) {
+            let p = bone.transform_point3(self.at[i]);
+            both = [both[0].min(p), both[1].max(p)];
+        }
+        both
+    }
+
+    /// The outline of the cut of a part where its bones are now.
+    pub fn edge(&self, part: Part, bones: &[Affine3A]) -> Vec<[Vec3; 2]> {
+        let at = |i: u32| {
+            let i = i as usize;
+            let on = |(b, w): (&u16, &f32)| bones.get(*b as usize).map_or(Vec3::ZERO, |m| m.transform_point3(self.at[i]) * *w);
+            self.bones[i].iter().zip(&self.weights[i]).map(on).sum::<Vec3>()
+        };
+        self.parts.get(&part).map_or(vec![], |p| p.edge.iter().map(|[a, b]| [at(*a), at(*b)]).collect())
     }
 }
 
@@ -166,7 +392,13 @@ fn mould(
     gltfs: Res<Assets<Gltf>>,
     parts: Res<Assets<GltfMesh>>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut wanted: ResMut<Wanted>,
 ) {
+    for (kind, part, bones) in wanted.0.drain(..) {
+        if let Some(m) = moulds.all.get_mut(&kind) {
+            m.make(part, &bones, &mut meshes);
+        }
+    }
     if moulds.done || !models.done {
         return;
     }
@@ -226,10 +458,14 @@ struct Corner {
 
 struct Shell {
     kind: Enemy,
-    half: Option<usize>,
+    part: Option<Part>,
     size: f32,
     at: Vec3,
     radius: f32,
+    /// It is what is left of a boss.
+    lasts: bool,
+    /// It flakes away before one's eyes, into this colour, driven this way.
+    peels: Option<(LinearRgba, Vec3)>,
     corners: Vec<Corner>,
     age: f32,
     /// How much of it is gone, from 0 to 1.
@@ -242,7 +478,7 @@ struct Shell {
 impl Shell {
     /// All of it goes in so long, if it isn't about to already.
     fn hurry(&mut self, wait: f32, time: f32) {
-        if self.haste.is_none() {
+        if self.haste.is_none() && self.peels.is_none() {
             self.haste = Some(wait);
             self.pace = (1.0 - self.gone) / time;
         }
@@ -252,6 +488,16 @@ impl Shell {
         let dry = (self.age / DRIES).min(1.0);
         let dry = dry * dry * (3.0 - 2.0 * dry);
         let tall = 1.0 - 0.6 * self.gone * self.gone;
+        if let Some((light, _)) = self.peels {
+            // it stays as it is; only where it flakes it glows
+            for c in &self.corners {
+                let near = (1.0 - (c.breaks - self.gone) / 0.16).clamp(0.0, 1.0);
+                let seen = c.body.lerp(c.shell, (self.gone * 1.4).min(1.0)) + light.to_vec3() * near * near;
+                at.push(c.at.to_array());
+                colour.push([seen.x, seen.y, seen.z, 1.0]);
+            }
+            return;
+        }
         for c in &self.corners {
             // broken off, it lies in the ground, and one looks into the dark in there
             let off = ((self.gone - c.breaks) / 0.06).clamp(0.0, 1.0);
@@ -286,7 +532,8 @@ pub struct Seen {
     pub tall: f32,
     /// How far it stretches from its middle.
     pub reach: f32,
-    pub half: Option<usize>,
+    pub part: Option<Part>,
+    pub peels: bool,
 }
 
 #[cfg(test)]
@@ -296,7 +543,17 @@ impl Heap {
             let high = || s.corners.iter().map(|c| c.at.y - c.low);
             let (above, tall) = (high().fold(9.0, f32::min), high().fold(-9.0, f32::max));
             let reach = s.corners.iter().map(|c| c.at.distance(s.at)).fold(0.0, f32::max);
-            Seen { kind: s.kind, at: s.at, gone: s.gone, hurries: s.haste.is_some(), above, tall, reach, half: s.half }
+            Seen {
+                kind: s.kind,
+                at: s.at,
+                gone: s.gone,
+                hurries: s.haste.is_some(),
+                above,
+                tall,
+                reach,
+                part: s.part,
+                peels: s.peels.is_some(),
+            }
         })
     }
     /// A shell lies somewhere else.
@@ -308,8 +565,8 @@ impl Heap {
 /// What a shell is made from: a body that has come to rest.
 pub struct Rest<'a> {
     pub kind: Enemy,
-    /// Only this half of it is left.
-    pub half: Option<usize>,
+    /// Only this of it is left.
+    pub part: Option<Part>,
     pub size: f32,
     pub at: Vec3,
     pub radius: f32,
@@ -318,6 +575,8 @@ pub struct Rest<'a> {
     pub bones: &'a [Affine3A],
     /// The next wave is already there.
     pub late: bool,
+    pub lasts: bool,
+    pub peels: Option<(LinearRgba, Vec3)>,
 }
 
 /// All shells on the field.
@@ -345,7 +604,9 @@ impl Shells<'_, '_> {
 
     /// The next wave has come.
     pub fn hurry(&mut self, fx: &mut Effects) {
-        self.heaps.iter_mut().for_each(|mut h| h.shells.iter_mut().for_each(|s| s.hurry(WAITS * fx.chance(), GOES)));
+        for mut h in &mut self.heaps {
+            h.shells.iter_mut().filter(|s| !s.lasts).for_each(|s| s.hurry(WAITS * fx.chance(), GOES));
+        }
     }
 
     /// Those that lie in the way go at once.
@@ -385,10 +646,12 @@ impl Shells<'_, '_> {
             Worn::Green => Vec3::new(0.09, 0.19, 0.05),
             Worn::Slag => Vec3::new(0.15, 0.12, 0.10),
             Worn::Shade => Vec3::splat(0.004),
-            _ if body.kind.hollow() => Vec3::new(0.17, 0.15, 0.17),
-            _ => Vec3::new(0.095, 0.086, 0.092),
+            _ if body.kind.hollow() => Vec3::new(0.19, 0.175, 0.20),
+            _ => Vec3::new(0.150, 0.150, 0.168),
         };
         let up = lamps.on(Vec3::Y) * GROUND;
+        // the rim that it had while it fell
+        let rim = if matches!(body.worn, Worn::Shade) { Vec3::ZERO } else { Vec3::new(0.10, 0.125, 0.165) };
         let corner = |i: usize| {
             let (mut at, mut normal) = (Vec3::ZERO, Vec3::ZERO);
             for (bone, w) in m.bones[i].iter().zip(m.weights[i]).filter(|b| b.1 > 0.0) {
@@ -406,27 +669,38 @@ impl Shells<'_, '_> {
                 at,
                 low: land.height(at.xz()),
                 breaks: m.order[i],
-                body: skin.of.unwrap_or(m.colour[i] * skin.tint) * light + skin.glow + lamps.shine(normal, seen) * skin.shine,
-                shell: (dust * light * (0.30 + 1.5 * edge) + lamps.shine(normal, seen) * skin.shine * 0.3) * deep,
+                body: skin.of.unwrap_or(m.colour[i] * skin.tint) * light + skin.glow + rim * edge + lamps.shine(normal, seen) * skin.shine,
+                shell: (dust * light * (0.42 + 1.3 * edge) + rim * edge + lamps.shine(normal, seen) * skin.shine * 0.3) * deep,
                 ground: land.colour(at.xz()) * up,
             }
         };
         let mut shell = Shell {
             kind: body.kind,
-            half: body.half,
+            part: body.part,
             size: body.size,
             at: body.at,
             radius: body.radius,
-            corners: body.half.map_or_else(
-                || (0..m.at.len()).map(corner).collect(),
-                |h| m.halves[h].corners.iter().map(|i| corner(*i as usize)).collect(),
-            ),
+            lasts: body.lasts,
+            peels: body.peels,
+            corners: match body.part.and_then(|p| m.parts.get(&p)) {
+                Some(p) => p.corners.iter().map(|i| corner(*i as usize)).collect(),
+                None => (0..m.own).map(corner).collect(),
+            },
             age: 0.0,
             gone: 0.0,
-            pace: 1.0 / FADES,
+            pace: 1.0 / if body.lasts { FADES * LASTS } else { FADES },
             haste: None,
         };
-        if body.late {
+        if let Some((_, way)) = body.peels {
+            // from the side the flame comes from to the other, in ragged patches
+            let far = |c: &Corner| (c.at - body.at).dot(way);
+            let (low, high) = shell.corners.iter().map(far).fold((f32::MAX, f32::MIN), |b, f| (b.0.min(f), b.1.max(f)));
+            for c in &mut shell.corners {
+                c.breaks = 0.06 + 0.72 * (far(c) - low) / (high - low).max(0.01) + 0.22 * c.breaks;
+            }
+            shell.pace = 1.0 / PEELS;
+        }
+        if body.late && !body.lasts {
             shell.hurry(0.0, GOES);
         }
         if let Some(mut h) = self.heaps.iter_mut().find(|h| h.shells.len() < EACH) {
@@ -445,6 +719,11 @@ impl Shells<'_, '_> {
             }
             for s in &mut h.shells {
                 s.age += step;
+                if let Some((light, way)) = s.peels {
+                    peel(fx, s, light, way, step);
+                    h.news = true;
+                    continue;
+                }
                 if stay {
                     continue;
                 }
@@ -480,6 +759,21 @@ impl Shells<'_, '_> {
     }
 }
 
+/// Flakes that glow leave it where it is being eaten, and the flame takes them along.
+fn peel(fx: &mut Effects, s: &mut Shell, light: LinearRgba, way: Vec3, step: f32) {
+    let was = s.gone;
+    s.gone += s.pace * step;
+    for c in s.corners.iter().filter(|c| c.breaks > was && c.breaks <= s.gone) {
+        if fx.chance() < 0.30 {
+            let speed = way * fx.between(0.7, 1.9) + Vec3::Y * fx.between(0.5, 1.3) + fx.any() * 0.3;
+            let (life, big, turn) = (fx.between(0.5, 1.0), fx.between(0.045, 0.085), fx.chance() * 6.0);
+            let (look, colour) = (crate::canvas::Look::Shard, light * 1.7);
+            let to = Some(light * 0.25);
+            fx.bit(Bit { at: c.at, speed, life, size: (big, big * 0.4), colour, to, look, turn, spin: 7.0, drag: 0.9, ..default() });
+        }
+    }
+}
+
 /// Makes the meshes of those heaps anew in which something has changed.
 fn show(mut heaps: Query<(&mut Heap, &Mesh3d, &mut Visibility)>, moulds: Res<Moulds>, mut meshes: ResMut<Assets<Mesh>>) {
     for (mut heap, mesh, mut seen) in &mut heaps {
@@ -499,8 +793,9 @@ fn show(mut heaps: Query<(&mut Heap, &Mesh3d, &mut Visibility)>, moulds: Res<Mou
         if news {
             let (mut index, mut first) = (vec![], 0);
             for s in &h.shells {
-                let faces = moulds.get(s.kind).map_or(&[][..], |m| s.half.map_or(&m.index, |h| &m.halves[h].index));
-                index.extend(faces.iter().map(|i| i + first));
+                let faces = moulds.get(s.kind).map_or(&[][..], |m| s.part.and_then(|p| m.parts.get(&p)).map_or(&m.index, |p| &p.index));
+                let there = |f: &&[u32]| s.peels.is_none() || f.iter().any(|i| s.corners[*i as usize].breaks > s.gone);
+                index.extend(faces.chunks(3).filter(there).flatten().map(|i| i + first));
                 first += s.corners.len() as u32;
             }
             mesh.insert_indices(Indices::U32(index));
@@ -516,8 +811,15 @@ fn setup(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut moulds: ResMut<Moulds>,
 ) {
-    moulds.coat = materials.add(StandardMaterial { perceptual_roughness: 0.95, reflectance: 0.15, ..default() });
-    let plain = materials.add(StandardMaterial { unlit: true, ..default() });
+    moulds.coat = materials.add(StandardMaterial { perceptual_roughness: 0.95, reflectance: 0.15, depth_bias: ABOVE, ..default() });
+    moulds.rims = [rgb(0.15, 0.19, 0.26), rgb(1.0, 0.42, 0.10)].map(|c| {
+        let cull_mode = Some(bevy::render::render_resource::Face::Front);
+        materials.add(StandardMaterial { base_color: c.into(), unlit: true, cull_mode, depth_bias: ABOVE, ..default() })
+    });
+    if let Some(mut warm) = materials.get_mut(&moulds.rims[1]) {
+        warm.depth_bias = BEFORE;
+    }
+    let plain = materials.add(StandardMaterial { unlit: true, depth_bias: ABOVE, ..default() });
     for _ in 0..(MOST + SPARE).div_ceil(EACH) {
         let mesh = Mesh::new(PrimitiveTopology::TriangleList, default())
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0f32; 3]; 3])
@@ -529,6 +831,7 @@ fn setup(
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Moulds>()
+        .init_resource::<Wanted>()
         .add_systems(Startup, setup)
         .add_systems(PreUpdate, mould)
         .add_systems(PostUpdate, show.before(bevy::asset::AssetEventSystems));

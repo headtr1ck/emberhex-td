@@ -8,6 +8,7 @@ use super::game::*;
 use crate::battle::Battle;
 use crate::board::world;
 use crate::corpses::{Corpse, FALLING, MOST, SPARE, Stains};
+use crate::deaths::BOSS_DIES;
 use crate::shells::{FADES, GOES, Heap, Seen, WAITS};
 
 /// How many still fall.
@@ -87,7 +88,7 @@ fn shells_are_no_entities_and_few_triangles() {
     assert_eq!(triangles, 12 * 420);
 }
 
-/// All kinds die in one way: something is seen of each, and nothing is left after the next wave.
+/// All kinds die in one way: something is seen of each, and nothing but the bosses is left after the next wave.
 fn all_kinds(harm: Harm, cold: bool) {
     let mut g = dead(30, &ENEMIES.map(|e| (e, 1)), 7.0, harm, cold);
     for _ in 0..8 {
@@ -103,7 +104,8 @@ fn all_kinds(harm: Harm, cold: bool) {
     assert!(left.iter().all(|s| s.at.is_finite() && s.above.is_finite()));
     next_wave(&mut g);
     g.seconds(WAITS + GOES + 1.0);
-    assert_eq!(falling(&mut g) + shells(&mut g).len(), 0);
+    assert_eq!(falling(&mut g), 0);
+    assert!(shells(&mut g).iter().all(|s| s.kind.spec().boss), "{:?}", shells(&mut g));
     assert_eq!(g.get::<Stains>().count(), 0);
 }
 
@@ -165,12 +167,12 @@ fn who_dies_as_the_next_wave_begins_falls_and_goes() {
     let mut g = dead(0, &[(Enemy::Crawler, 1), (Enemy::Titan, 1), (Enemy::Spore, 1)], 2.0, Harm::Shot, false);
     next_wave(&mut g);
     assert_eq!(falling(&mut g), 3);
-    g.seconds(BOSS + GOES + 5.5);
-    assert_eq!(falling(&mut g) + shells(&mut g).len(), 0);
+    g.seconds(BOSS_DIES + GOES + 5.5);
+    assert_eq!(falling(&mut g), 0);
+    // (what is left of a boss is not swept away)
+    let left = shells(&mut g);
+    assert!(!left.is_empty() && left.iter().all(|s| s.kind == Enemy::Titan), "{left:?}");
 }
-
-/// So long a boss takes to break.
-const BOSS: f32 = 2.2;
 
 #[test]
 fn a_shell_makes_room_for_a_tower() {

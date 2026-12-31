@@ -276,25 +276,31 @@ stays as it is. They are matt, without glow or health bar, so nobody takes them 
 
 | Weapon | How they die | What is left |
 |---|---|---|
-| Pulse gun | A last burst shakes them and knocks them off their feet; the holes glow. Ricochet spins them like a top | A shell on a stain |
+| Pulse gun | A last burst shakes them and knocks them off their feet; the holes glow. Ricochet holds them for a blink, then they go along the line as flat and spinning as the disc | A shell on a stain |
 | Railgun | Run through they hang there for a blink, then they are torn along the line | Two halves far apart, a streak |
-| Laser | Cut through, and the halves slip apart. Nothing throws them | Two halves on a burnt line |
+| Laser | Cut through along the beam, whichever way that goes, and the halves slip off to both sides, their outline glowing | Two halves on a burnt line |
 | Tesla coil | They jerk, their bones shine through, sparks jump to the ground | Black, with twigs burnt round it |
-| Mortar | Thrown high with dirt. Earthshaker: up and down flat. Bunker Buster: driven into the ground | Turned-up earth |
-| Rockets | Blown apart, the parts trail white smoke. Headhunter: carried off first | Two halves, soot |
+| Mortar | Thrown up, dark against the fire. Earthshaker: they hop three times as on a drum. Bunker Buster: driven into the ground head first | Turned-up earth; of the last one the rear sticks out |
+| Rockets | Blown apart to both sides, the parts trail white smoke. Headhunter: carried off first | Two halves, soot |
 | Cataclysm | White for a moment, then gone | Their shadow, burnt into the ground in pale ash |
 | Minelayer | Flipped up from below | Most of them on their back |
 | Flak | With a torn wing they spiral down | A shell with one wing less |
-| Drones | Small stings from everywhere, until their legs give way | A shell where it stood |
-| Fire of any kind | They run on for a few steps | Black, with soot |
-| Blue Flame, White Heat | White-hot they run like metal | Slag |
-| Cold | They freeze in their step and break. The frozen also break under what hits hard, more than half of the time | Splinters of ice |
+| Drones | They jump at each small sting, each from another side, and tip over | Most of them on their back |
+| Fire of any kind | A few hasty steps, and a puff | Black, with soot |
+| White Heat | White-hot they run like metal | Slag |
+| Blue Flame | They flake away into blue embers, from the side of the nozzle on | A pale spot |
+| Cold | They freeze in their step and break. The frozen also break under what hits hard, more than half of the time: in two, and the larger piece flies on | Ice, and never a whole one |
 | Poison | They swell, burst and run out | A flat green skin in a puddle |
 | Orbital Lance | Lifted in the light, and gone upwards | Of the large ones something black |
-| Bosses | Always the great explosion, with the colour of the weapon in it | |
+| Bosses | Wings, tail and legs come off one after the other, then all is still, then the last blast and a fountain of ember | Every piece of it, for minutes: no wave sweeps it away |
+
+The dead must be seen on dark ground without being taken for the living: they are grey, never glow by
+themselves, and as long as they fall a thin cool rim is drawn round them (a second, slightly larger mesh of which
+only the far side is seen). Before a blast they are black with a warm rim, and drawn nearer than its fire. What runs
+out of them is amber or violet, never red. Nobody is thrown further than about a hex.
 
 A small creature or a common shot is over in well under a second. If many fall already (`MANY` in `deaths.rs`)
-the next ones die in the simple way of the harm. The rules only say which tower dealt the last blow
+the next ones die in the simple way of the harm, and all fire there is smaller and shorter (`Effects::room`). The rules only say which tower dealt the last blow
 (`Weapon` in `sim.rs`), also for what goes on without it: fire, poison, pools, mines, bombs in the air.
 Otherwise only the look is concerned.
 

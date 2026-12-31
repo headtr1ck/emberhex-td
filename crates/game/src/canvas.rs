@@ -109,12 +109,6 @@ impl Canvas {
         self.sheet(light).quad([at - r - u, at + r - u, at + r + u, at - r + u], Look::Soft.corners(), [colour; 4]);
     }
 
-    /// A soft spot as wide and as high as that, whichever way it is turned.
-    pub fn soft_face(&mut self, at: Vec3, wide: Vec3, high: Vec3, colour: LinearRgba) {
-        let at = at + (self.eye - at).normalize_or_zero() * 0.1;
-        self.light.quad([at - wide - high, at + wide - high, at + wide + high, at - wide + high], Look::Soft.corners(), [colour; 4]);
-    }
-
     /// A picture that faces the eye, turned.
     pub fn stamp(&mut self, light: bool, look: Look, at: Vec3, size: f32, turn: f32, colour: LinearRgba) {
         let (sin, cos) = turn.sin_cos();

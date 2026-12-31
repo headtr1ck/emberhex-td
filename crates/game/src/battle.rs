@@ -218,7 +218,14 @@ fn advance(battle: Option<ResMut<Battle>>, time: Res<Time>) {
     b.events.append(&mut b.sim.events);
     // a boss takes its time to die, and all shall see it
     if b.sim.phase == Phase::Won && b.events.iter().any(|e| matches!(e, Event::Died { enemy, .. } if enemy.spec().boss)) {
-        b.over = -1.6;
+        b.over = -crate::deaths::BOSS_DIES;
+    }
+    // nobody is announced any more who is dead already
+    if let Some((kind, ..)) = b.boss
+        && b.events.iter().any(|e| matches!(e, Event::Died { enemy, .. } if *enemy == kind))
+        && !b.sim.creatures.iter().any(|c| c.kind == kind && c.boss())
+    {
+        b.boss = None;
     }
 }
 
