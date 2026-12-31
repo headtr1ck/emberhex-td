@@ -340,7 +340,7 @@ pub struct Creature {
     burn: f32,
     pub burn_time: f32,
     /// Its fire jumps on to others; dying in it, it blows up, and which tower that is to be thanked for.
-    wild: bool,
+    pub wild: bool,
     keg: Option<u32>,
     poison: f32,
     pub poison_time: f32,
@@ -541,10 +541,10 @@ pub struct Zone {
     damage: f32,
     lasting: f32,
     lasting_time: f32,
-    corrode: bool,
-    plague: bool,
+    pub corrode: bool,
+    pub plague: bool,
     brittle: f32,
-    slow: f32,
+    pub slow: f32,
     slow_time: f32,
     tower: u32,
 }
