@@ -12,6 +12,8 @@ that of its release.
 
 ### Changed
 
+- **Calmer waves.** The horn is kept for the first wave of a level and for the last. In between two soft
+  notes are enough, and where a leader comes only its own roar is heard.
 - **Much harder from the fifth wave on.** The first three levels stay gentle.
 
 ### Fixed

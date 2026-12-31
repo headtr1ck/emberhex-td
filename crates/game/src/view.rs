@@ -9,7 +9,7 @@ use game3_sim::hex::Pos;
 use game3_sim::kinds::{EVERYWHERE, Ending, Enemy, Harm, LAST, TOP, Tower, end, path};
 use game3_sim::map::Cell;
 use game3_sim::powers::Power;
-use game3_sim::sim::{DT, Event, Phase, RISING, ShotKind};
+use game3_sim::sim::{DT, Event, Group, Phase, RISING, ShotKind, Wave};
 
 use crate::battle::{Advance, Battle};
 use crate::board::{BIOMES, OnField, deep, den, height, into_ground, middle_of_reactor, world};
@@ -1033,6 +1033,21 @@ fn others(
     });
 }
 
+/// What is heard when a wave begins: the horn for the first and the last of a level, and nothing where a
+/// leader is about to roar. In an endless mission no wave is the last.
+pub(crate) fn call(waves: &[Wave], wave: usize, endless: bool) -> Option<&'static str> {
+    let leader = |g: &&Group| g.enemy.spec().boss || g.alpha > 1.0;
+    let roar = waves.get(wave)?.0.iter().filter(leader).map(|g| g.start).min_by(f32::total_cmp);
+    if wave == 0 || (wave + 1 == waves.len() && !endless) {
+        roar.is_none_or(|start| start > HORN).then_some("horn")
+    } else {
+        roar.is_none().then_some("wave")
+    }
+}
+
+/// So long the horn sounds, in seconds.
+const HORN: f32 = 3.0;
+
 /// What happened, as light and sound.
 fn events(
     battle: Option<ResMut<Battle>>,
@@ -1341,7 +1356,11 @@ fn events(
                     fx.ember(world(t.at, 0.5), 7);
                 }
             }
-            Event::WaveStarted(_) => play("horn"),
+            Event::WaveStarted(wave) => {
+                if let Some(name) = call(&b.sim.setup.waves, wave, b.record.is_some()) {
+                    play(name);
+                }
+            }
             Event::Boss(kind, alpha) => {
                 b.boss = Some((kind, alpha, 3.2));
                 play("boss");
