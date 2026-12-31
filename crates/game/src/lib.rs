@@ -9,6 +9,7 @@ mod board;
 mod camera;
 mod canvas;
 mod corpses;
+mod deaths;
 mod device;
 mod dress;
 mod effects;

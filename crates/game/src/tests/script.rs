@@ -89,3 +89,16 @@ fn a_crowd_comes_that_nobody_can_stop() {
     let sim = &g.get::<Battle>().sim;
     assert_eq!((sim.phase, sim.lost()), (Phase::Fighting, 0));
 }
+
+#[test]
+fn a_script_lets_them_die_by_a_weapon() {
+    let all = "kill pulse 1 0; kill railgun 5 3; kill tesla 1 0; kill mortar 1 0; kill flamer 1 0; kill lance";
+    let mut g = told(&format!("level 1; wait 0.3; row 0 8 0.1; skip 5; look 4 4 9; {all}"), &veteran(5));
+    g.until("six are dead", |g| g.get::<Battle>().sim.killed == 6);
+    // and the others at the first shot
+    let mut g = told("level 1; wait 0.3; row 0 2 5; until 4 7; weak", &veteran(5));
+    let tired = |g: &mut Game| g.get::<Battle>().sim.creatures.iter().any(|c| c.health <= 0.01);
+    g.until("one is there and has no health left", |g| fighting(g) && tired(g));
+    let sim = &g.get::<Battle>().sim;
+    assert!(sim.creatures.iter().any(|c| c.at.distance(Hex::new(4, 7).centre()) < 0.5));
+}

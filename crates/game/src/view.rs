@@ -639,14 +639,14 @@ fn creatures(
     }
     // the dead have an end of their own; what got through is simply gone
     for event in &b.events {
-        if let Event::Died { id, enemy, at, ember, harm, cold, way } = event {
+        if let Event::Died { id, enemy, at, ember, harm, by, cold, way } = event {
             if b.demo.is_none() {
                 fx.ember(world(*at, if enemy.spec().flies { HIGH } else { 0.15 }), (*ember / 4).clamp(1, 6));
             }
             // from here on it is a corpse
             let e = shown.creatures.remove(id);
             let was = e.and_then(|e| views.get(e).ok());
-            let death = Death { enemy: *enemy, at: *at, way: *way, harm: *harm, cold: *cold };
+            let death = Death { id: *id, enemy: *enemy, at: *at, way: *way, harm: *harm, by: *by, cold: *cold };
             let corpse = corpses::begin(&mut fx, &b, &death, was.map(|w| *w.2), was.and_then(|w| w.1.player));
             if let (Some(e), Some(corpse)) = (e, corpse) {
                 commands.entity(e).try_remove::<CreatureView>().try_insert(corpse);

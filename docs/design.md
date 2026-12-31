@@ -247,12 +247,34 @@ Each writes a glTF file for the game and pictures to judge it by.
 - **Creatures:** at most about 4,000 triangles, since there can be hundreds. One skin on a skeleton,
   with its animations in the file. The finer detail is baked into textures from a detailed version.
 
-**The dead** are thrown by what killed them, and fall limp. From the moment one
-lies still it is an empty shell, which fades within 45 seconds: it turns grey, then takes the colour
+**The dead** die as the weapon kills that hit them last: the last beat of its shot, in its colours. From the
+moment one lies still it is an empty shell, which fades within 45 seconds: it turns grey, then takes the colour
 of the ground, sinks in and breaks up. The next wave sweeps away what is left; after the last wave all
-stays as it is. What killed them can be seen: ice after cold, a puddle after poison, black skin after
-fire and lightning. They are matt, without glow or health bar, so nobody takes them for the living.
-Only the look is concerned: the rules know nothing of them.
+stays as it is. They are matt, without glow or health bar, so nobody takes them for the living.
+
+| Weapon | How they die | What is left |
+|---|---|---|
+| Pulse gun | A last burst shakes them and knocks them off their feet; the holes glow. Ricochet spins them like a top | A shell on a stain |
+| Railgun | Run through they hang there for a blink, then they are torn along the line | Two halves far apart, a streak |
+| Laser | Cut through, and the halves slip apart. Nothing throws them | Two halves on a burnt line |
+| Tesla coil | They jerk, their bones shine through, sparks jump to the ground | Black, with twigs burnt round it |
+| Mortar | Thrown high with dirt. Earthshaker: up and down flat. Bunker Buster: driven into the ground | Turned-up earth |
+| Rockets | Blown apart, the parts trail white smoke. Headhunter: carried off first | Two halves, soot |
+| Cataclysm | White for a moment, then gone | Their shadow, burnt into the ground |
+| Minelayer | Flipped up from below | On their back |
+| Flak | With a torn wing they spiral down | A shell with one wing less |
+| Drones | Small stings from everywhere, until their legs give way | A shell where it stood |
+| Fire of any kind | They run on for a few steps | Black, with soot |
+| Blue Flame, White Heat | White-hot they run like metal | Slag |
+| Cold | They freeze in their step and break. The frozen also break under what hits hard, more than half of the time | Splinters of ice |
+| Poison | They swell, burst and run out | A flat green skin in a puddle |
+| Orbital Lance | Lifted in the light, and gone upwards | Of the large ones something black |
+| Bosses | Always the great explosion, with the colour of the weapon in it | |
+
+A small creature or a common shot is over in well under a second. If many fall already (`MANY` in `deaths.rs`)
+the next ones die in the simple way of the harm. The rules only say which tower dealt the last blow
+(`Weapon` in `sim.rs`), also for what goes on without it: fire, poison, pools, mines, bombs in the air.
+Otherwise only the look is concerned.
 
 ## How it is built
 
@@ -265,7 +287,8 @@ Only the look is concerned: the rules know nothing of them.
 - The dead (`crates/game/src/corpses.rs`) move by a small simulation of our own
   (`crates/game/src/ragdoll.rs`): the body is a box of eight points that keeps its shape, and each
   limb hangs from it by a point at its tip. The names of the bones say what goes limp. From their death
-  on they have the few triangles of their shell, on the bones they had.
+  on they have the few triangles of their shell, on the bones they had. What each weapon makes of them is in
+  `crates/game/src/deaths.rs`. To be torn in two each shell also exists as two halves, and the bones are copied.
 - Those shells (`crates/game/src/shells.rs`) are no entities and have no bones, textures or lights. Ten
   lie in one mesh, and the light that falls on them is worked out once and kept in the colours of its
   corners. That mesh is made anew ten times a second while they fade. Nothing is blended or cut out,

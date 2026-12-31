@@ -134,6 +134,8 @@ pub struct Effects {
     later: Vec<(f32, Later)>,
     luck: u32,
     pub shake: f32,
+    /// How many of the dead fall just now: the more there are, the less is made of each.
+    pub falling: usize,
 }
 
 type Later = Box<dyn FnOnce(&mut Effects) + Send + Sync>;
@@ -159,6 +161,7 @@ impl Default for Effects {
             later: vec![],
             luck: 0x1234_5678,
             shake: 0.0,
+            falling: 0,
         }
     }
 }

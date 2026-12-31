@@ -9,6 +9,10 @@ that of its release.
 
 - **New music** for the menu, the deep, the ice and the bosses. After a boss the music of the place goes on
   where it was, and the notes that call a wave are in tune with it.
+- **Each weapon has a death of its own.** The laser cuts them in two, the railgun tears them along its line, a
+  mine flips them onto their back, flyers that flak has hit spiral down, who burns runs on for a few steps,
+  and poison swells them until they burst. Of a Cataclysm only the shadow is left, burnt into the ground.
+  What lies there afterwards still tells what it was.
 
 ## 0.2.0 - 2026-12-31
 

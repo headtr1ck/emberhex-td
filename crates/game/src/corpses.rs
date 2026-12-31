@@ -1,28 +1,31 @@
 //! How they die: they are thrown by what killed them, fall limp, and leave a shell where they come to
-//! rest (`shells.rs`), and stains on the ground. It is only seen: the rules know nothing of it.
+//! rest (`shells.rs`), and stains on the ground. What each weapon makes of them is in `deaths.rs`.
+//! It is only seen: the rules know nothing of it.
 
 use std::collections::HashMap;
-use std::f32::consts::TAU;
+use std::f32::consts::{PI, TAU};
 
 use bevy::animation::{AnimatedBy, AnimationTargetId};
 use bevy::camera::primitives::Aabb;
 use bevy::camera::visibility::{DynamicSkinnedMeshBounds, NoFrustumCulling};
+use bevy::ecs::entity::{EntityClonerBuilder, OptOut};
 use bevy::ecs::system::SystemParam;
 use bevy::math::Affine3A;
 use bevy::mesh::VertexAttributeValues;
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
 use game3_sim::hex::Pos;
-use game3_sim::kinds::{Enemy, Harm, Tower};
-use game3_sim::sim::{Event, Phase};
+use game3_sim::kinds::{Ending, Enemy, Harm, Tower};
+use game3_sim::sim::{Event, Phase, Weapon};
 
 use crate::battle::Battle;
 use crate::board::{Land, height, world};
 use crate::canvas::{Canvas, Look};
+use crate::deaths::{self, BOSS_DIES, End, FROZEN, HALVES, Hole, MANY, SMALL};
 use crate::effects::*;
 use crate::models::{Models, Moves};
-use crate::ragdoll::{Body, Limb, Pillar, Solid};
-use crate::shells::{FADES, GOES, Lamps, Moulds, Rest, Shells, WAITS};
+use crate::ragdoll::{Body, GRAVITY, Limb, Pillar, Solid};
+use crate::shells::{FADES, GOES, Lamps, Moulds, Rest, Shells, TORN, WAITS};
 use crate::view::{HIGH, model_of};
 
 /// So many fall and lie there at most. Then the smallest and oldest go.
@@ -33,75 +36,42 @@ pub const SPARE: usize = MOST / 2;
 pub const FALLING: usize = if cfg!(target_os = "android") { 24 } else { 60 };
 /// So many stains there are at most.
 const MOST_STAINS: usize = if cfg!(target_os = "android") { 40 } else { 80 };
-/// So long it stands there as ice before it breaks or falls.
-const FROZEN: f32 = 0.28;
-/// So long a boss takes to die.
-const BOSS_DIES: f32 = 2.2;
-/// So long one that melts takes to run flat.
-const MELTS: f32 = 0.9;
-
-/// How a creature ends.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum End {
-    /// Shot: it is knocked over and lies there.
-    Falls,
-    /// Blown up, and thrown away from where that was.
-    Thrown,
-    /// Shot through with current. Small ones go up in light, of the others something black falls down.
-    Shocked,
-    /// Black, and ash when the next wave comes.
-    Burnt,
-    /// Runs into a puddle.
-    Melts,
-    /// Frozen through. It breaks to pieces, or it topples and lies there as ice.
-    Shatters,
-    Topples,
-    /// A boss.
-    Huge,
-}
-
-impl End {
-    fn of(enemy: Enemy, harm: Harm, cold: bool, luck: f32) -> Self {
-        if enemy.spec().boss {
-            return End::Huge;
-        }
-        match harm {
-            Harm::Fire => End::Burnt,
-            _ if cold && luck < 0.5 => End::Topples,
-            _ if cold => End::Shatters,
-            Harm::Shot => End::Falls,
-            Harm::Blast => End::Thrown,
-            Harm::Energy => End::Shocked,
-            Harm::Toxin => End::Melts,
-        }
-    }
-
-    /// How long something still holds it before it falls, in seconds.
-    fn held(self) -> f32 {
-        match self {
-            End::Shocked => 0.5,
-            End::Shatters | End::Topples => FROZEN,
-            End::Huge => BOSS_DIES,
-            End::Falls | End::Thrown | End::Burnt | End::Melts => 0.0,
-        }
-    }
-}
-
 #[derive(Component)]
 pub struct Corpse {
     pub kind: Enemy,
-    end: End,
-    age: f32,
+    pub id: u32,
+    pub end: End,
+    /// What killed it, and the colour of that.
+    pub by: Option<Weapon>,
+    pub tone: LinearRgba,
+    pub age: f32,
     /// How large it is, in hexes.
-    size: f32,
-    from: Transform,
+    pub size: f32,
+    pub from: Transform,
+    /// The blow that killed it, how it moved before that, and what comes of both.
+    pub blow: Vec3,
+    pub own: Vec3,
     push: Vec3,
     spin: Vec3,
+    /// From 0 to 1, for what differs from one to the next.
+    pub luck: f32,
     player: Option<Entity>,
     /// Its limp body, once it has one, and the bones that follow it: each with what turns it back into
     /// the space of the bone before it.
-    body: Option<Body>,
+    pub body: Option<Body>,
     bones: Vec<(Entity, Quat)>,
+    /// The middle of its model and how far that reaches from there, not yet as large as it is.
+    pub heart: Vec3,
+    pub reach: Vec3,
+    pub holes: Vec<Hole>,
+    /// It loses a wing.
+    pub tears: bool,
+    /// Only this half of it is left: the one with the head, or the other.
+    pub half: Option<usize>,
+    /// It was copied just now, and part of it still hangs on the bones of the other half.
+    copied: bool,
+    /// It has the light shell on that it will be in the end.
+    thin: bool,
     worn: Option<Worn>,
     begun: bool,
     /// Nothing moves on it any more.
@@ -115,6 +85,66 @@ impl Corpse {
     fn whole(&self) -> bool {
         self.end == End::Huge && self.age < BOSS_DIES
     }
+
+    /// Where the middle of it is.
+    pub fn middle(&self, place: &Transform) -> Vec3 {
+        place.transform_point(self.heart)
+    }
+
+    /// One large shot killed it, and not many small ones.
+    pub fn heavy(&self) -> bool {
+        self.by.is_some_and(|b| b.kind != Tower::Pulse || matches!(b.ending(), Some(Ending::WhiteHeat | Ending::PowderKeg)))
+    }
+
+    /// It comes apart, and this is the part with its head from now on. The other one is what comes of this.
+    fn torn(&mut self) -> Self {
+        let turn = self.from.rotation;
+        let head = turn * Vec3::NEG_Z;
+        let ahead = self.blow.normalize_or(head);
+        // the half that is further along the shot goes with it, and the other hardly does
+        let first = head.dot(ahead) >= 0.0;
+        let light = (0.3 / self.size).sqrt().clamp(0.4, 1.3);
+        let (whole, spin) = (self.push, self.spin);
+        let fly = |front: bool| {
+            let out = if front { head } else { -head };
+            // (which way it tips over: its torn end down)
+            let tip = out.cross(Vec3::Y);
+            match self.end {
+                End::Cut => (out * 1.25 + Vec3::Y * 0.45, tip * -2.5),
+                End::Pierced if front == first => (whole + out * 0.5, spin),
+                End::Pierced => (whole * 0.32 + out * 0.9 + Vec3::Y * 0.7, spin * -0.5),
+                _ => (whole + (out * 2.3 + Vec3::Y * 0.5) * light, spin * if front { 1.0 } else { -1.0 } + tip * 4.0),
+            }
+        };
+        let (front, back) = (fly(true), fly(false));
+        let size = self.size * 0.75;
+        let other = Self {
+            half: Some(1),
+            size,
+            push: back.0,
+            spin: back.1,
+            holes: vec![],
+            bones: vec![],
+            body: None,
+            worn: None,
+            by: self.by,
+            player: None,
+            copied: true,
+            thin: false,
+            ..*self
+        };
+        (self.half, self.size, self.holes, self.body) = (Some(0), size, vec![], None);
+        (self.push, self.spin) = front;
+        other
+    }
+
+    /// A shot leaves a hole in it that glows. Where that is, seen from its model.
+    pub fn hole(&mut self, fx: &mut Effects, size: f32, life: f32) -> Vec3 {
+        let any = fx.any();
+        let at = self.heart + self.reach * Vec3::new(any.x * 0.30, 0.25 + any.y * 0.10, any.z * 0.45);
+        self.holes.push(Hole { at, size: size * (0.6 + self.size), colour: self.tone, age: 0.0, life });
+        at
+    }
 }
 
 /// Something that stays on the ground: a stain, a puddle, splinters of ice.
@@ -123,6 +153,8 @@ struct Stain {
     at: Vec3,
     size: f32,
     turn: f32,
+    /// A streak of this length to both sides, instead of a picture.
+    along: Option<Vec3>,
     colour: LinearRgba,
     age: f32,
     going: Option<f32>,
@@ -147,16 +179,26 @@ impl Stains {
             self.all.remove(0);
         }
         let at = at.with_y(land.height(at.xz()) + 0.012 + 0.012 * fx.chance());
-        self.all.push(Stain { look, at, size, turn: fx.chance() * TAU, colour, age: 0.0, going: None });
+        self.all.push(Stain { look, at, size, turn: fx.chance() * TAU, along: None, colour, age: 0.0, going: None });
+    }
+
+    /// A streak on the ground, which is so wide in its middle and comes to a point at both ends.
+    fn streak(&mut self, fx: &mut Effects, land: &Land, at: Vec3, along: Vec3, wide: f32, colour: LinearRgba) {
+        self.drop(fx, land, Look::Soft, at, wide, colour);
+        if let Some(s) = self.all.last_mut() {
+            s.along = Some(along);
+        }
     }
 }
 
 /// What a creature was when it died, for `begin`.
 pub struct Death {
+    pub id: u32,
     pub enemy: Enemy,
     pub at: Pos,
     pub way: Pos,
     pub harm: Harm,
+    pub by: Option<Weapon>,
     pub cold: bool,
 }
 
@@ -164,46 +206,84 @@ pub struct Death {
 /// stands, if it has one.
 pub fn begin(fx: &mut Effects, b: &Battle, death: &Death, place: Option<Transform>, player: Option<Entity>) -> Option<Corpse> {
     let (enemy, spec) = (death.enemy, death.enemy.spec());
-    let end = End::of(enemy, death.harm, death.cold, fx.chance());
+    let lance = b.events.iter().any(|e| matches!(e, Event::Struck { at, radius } if at.distance(death.at) < radius + 1.0));
+    let end = End::of(enemy, death.by, death.harm, death.cold, lance, fx.chance());
+    // when many die at once, each of them does so more simply
+    let end = if fx.falling >= MANY { end.plain() } else { end };
+    fx.falling += 1;
     let ground = height(b.sim.setup.map.cell(game3_sim::hex::Hex::at(death.at)));
     let at = world(death.at, if spec.flies { HIGH } else { ground.max(0.0) + 0.15 });
-    start_of_end(fx, enemy, end, at);
+    let tone = deaths::tone(death.by, death.id);
+    let blow = blow(b, death);
+    start_of_end(fx, enemy, end, tone, at);
     let from = place?;
     let size = spec.size * from.scale.x;
-    let blow = blow(b, death);
+    deaths::starts(fx, end, death.by, tone, at, blow, size);
     let light = (0.3 / size).sqrt().clamp(0.4, 1.3);
     let side = fx.any();
     let own = Vec3::new(death.way.x, 0.0, death.way.y) * spec.speed.min(1.2) * 0.5;
+    let flat = side.with_y(0.0);
+    let ahead = blow.normalize_or(own.normalize_or(Vec3::X));
     let (push, wild) = match end {
         End::Thrown => (blow + Vec3::Y * (1.6 + 0.35 * blow.length() + side.y.abs()), 6.0),
         End::Falls | End::Burnt => (blow + own + Vec3::Y * (1.0 + side.y.abs() * 0.6), 2.0),
-        End::Shocked => (blow * 0.5 + side.with_y(0.0) * 0.5, 1.0),
-        End::Topples => (blow * 0.4 + side.with_y(0.0) * 0.3 + Vec3::Y * 0.7, 0.3),
-        End::Huge => (side.with_y(0.0) * 0.6 + Vec3::Y * 2.0, 0.4),
-        End::Melts | End::Shatters => (Vec3::ZERO, 0.0),
+        End::Punched => (blow * 0.75 + Vec3::Y * (1.1 + side.y.abs() * 0.5), 2.0),
+        End::Spun => (blow * 0.55 + flat * 0.3 + Vec3::Y * 1.7, 0.0),
+        End::Pierced => (ahead * (5.2 - 2.0 * size) + Vec3::Y * 1.4, 4.0),
+        End::Tossed => (blow * 0.55 + flat * 0.4 + Vec3::Y * (3.9 + 0.8 * side.y.abs()), 7.0),
+        End::Quaked => (flat * 0.35 + Vec3::Y * (2.9 + 0.6 * side.y.abs()), 0.8),
+        End::Blown => (blow * 0.9 + flat * 0.6 + Vec3::Y * (2.3 + 0.6 * side.y.abs()), 6.0),
+        End::Carried => (ahead * 2.2 + Vec3::Y * 1.6, 7.0),
+        End::Flipped => (flat * 0.35 + Vec3::Y * 3.2, 0.0),
+        End::Downed => (own * 0.8 - Vec3::Y * 1.6, 1.5),
+        End::Stung => (own * 0.3, 0.6),
+        End::Runs => (own.normalize_or_zero() * 1.3 + Vec3::Y * 0.7, 1.0),
+        End::Cut => (Vec3::Y * 0.12, 0.0),
+        End::Shocked => (blow * 0.15 + flat * 0.2, 0.6),
+        End::Topples => (blow * 0.4 + flat * 0.3 + Vec3::Y * 0.7, 0.3),
+        End::Huge => (flat * 0.6 + Vec3::Y * 2.0, 0.4),
+        End::Lifted => (flat * 0.4, 1.0),
+        End::Melts | End::Shatters | End::Slumps | End::Swells | End::Crushed | End::Shadow => (Vec3::ZERO, 0.0),
     };
-    let push = push * light + side.with_y(0.0) * 0.35;
+    let loose = if matches!(end, End::Cut | End::Stung) { 0.0 } else { 0.35 };
+    let push = push * light + flat * loose;
     // it goes over backwards, and most of them roll onto their back or their side as well
-    let over = Vec3::Y.cross(push) * 1.7;
+    let over = Vec3::Y.cross(push) * if matches!(end, End::Flipped | End::Quaked | End::Spun) { 0.3 } else { 1.7 };
     let roll = side.x.signum()
         * match end {
-            End::Huge => 0.0,
+            End::Huge | End::Spun | End::Quaked | End::Cut | End::Stung => 0.0,
             // stiff as it is, it goes over like a statue
             End::Topples => 5.0,
+            // half a turn until it comes down again
+            End::Flipped => PI / (2.0 * push.y / GRAVITY) / light,
             _ => 2.0 + 4.5 * fx.chance(),
         };
-    let spin = (over + from.rotation * Vec3::Z * roll * light + fx.any() * wild).clamp_length_max(14.0);
+    let top = Vec3::Y * if end == End::Spun { 21.0 * side.z.signum() } else { 0.0 };
+    let spin = (over + from.rotation * Vec3::Z * roll * light + fx.any() * wild).clamp_length_max(14.0) + top;
     Some(Corpse {
         kind: enemy,
+        id: death.id,
         end,
+        by: death.by,
+        tone,
         age: 0.0,
         size,
         from,
+        blow,
+        own: Vec3::new(death.way.x, 0.0, death.way.y) * spec.speed,
         push,
         spin,
+        luck: fx.chance(),
         player,
         body: None,
         bones: vec![],
+        heart: Vec3::Y * if spec.flies { HIGH } else { 0.15 },
+        reach: Vec3::splat(0.2),
+        holes: vec![],
+        tears: false,
+        half: None,
+        copied: false,
+        thin: false,
         worn: None,
         begun: false,
         rests: false,
@@ -216,6 +296,9 @@ fn blow(b: &Battle, death: &Death) -> Vec3 {
     let at = death.at;
     let flat = |way: Pos, strong: f32| Vec3::new(way.x, 0.0, way.y) * strong;
     let tower = |id: u32| b.sim.tower(id);
+    // where the tower stands that did it, if it still does
+    let own = death.by.and_then(|w| tower(w.id));
+    let from_it = own.map_or(Pos::default(), |t| (at - t.at).unit());
     let mut best = (f32::MAX, Vec3::ZERO);
     let mut found = |far: f32, blow: Vec3| {
         if far < best.0 {
@@ -232,7 +315,9 @@ fn blow(b: &Battle, death: &Death) -> Vec3 {
                 };
                 let far = from.distance(at);
                 if far < radius + 0.6 {
-                    found(far / radius.max(0.2), flat((at - from).unit(), strong * (1.0 - 0.4 * (far / radius.max(0.2)).min(1.0))));
+                    // (what hit it in its middle pushes it the way it came)
+                    let way = if far < 0.12 { from_it } else { (at - from).unit() };
+                    found(far / radius.max(0.2), flat(way, strong * (1.0 - 0.4 * (far / radius.max(0.2)).min(1.0))));
                 }
             }
         }
@@ -264,13 +349,13 @@ fn blow(b: &Battle, death: &Death) -> Vec3 {
             }
         }
         Harm::Fire => {
-            for t in b.sim.towers.iter().filter(|t| t.kind == Tower::Flamer && t.at.distance(at) < t.stats.range + 0.5) {
+            if let Some(t) = own.filter(|t| t.kind == Tower::Flamer && t.at.distance(at) < t.stats.range + 0.5) {
                 found(t.at.distance(at), flat((at - t.at).unit(), 1.3));
             }
         }
         Harm::Toxin => {}
     }
-    best.1
+    if best.1 == Vec3::ZERO && !matches!(death.harm, Harm::Fire | Harm::Toxin) { flat(from_it, 1.2) } else { best.1 }
 }
 
 /// What runs in its veins.
@@ -284,7 +369,7 @@ pub fn ichor(enemy: Enemy) -> LinearRgba {
     }
 }
 
-fn start_of_end(fx: &mut Effects, enemy: Enemy, end: End, at: Vec3) {
+fn start_of_end(fx: &mut Effects, enemy: Enemy, end: End, tone: LinearRgba, at: Vec3) {
     let (size, colour) = (enemy.spec().size, ichor(enemy));
     let ground = at.with_y(0.0);
     let n = 4.0 + size * 18.0;
@@ -302,7 +387,7 @@ fn start_of_end(fx: &mut Effects, enemy: Enemy, end: End, at: Vec3) {
     // blood that glows, and goes out
     let blood = LinearRgba::new(colour.red * 0.30, colour.green * 0.22, colour.blue * 0.30, 0.75);
     match end {
-        End::Falls => {
+        End::Falls | End::Punched | End::Spun | End::Stung | End::Downed => {
             fx.sparks(at, n as u32, 1.0 + size * 3.0, colour);
             fx.bit(Bit { at, life: 0.25, size: (size * 1.3, size * 0.4), colour: colour * 1.4, ..default() });
             fx.shards(at, 3 + (size * 5.0) as u32, 1.6, 0.06 + size * 0.10, shell);
@@ -346,8 +431,14 @@ fn start_of_end(fx: &mut Effects, enemy: Enemy, end: End, at: Vec3) {
             fx.sparks(at, 60, 4.0, colour);
             fx.wave(ground, 0.3, 3.0, colour * 2.0, 0.6);
             fx.shake = 0.6;
+            // and once more in the colour of what brought it down
+            fx.sparks(at, 24, 5.0, tone);
+            fx.wave(ground, 0.2, 2.2, tone * 2.2, 0.4);
+            fx.after(BOSS_DIES + 0.1, move |fx| fx.wave(ground.with_y(0.02), 0.3, 6.0, tone * 2.4, 1.0));
             fx.finale(at, colour, BOSS_DIES);
         }
+        // (these begin in `deaths::starts`)
+        _ => {}
     }
 }
 
@@ -356,34 +447,60 @@ fn shell_of(enemy: Enemy) -> LinearRgba {
     if enemy.hollow() { LinearRgba::new(0.48, 0.44, 0.50, 1.0) } else { LinearRgba::new(0.13, 0.075, 0.09, 1.0) }
 }
 
-fn shatter(fx: &mut Effects, size: f32, at: Vec3) {
-    let ground = at.with_y(0.0);
-    let shell = LinearRgba::new(0.13, 0.075, 0.09, 1.0);
-    fx.shards(at, 9 + (size * 24.0) as u32, 2.2, 0.09 + size * 0.17, LinearRgba::new(0.42, 0.75, 0.95, 0.95));
-    fx.shards(at, 3 + (size * 6.0) as u32, 1.6, 0.08 + size * 0.15, shell);
-    fx.bit(Bit { at, life: 0.2, size: (size * 1.5, size * 0.8), colour: FROST * 1.8, look: Look::Star, ..default() });
-    fx.smoke(at, 2, size * 0.9, LinearRgba::new(0.55, 0.75, 0.9, 0.3));
-    fx.mark(Look::Splash, ground, size, LinearRgba::new(0.30, 0.55, 0.70, 0.45), 3.0);
-}
-
 /// What stays on the ground where it died.
 fn stain(fx: &mut Effects, stains: &mut Stains, land: &Land, c: &Corpse, at: Vec3) {
     let (size, colour) = (c.size, ichor(c.kind));
     let black = LinearRgba::new(0.006, 0.005, 0.007, 0.75);
-    match c.end {
-        End::Falls | End::Thrown => {
-            let blood = LinearRgba::new(colour.red * 0.10 + 0.004, colour.green * 0.05 + 0.003, colour.blue * 0.10 + 0.004, 0.65);
-            stains.drop(fx, land, Look::Splash, at, size * 0.8, blood);
+    let wet = LinearRgba::new(colour.red * 0.10 + 0.004, colour.green * 0.05 + 0.003, colour.blue * 0.10 + 0.004, 0.65);
+    let ahead = c.blow.normalize_or(Vec3::X);
+    let ice = LinearRgba::new(0.30, 0.55, 0.72, 0.9);
+    let strew = |fx: &mut Effects, stains: &mut Stains, n: u32, far: f32, big: f32, colour: LinearRgba| {
+        for _ in 0..n {
+            let (off, part) = (fx.any().with_y(0.0) * far, fx.between(0.5, 1.0));
+            stains.drop(fx, land, Look::Shard, at + off, big * part, colour);
         }
-        End::Melts => stains.drop(fx, land, Look::Splash, at, size * 1.5, LinearRgba::new(0.045, 0.19, 0.012, 0.8)),
-        End::Shocked | End::Burnt => stains.drop(fx, land, Look::Soot, at, size * 0.9, black.with_alpha(0.4)),
-        End::Huge => stains.drop(fx, land, Look::Soot, at, 2.0, black),
-        End::Shatters => {
-            for _ in 0..2 + (size * 12.0) as u32 {
-                let (off, part) = (fx.any().with_y(0.0) * (0.25 + size * 0.7), fx.between(0.5, 1.0));
-                stains.drop(fx, land, Look::Shard, at + off, (0.05 + size * 0.14) * part, LinearRgba::new(0.30, 0.55, 0.72, 0.9));
+    };
+    match c.end {
+        End::Falls | End::Thrown | End::Punched | End::Spun | End::Stung => {
+            stains.drop(fx, land, Look::Splash, at, size * 0.8, wet);
+        }
+        // drawn out along the line of the shot
+        End::Pierced => {
+            stains.streak(fx, land, at + ahead * (0.35 + size * 0.4), ahead * (0.5 + size), size * 0.7, wet.with_alpha(0.75));
+            stains.drop(fx, land, Look::Splash, at, size * 0.55, wet);
+        }
+        End::Cut => {
+            let side = c.from.rotation * Vec3::X;
+            stains.streak(fx, land, at, side * (c.reach.x * c.from.scale.x * 1.6 + 0.12), 0.10, black.with_alpha(0.85));
+        }
+        End::Tossed | End::Quaked | End::Flipped => {
+            // turned-up earth round a dark middle
+            stains.drop(fx, land, Look::Soot, at, size * 1.1, black.with_alpha(0.55));
+            strew(fx, stains, 2 + (size * 4.0) as u32, size * 1.3, 0.04 + size * 0.08, LinearRgba::new(0.075, 0.055, 0.042, 0.95));
+        }
+        End::Crushed => stains.drop(fx, land, Look::Soot, at, size * 1.35, black.with_alpha(0.65)),
+        End::Blown | End::Carried => {
+            stains.drop(fx, land, Look::Soot, at, size * 1.25, black.with_alpha(0.65));
+        }
+        // what it is burnt into is pale round the shadow
+        End::Shadow => stains.drop(fx, land, Look::Splash, at, size * 1.7, LinearRgba::new(0.17, 0.13, 0.11, 0.50)),
+        End::Melts | End::Swells => stains.drop(fx, land, Look::Splash, at, size * 1.5, LinearRgba::new(0.045, 0.19, 0.012, 0.8)),
+        End::Slumps => stains.drop(fx, land, Look::Splash, at, size * 1.25, LinearRgba::new(0.035, 0.030, 0.030, 0.9)),
+        End::Shocked => {
+            stains.drop(fx, land, Look::Soot, at, size * 0.8, black.with_alpha(0.4));
+            // where it ran into the ground it left its twigs
+            let first = fx.chance() * TAU;
+            for i in 0..4 {
+                let a = first + (i as f32 + fx.chance() * 0.7) * TAU / 4.0;
+                let way = Vec3::new(a.cos(), 0.0, a.sin()) * size * fx.between(0.45, 0.8);
+                stains.streak(fx, land, at + way, way, 0.05, black.with_alpha(0.7));
             }
         }
+        End::Burnt | End::Runs | End::Lifted => stains.drop(fx, land, Look::Soot, at, size * 0.9, black.with_alpha(0.4)),
+        // it comes down somewhere else, and leaves its mark there
+        End::Downed => strew(fx, stains, 3, size * 0.8, 0.05, LinearRgba::new(0.40, 0.26, 0.06, 0.9)),
+        End::Huge => stains.drop(fx, land, Look::Soot, at, 2.0, black),
+        End::Shatters => strew(fx, stains, 2 + (size * 12.0) as u32, 0.25 + size * 0.7, 0.05 + size * 0.14, ice),
         End::Topples => stains.drop(fx, land, Look::Splash, at, size, LinearRgba::new(0.22, 0.40, 0.52, 0.35)),
     }
 }
@@ -393,6 +510,8 @@ struct Form {
     /// Two corners of the stiff part, and two of all of it, seen from its first bone.
     body: [Vec3; 2],
     whole: [Vec3; 2],
+    /// The stiff part of each half of it.
+    halves: [[Vec3; 2]; 2],
     /// How long and how thick each bone is.
     bones: Vec<(f32, f32)>,
 }
@@ -429,6 +548,17 @@ impl Bones<'_, '_> {
         self.children.iter_descendants(model).filter(|e| self.skins.contains(*e)).collect()
     }
 
+    /// A copy of a model hangs on bones of its own from here on: those with the same names.
+    fn sort_out(&self, commands: &mut Commands, model: Entity) {
+        let name = |e: Entity| self.nodes.get(e).ok().and_then(|n| n.2);
+        let own: HashMap<&str, Entity> = self.children.iter_descendants(model).filter_map(|e| Some((name(e)?.as_str(), e))).collect();
+        for part in self.skins(model) {
+            let Ok((skin, _)) = self.skins.get(part) else { continue };
+            let joints = skin.joints.iter().map(|j| name(*j).and_then(|n| own.get(n.as_str())).copied().unwrap_or(*j)).collect();
+            commands.entity(part).try_insert(SkinnedMesh { inverse_bindposes: skin.inverse_bindposes.clone(), joints });
+        }
+    }
+
     /// What takes the skin of a model to where its bones were in the last picture.
     fn pose(&self, model: Entity) -> Option<Vec<Affine3A>> {
         let (skin, _) = self.skins.get(*self.skins(model).first()?).ok()?;
@@ -450,14 +580,27 @@ impl Bones<'_, '_> {
     }
 
     /// The limp body of a creature, in the pose it is in. None as long as its model isn't there.
-    fn body(&mut self, model: Entity, kind: Enemy, place: &Transform, stiff: bool) -> Option<(Body, Vec<(Entity, Quat)>)> {
+    /// Of a half with only the bones it has.
+    fn body(
+        &mut self,
+        model: Entity,
+        kind: Enemy,
+        place: &Transform,
+        stiff: bool,
+        half: Option<(usize, &[bool])>,
+    ) -> Option<(Body, Vec<(Entity, Quat)>)> {
         let skins = self.skins(model);
         let joints = self.skins.get(*skins.first()?).ok()?.0.joints.clone();
         // which bone each hangs on, and those before it first
         let on: Vec<Option<usize>> =
             joints.iter().map(|j| self.nodes.get(*j).ok().and_then(|(_, on, _)| joints.iter().position(|o| *o == on.parent()))).collect();
         let limp: Vec<Option<f32>> = joints.iter().map(|j| bends(self.nodes.get(*j).ok()?.2?.as_str())).collect();
-        let limp = |i: usize| limp[i].filter(|_| on[i].is_some() && !stiff);
+        let has = |i: usize| half.is_none_or(|h| h.1.get(i) == Some(&true));
+        // (and those that others hang on which it has)
+        let needs: Vec<bool> = (0..joints.len())
+            .map(|i| (0..joints.len()).any(|k| has(k) && std::iter::successors(Some(k), |k| on[*k]).any(|k| k == i)))
+            .collect();
+        let limp = |i: usize| limp[i].filter(|_| on[i].is_some() && !stiff && needs[i]);
         let depth = |i: usize| std::iter::successors(on[i], |i| on[*i]).count();
         let mut order: Vec<usize> = (0..joints.len()).collect();
         order.sort_by_key(|i| depth(*i));
@@ -487,7 +630,11 @@ impl Bones<'_, '_> {
             bones.push((joints[i], turned(parent).inverse() * turn));
             index.insert(i, limbs.len() - 1);
         }
-        let [low, high] = if stiff { form.whole } else { form.body };
+        let [low, high] = match half {
+            Some((h, _)) => form.halves[h],
+            None if stiff => form.whole,
+            None => form.body,
+        };
         // (it sinks in a little: things that lie are soft)
         let (middle, half) = ((low + high) / 2.0, (high - low) / 2.0 * 0.82);
         let corners = std::array::from_fn(|n| {
@@ -500,7 +647,7 @@ impl Bones<'_, '_> {
     /// Measures the bones of a kind by the skin that hangs on them.
     fn form(&self, skins: &[Entity], first: usize, on: &[Option<usize>]) -> Option<Form> {
         let none = [Vec3::MAX, Vec3::MIN];
-        let (mut body, mut whole) = (none, none);
+        let (mut body, mut whole, mut halves) = (none, none, [none; 2]);
         let mut bones = vec![(0.05f32, 0.0f32, 0u32); on.len()];
         let grow = |b: &mut [Vec3; 2], p: Vec3| *b = [b[0].min(p), b[1].max(p)];
         for (skin, mesh) in skins.iter().filter_map(|s| self.skins.get(*s).ok()) {
@@ -522,14 +669,18 @@ impl Bones<'_, '_> {
                         let bone = &mut bones[limb];
                         *bone = (bone.0.max(p.y), bone.1 + p.xz().length(), bone.2 + 1);
                     }
-                    None => grow(&mut body, here),
+                    None => {
+                        grow(&mut body, here);
+                        grow(&mut halves[usize::from(p.z >= TORN)], here);
+                    }
                 }
             }
         }
         if body == none {
             body = whole;
         }
-        Some(Form { body, whole, bones: bones.into_iter().map(|(long, thick, n)| (long, thick / n.max(1) as f32)).collect() })
+        let halves = halves.map(|h| if h == none { body } else { h });
+        Some(Form { body, whole, halves, bones: bones.into_iter().map(|(long, thick, n)| (long, thick / n.max(1) as f32)).collect() })
     }
 }
 
@@ -579,6 +730,8 @@ fn lie(
         all.drain(..all.len() - FALLING).for_each(|(_, e)| commands.entity(e).try_despawn());
     }
     let falling = all.len();
+    fx.falling = falling;
+    let mut halves = corpses.iter().filter(|c| c.1.half.is_some()).count();
     let falls = |e: Entity| falling < FALLING || all.iter().any(|a| a.1 == e);
     let bodies = corpses.iter().filter_map(|(e, c, _)| c.body.as_ref().map(|b| (Some(e), b.at, b.radius)));
     let near: Vec<(Option<Entity>, Vec3, f32)> = bodies.chain(shells.places().map(|(at, radius)| (None, at, radius))).collect();
@@ -595,36 +748,65 @@ fn lie(
                 let lamps = lamps.get_or_insert_with(|| Lamps::new(light.0.iter(), &light.1, light.2.translation()));
                 let (at, radius) = c.body.as_ref().map_or((place.translation, c.size * 0.4), |b| (b.at, b.radius));
                 let worn = c.worn.unwrap_or(Worn::Dead);
-                shells.leave(&Rest { kind: c.kind, size: c.size, at, radius, worn, bones: &pose, late: c.late }, lamps, &land);
+                shells.leave(
+                    &Rest { kind: c.kind, half: c.half, size: c.size, at, radius, worn, bones: &pose, late: c.late },
+                    lamps,
+                    &land,
+                );
             }
             commands.entity(e).try_despawn();
             continue;
         }
-        let (before, whole) = (c.age, c.whole() || !c.begun);
+        if std::mem::take(&mut c.copied) {
+            bones.sort_out(&mut commands, e);
+            continue;
+        }
+        let before = c.age;
         c.age += step;
+        c.holes.iter_mut().for_each(|h| h.age += step);
         if !c.begun {
             c.begun = true;
+            if let Some(m) = moulds.get(c.kind) {
+                (c.heart, c.reach) = (m.heart, m.reach);
+            }
             stop(c, &mut players, model_of(&models, c.kind).and_then(|m| m.moves.as_ref()));
             stain(&mut fx, &mut stains, &land, c, place.translation);
         }
-        if whole && !c.whole() {
+        if !c.thin && !c.whole() {
             // from here on it is only as fine as its shell will be
             thin(&mut commands, &bones, &moulds, e, c);
         }
         let held = c.end.held();
         if c.age < held {
-            shiver(&mut fx, c, &mut place, step, time.elapsed_secs() + e.index_u32() as f32);
-        } else if before < held && !let_go(&mut fx, c, &mut place) {
-            commands.entity(e).try_despawn();
-            continue;
+            deaths::held(&mut fx, c, &mut place, &land, step, time.elapsed_secs() + e.index_u32() as f32);
+        } else if before < held || before == 0.0 {
+            if c.half.is_none() && !deaths::let_go(&mut fx, c, &mut place) {
+                commands.entity(e).try_despawn();
+                continue;
+            }
+            if c.end.splits() && c.half.is_none() && c.size > SMALL && halves < HALVES && moulds.get(c.kind).is_some() {
+                halves += 2;
+                let other = c.torn();
+                let deny = |b: &mut EntityClonerBuilder<OptOut>| {
+                    b.linked_cloning(true).deny::<(Corpse, WorldAssetRoot, AnimationPlayer, AnimatedBy, AnimationTargetId)>();
+                };
+                commands.entity(e).clone_and_spawn_with_opt_out(deny).insert(other);
+                thin(&mut commands, &bones, &moulds, e, c);
+            }
+        }
+        if std::mem::take(&mut c.tears) {
+            tear(&mut bones, e);
         }
         burn(&mut fx, c, &place, step);
-        if c.end == End::Melts {
-            melt(&mut fx, c, &mut place, &land, step);
-            c.rests = c.age > MELTS;
+        if let Some((time, low)) = c.end.flat() {
+            if c.age >= held {
+                melt(&mut fx, c, &mut place, &land, step, time, low);
+            }
+            c.rests = c.age > held + time;
         } else {
             let limp = c.body.is_some();
-            fall(&mut fx, c, &mut place, e, &mut bones, &near, &land, step);
+            let half = c.half.and_then(|h| Some((h, &moulds.get(c.kind)?.halves[h].bones[..])));
+            fall(&mut fx, c, &mut place, e, &mut bones, &near, &land, step, half);
             if !limp && c.body.is_some() {
                 // no animation moves these bones any more
                 for part in bones.children.iter_descendants(e) {
@@ -641,8 +823,12 @@ fn lie(
 /// Takes the light shell of its kind instead of the skin it had, on the same bones.
 fn thin(commands: &mut Commands, bones: &Bones, moulds: &Moulds, e: Entity, c: &mut Corpse) {
     let Some(mould) = moulds.get(c.kind) else { return };
-    let plain = matches!(c.end, End::Burnt | End::Shocked | End::Topples | End::Shatters);
-    let mesh = if plain { &mould.bare } else { &mould.limp };
+    let mesh = match c.half {
+        Some(h) => &mould.halves[h].limp,
+        None if c.end.bare() => &mould.bare,
+        None => &mould.limp,
+    };
+    c.thin = true;
     for (n, part) in bones.skins(e).into_iter().enumerate() {
         if n > 0 {
             // (all is in one)
@@ -657,8 +843,20 @@ fn thin(commands: &mut Commands, bones: &Bones, moulds: &Moulds, e: Entity, c: &
     c.worn = None;
 }
 
+/// A wing comes off: all of it is drawn into its joint.
+fn tear(bones: &mut Bones, model: Entity) {
+    let parts: Vec<Entity> = bones.children.iter_descendants(model).collect();
+    for part in parts {
+        if let Ok((mut t, _, Some(name))) = bones.nodes.get_mut(part)
+            && matches!(name.as_str(), "wing_0" | "wing_0_0" | "arm_0" | "tendril_1_0" | "tendril_2_0")
+        {
+            t.scale = Vec3::splat(0.01);
+        }
+    }
+}
+
 /// A part of a model that is now a shell.
-#[derive(Component)]
+#[derive(Component, Clone)]
 struct Thin;
 
 /// Its animation ends here, except for those that still play their part.
@@ -669,75 +867,23 @@ fn stop(c: &Corpse, players: &mut Query<&mut AnimationPlayer>, moves: Option<&Mo
         match c.end {
             End::Huge => _ = player.play(moves.death).set_speed(0.6),
             End::Melts => _ = player.play(moves.death).set_speed(1.2),
-            _ => {}
-        }
-    }
-}
-
-/// What moves it before it falls.
-fn shiver(fx: &mut Effects, c: &mut Corpse, place: &mut Transform, step: f32, now: f32) {
-    let t = c.age / c.end.held();
-    let middle = place.translation + Vec3::Y * if c.kind.spec().flies { HIGH } else { 0.15 };
-    match c.end {
-        End::Shocked => {
-            let now = now * 90.0;
-            place.translation = c.from.translation + Vec3::new(now.sin(), 0.0, (now * 1.3).cos()) * 0.03 + Vec3::Y * 0.22 * t;
-            if let Some(body) = &mut c.body {
-                body.jerk(|| fx.any() * 90.0 * step);
-            }
-            if fx.chance() < 30.0 * step {
-                let (from, to) = (fx.any() * c.size * 0.8, fx.any() * c.size * 1.1);
-                fx.bolt(middle + from, middle + to, 0.035, VIOLET * 3.5, 0.12);
+            End::Slumps | End::Swells => _ = player.play(moves.death).set_speed(0.7),
+            end => {
+                if let Some(faster) = end.walks() {
+                    player.play(moves.walk).repeat().set_speed(faster);
+                }
             }
         }
-        End::Huge => {
-            // it rears, shakes and glows, until it can't hold together
-            let shake = (now * 60.0).sin() * 0.03 * (1.0 + 2.0 * t);
-            place.translation = c.from.translation + Vec3::new(shake, 0.0, -shake);
-            place.scale = c.from.scale * (1.0 + 0.10 * t * t);
-            if fx.chance() < (10.0 + 30.0 * t) * step {
-                // light breaks out of it
-                let to = fx.any() * Vec3::new(1.6, 1.0, 1.6) + Vec3::Y * 0.5;
-                fx.ray(middle, middle + to, 0.16 + 0.26 * t, ichor(c.kind) * 1.5, 0.22);
-            }
-        }
-        _ => {}
-    }
-}
-
-/// The moment it falls. Says whether there is anything left to fall.
-fn let_go(fx: &mut Effects, c: &Corpse, place: &mut Transform) -> bool {
-    let middle = place.translation + Vec3::Y * if c.kind.spec().flies { HIGH } else { 0.15 };
-    match c.end {
-        End::Shocked => {
-            fx.bit(Bit { at: middle, life: 0.16, size: (c.size * 1.6, 0.1), colour: VIOLET * 2.6, look: Look::Star, ..default() });
-            fx.sparks(middle, 9, 2.0, VIOLET);
-            fx.smoke(middle, 2, c.size * 0.8, LinearRgba::new(0.03, 0.027, 0.035, 0.6));
-            // of the smallest nothing is left
-            c.size > 0.2
-        }
-        End::Shatters => {
-            shatter(fx, c.size, middle);
-            false
-        }
-        End::Topples => {
-            fx.shards(middle, 4 + (c.size * 10.0) as u32, 1.4, 0.05 + c.size * 0.1, LinearRgba::new(0.42, 0.75, 0.95, 0.95));
-            true
-        }
-        End::Huge => {
-            place.scale = c.from.scale;
-            true
-        }
-        _ => true,
     }
 }
 
 /// Fire and smoke on a body that is burnt, and the trail of one that flies.
 fn burn(fx: &mut Effects, c: &Corpse, place: &Transform, step: f32) {
-    let middle = c.body.as_ref().map_or(place.translation, |b| b.at);
+    let middle = c.body.as_ref().map_or_else(|| c.middle(place), |b| b.at);
+    deaths::goes_on(fx, c, middle, step);
     let mut often = |n: f32| fx.chance() < n * step;
     let (flames, ash, smoke, trail) = match c.end {
-        End::Burnt => (often(24.0 * (1.0 - c.age / 1.6)), often(20.0 * (1.0 - c.age / 1.3)), often(2.5), false),
+        End::Burnt | End::Runs => (often(24.0 * (1.0 - c.age / 1.6)), often(20.0 * (1.0 - c.age / 1.3)), often(2.5), false),
         End::Shocked | End::Huge if c.age > c.end.held() => (false, false, often(3.0 + 3.0 * c.size), false),
         End::Thrown => (false, false, false, c.age < 0.6 && often(34.0)),
         _ => return,
@@ -776,21 +922,27 @@ pub fn flake(fx: &mut Effects, middle: Vec3, size: f32) {
     fx.bit(Bit { at, speed, life: 0.9, size: (0.045, 0.02), colour, light: false, look: Look::Shard, spin: 9.0, ..default() });
 }
 
-/// It runs flat, those that fly after they have come down.
-fn melt(fx: &mut Effects, c: &Corpse, place: &mut Transform, land: &Land, step: f32) {
-    let flat = (c.age / MELTS).min(1.0);
-    let tall = 1.0 - 0.90 * flat * flat;
-    let wide = 1.0 + 0.35 * flat;
+/// It runs flat in so long and is so low then, those that fly after they have come down.
+fn melt(fx: &mut Effects, c: &Corpse, place: &mut Transform, land: &Land, step: f32, time: f32, low: f32) {
+    let after = c.age - c.end.held();
+    let flat = (after / time).min(1.0);
+    let tall = 1.0 - (1.0 - low) * flat * flat;
+    let wide = 1.0 + if c.end == End::Shadow { 0.12 } else { 0.35 } * flat;
     place.scale = c.from.scale * Vec3::new(wide, tall, wide);
-    let down = (c.age * 2.4).min(1.0);
+    let down = (after * (2.2 / time).max(2.4)).min(1.0);
     let ground = c.from.translation.y.lerp(land.height(place.translation.xz()), down);
     // (the models of flyers have their height built in)
     let high = if c.kind.spec().flies { HIGH * ((1.0 - down * down) - tall) + 0.03 } else { 0.0 };
     place.translation.y = ground + high * c.from.scale.x;
+    let colour = match c.end {
+        End::Melts | End::Swells => POISON * 0.8,
+        End::Slumps => FIRE * 1.6,
+        _ => return,
+    };
     if fx.chance() < 24.0 * step {
         let way = fx.any().with_y(0.0);
         let at = place.translation.with_y(ground + 0.08) + way * c.size * 0.7;
-        fx.bit(Bit { at, speed: Vec3::Y * 0.5, life: 0.45, size: (0.03, 0.10), colour: POISON * 0.8, ..default() });
+        fx.bit(Bit { at, speed: Vec3::Y * 0.5, life: 0.45, size: (0.03, 0.10), colour, ..default() });
     }
 }
 
@@ -804,14 +956,15 @@ fn fall(
     near: &[(Option<Entity>, Vec3, f32)],
     land: &Land,
     step: f32,
+    half: Option<(usize, &[bool])>,
 ) {
     let held = c.age < c.end.held();
-    if held && c.end != End::Shocked {
+    if held && !c.end.twitches() {
         return;
     }
     if c.body.is_none() {
         // (its model may still be on its way)
-        let Some((mut body, limp)) = bones.body(e, c.kind, place, c.end == End::Topples) else { return };
+        let Some((mut body, limp)) = bones.body(e, c.kind, place, c.end == End::Topples, half) else { return };
         if !held {
             body.push(c.push, c.spin);
         }
@@ -820,6 +973,7 @@ fn fall(
         && c.age - step < c.end.held()
         && let Some(body) = &mut c.body
     {
+        body.put(place.translation, place.rotation);
         body.push(c.push, c.spin);
     }
     let Some(body) = &mut c.body else { return };
@@ -830,6 +984,10 @@ fn fall(
     }
     let fast = body.falls();
     body.go(step, held, land);
+    if c.end == End::Flipped && fast > 1.0 && body.falls() < 0.3 {
+        // on its back it stays
+        body.dull(0.25);
+    }
     if fast > 2.0 && body.falls() < fast * 0.5 && c.size > 0.18 {
         // it hits the ground
         let foot = body.at.with_y(body.lowest() + 0.05);
@@ -862,14 +1020,14 @@ fn draw_stains(mut stains: ResMut<Stains>, mut canvas: ResMut<Canvas>, battle: O
         });
         let left = fast * (1.0 - s.age / FADES);
         let there = (s.age * 2.0).min(1.0);
-        canvas.decal(
-            false,
-            s.look,
-            s.at,
-            s.size * (0.6 + 0.4 * there),
-            s.turn,
-            s.colour.with_alpha(s.colour.alpha * there * left.max(0.0)),
-        );
+        let colour = s.colour.with_alpha(s.colour.alpha * there * left.max(0.0));
+        if let Some(along) = s.along {
+            let (a, b) = (s.at - along * there, s.at + along * there);
+            canvas.strip(false, s.at, a, s.size, colour, colour.with_alpha(0.0));
+            canvas.strip(false, s.at, b, s.size, colour, colour.with_alpha(0.0));
+        } else {
+            canvas.decal(false, s.look, s.at, s.size * (0.6 + 0.4 * there), s.turn, colour);
+        }
         left > 0.0
     });
 }
@@ -885,19 +1043,27 @@ fn dress(
 ) {
     for (e, mut c) in &mut corpses {
         let t = c.age;
+        let (held, pale) = (c.end.held(), c.kind.hollow());
         let how = match c.end {
-            End::Burnt if t > 2.5 => Worn::Black,
-            End::Burnt => Worn::Coal,
-            End::Melts => Worn::Green,
-            End::Shocked if t < c.end.held() => Worn::Lit,
-            End::Shocked => Worn::Black,
+            End::Burnt | End::Runs if t > 2.5 => Worn::Black,
+            End::Burnt | End::Runs if t > 1.4 => Worn::Coal,
+            End::Burnt | End::Runs => Worn::Glowing,
+            End::Melts | End::Swells => Worn::Green,
+            End::Shocked if t < held => Worn::Lit,
+            End::Lifted if t < held => Worn::Bright,
+            End::Shocked | End::Lifted => Worn::Black,
             End::Topples if t > FROZEN + 0.5 => Worn::Rime,
             End::Shatters | End::Topples => Worn::Ice,
+            End::Slumps if t < held + 0.35 => Worn::White,
+            End::Slumps if t < held + 0.95 => Worn::Red,
+            End::Slumps => Worn::Slag,
+            End::Shadow if t < held => Worn::White,
+            End::Shadow => Worn::Shade,
             End::Huge if t < BOSS_DIES * 0.6 => continue,
             End::Huge if t < BOSS_DIES => Worn::Hot,
-            End::Falls | End::Thrown if t < 0.5 => Worn::Out,
-            _ if c.kind.hollow() => Worn::Pale,
-            End::Huge | End::Falls | End::Thrown => Worn::Dead,
+            _ if c.end != End::Huge && t < held + 0.5 => Worn::Out,
+            _ if pale => Worn::Pale,
+            _ => Worn::Dead,
         };
         if c.worn == Some(how) {
             continue;
@@ -930,9 +1096,19 @@ pub enum Worn {
     /// Dead, of those that are white with rose eyes.
     Pale,
     Coal,
+    /// Coal that glows from within.
+    Glowing,
     Black,
     Green,
     Lit,
+    /// All light, as in the lance from the sky.
+    Bright,
+    /// White-hot, red-hot, and what that is when it has cooled.
+    White,
+    Red,
+    Slag,
+    /// Burnt into the ground.
+    Shade,
     Ice,
     /// Ice without a light in it.
     Rime,
@@ -988,11 +1164,17 @@ impl Worn {
             // (with less of red, or their eyes would seem to glow)
             Self::Dead => Skin { tint: Vec3::new(0.38, 0.66, 0.84), ..plain },
             Self::Pale => Skin { tint: Vec3::new(0.17, 0.24, 0.27), ..plain },
+            Self::Glowing => Skin { of: of(0.025, 0.015, 0.012), glow: Vec3::new(0.34, 0.055, 0.006), ..plain },
             Self::Coal => Skin { of: of(0.015, 0.013, 0.014), ..plain },
             // (grey with ash, or nobody would see it on dark ground)
             Self::Black => Skin { of: of(0.060, 0.056, 0.060), ..plain },
             Self::Green => Skin { tint: Vec3::new(0.30, 0.62, 0.16), glow: Vec3::new(0.012, 0.07, 0.003), shine: 0.10, ..plain },
             Self::Lit => Skin { glow: Vec3::new(0.42, 0.20, 1.0) * 0.9, ..plain },
+            Self::Bright => Skin { of: of(0.7, 0.95, 1.0), glow: Vec3::new(0.35, 1.15, 1.6), ..plain },
+            Self::White => Skin { of: of(1.0, 0.85, 0.65), glow: Vec3::new(2.6, 1.5, 0.62), ..plain },
+            Self::Red => Skin { of: of(0.30, 0.06, 0.02), glow: Vec3::new(1.25, 0.24, 0.025), ..plain },
+            Self::Slag => Skin { of: of(0.075, 0.066, 0.064), glow: Vec3::new(0.012, 0.004, 0.001), shine: 0.30, ..plain },
+            Self::Shade => Skin { of: of(0.003, 0.003, 0.004), ..plain },
             Self::Ice => Skin { of: of(0.50, 0.85, 1.0), glow: Vec3::new(0.05, 0.16, 0.24), shine: 0.12, ..plain },
             Self::Rime => Skin { of: of(0.10, 0.24, 0.33), glow: Vec3::new(0.004, 0.014, 0.022), shine: 0.10, ..plain },
         }
@@ -1023,14 +1205,14 @@ fn tinted(mut copy: StandardMaterial, how: Worn) -> StandardMaterial {
         }
     }
     match how {
-        Worn::Dead | Worn::Pale | Worn::Coal | Worn::Black => {
+        Worn::Dead | Worn::Pale | Worn::Coal | Worn::Glowing | Worn::Black | Worn::Shade => {
             // nothing on it shines
             copy.metallic_roughness_texture = None;
             (copy.metallic, copy.perceptual_roughness, copy.reflectance) = (0.0, 0.95, 0.15);
         }
-        Worn::Green | Worn::Rime => copy.perceptual_roughness = 0.25,
+        Worn::Green | Worn::Rime | Worn::Slag => copy.perceptual_roughness = 0.25,
         Worn::Ice => copy.perceptual_roughness = 0.12,
-        Worn::Out | Worn::Lit | Worn::Hot => {}
+        Worn::Out | Worn::Lit | Worn::Hot | Worn::Bright | Worn::White | Worn::Red => {}
     }
     copy
 }
@@ -1043,5 +1225,5 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Stains>()
         .init_resource::<Land>()
         .init_resource::<Wardrobe>()
-        .add_systems(Update, (lie, dress, draw_stains).chain().in_set(Dead));
+        .add_systems(Update, (lie, dress, deaths::shine, draw_stains).chain().in_set(Dead));
 }

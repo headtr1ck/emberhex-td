@@ -7,6 +7,7 @@ mod archive;
 mod battle;
 mod briefing;
 mod corpses;
+mod deaths;
 mod device;
 mod dress;
 mod ends;
