@@ -42,17 +42,19 @@ fn all_fire(level: usize, step: u8, form: u8) -> Game {
         let all = g.get::<Battle>().sim.towers.iter();
         all.filter(|t| t.dealt == 0.0 && !matches!(t.kind, Tower::Relay | Tower::Cryo)).map(|t| t.kind).collect::<Vec<_>>()
     };
-    let mut slowed = false;
+    let (mut slowed, mut bright) = (false, 0);
     for _ in 0..40 {
         g.seconds(0.5);
         slowed |= g.get::<Battle>().sim.creatures.iter().any(|c| c.slow > 0.0);
+        bright = bright.max(lights(&mut g));
         if idle(&g).is_empty() {
             break;
         }
     }
     assert_eq!(idle(&g), vec![], "in form {form} of level {step}");
     assert!(slowed || step == LAST);
-    assert!(lights(&mut g) > dark * 2, "nothing glows");
+    // (at its brightest: between two salvos there may be little)
+    assert!(bright > dark * 2, "nothing glows");
     g
 }
 

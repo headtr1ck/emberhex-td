@@ -473,10 +473,11 @@ pub struct Shot {
     pub goal: Pos,
     /// From 0 to 1, for what flies in an arc.
     pub flown: f32,
-    time: f32,
+    /// How long it still waits in its tube, or for what flies in an arc how long it takes.
+    pub time: f32,
     target: Option<u32>,
     pub high: bool,
-    tower: u32,
+    pub tower: u32,
     stats: Stats,
     form: Option<u8>,
     /// It stays where it falls, as a mine.

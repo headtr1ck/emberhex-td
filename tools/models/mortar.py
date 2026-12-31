@@ -176,8 +176,8 @@ def build():
         add(lathe([(0.25, 0.088), (0.36, 0.088), (0.37, 0.108), (0.43, 0.110), (0.43, 0.082), (0.36, 0.080)], 20), "pale", on, smooth="round", matrix=at)
         add(lathe([(0.285, 0.0905), (0.305, 0.0905)], 20), "cyan", on, smooth="round", matrix=at)
         add(lathe([(0.37, 0.079), (0.415, 0.081)], 20), "black", on, smooth="round", matrix=at)
-        add(lathe([(0.38, 0.064), (0.43, 0.062), (0.47, 0.044), (0.50, 0.012)], 16), "yellow", on, smooth="round", matrix=at)
-        pivot(f"form_1_muzzle_{i}", at @ Vector((0, 0.46, 0)), on)
+        bomb(loaded(i, at @ move(0, 0.22, 0), 0.28, on, "form_1_"), 0.28)
+    feed(0.15, 0, on, "form_1_")
 
     # ── form 2, Magma Shell: a crucible full of glowing rock ──
     on = path(2, head)
@@ -214,6 +214,14 @@ def build():
     carpet(ending(1, 0, head), ending(1, 0, barrels), upright)
     sleepers(ending(1, 1, head), ending(1, 1, barrels), upright)
     eruption(ending(2, 0, head), ending(2, 0, barrels), upright)
+
+
+def bomb(parent, long, r=0.064):
+    """A small yellow bomb along +y; in its tube only the tip looks out."""
+    add(lathe([(0.0, r * 0.5), (0.015, r * 0.95), (long * 0.45, r), (long - 0.070, r * 0.97), (long - 0.030, r * 0.69), (long, r * 0.19)], 14), "yellow", parent, smooth="round")
+    add(lathe([(long * 0.28, r * 1.05), (long * 0.42, r * 1.05)], 14), "dark", parent, smooth="round")
+    for k in range(4):
+        add(plate([(r * 0.4, -0.030), (r * 1.1, -0.045), (r * 1.1, 0.020), (r * 0.8, 0.050)], 0.008), "dark", parent, matrix=roll(45 + 90 * k) @ move(0, 0, -0.004))
 
 
 # ── the endings ──
@@ -270,7 +278,9 @@ def penetrator(parent, at, k=1.0):
 def bunker_buster(head, barrels):
     """A penetrator as tall as the tower, with a drill for a nose, on an open launcher; two more stand ready."""
     at = tilt(-14) @ move(0, -0.13, 0)
-    penetrator(barrels, at @ move(0, 0.10, 0), 1.16)
+    penetrator(loaded(0, at @ move(0, 0.10, 0), 0.93, barrels, "end_0_1_"), move(), 1.16)
+    feed(0.93, 0, barrels, "end_0_1_")
+    add(lathe([(0.120, 0.150), (0.124, 0.150)], 24), "black", barrels, matrix=at)
     add(lathe([(-0.10, 0.10), (-0.06, 0.18), (0.10, 0.195), (0.12, 0.175)], 28), "dark", barrels, smooth="round", matrix=at)
     for a in (45, 135, 225, 315):  # rails
         add(profile([(0.02, 0.150), (0.46, 0.150), (0.54, 0.185), (0.50, 0.235), (0.06, 0.235), (0.02, 0.20)], 0.062), "pale", barrels, bevel=0.008, matrix=at @ roll(a))
@@ -280,7 +290,6 @@ def bunker_buster(head, barrels):
     for x in (-1, 1):
         add(rings([(0.0, 0.105), (0.10, 0.105), (0.12, 0.090)], 12), "dark", head, bevel=0.005, matrix=move(x * 0.255, -0.265, 0.03))
         penetrator(head, move(x * 0.255, -0.265, 0.09) @ tilt(90), 0.60)
-    pivot("end_0_1_muzzle_0", at @ Vector((0, 0.98, 0)), barrels)
 
 
 def carpet(head, barrels, upright):
@@ -297,8 +306,8 @@ def carpet(head, barrels, upright):
             add(lathe([(0.13, 0.086), (0.27, 0.086), (0.28, 0.104), (0.335, 0.106), (0.335, 0.080), (0.28, 0.078)], 18), "pale", barrels, smooth="round", matrix=at)
             add(lathe([(0.175, 0.0885), (0.200, 0.0885)], 18), "cyan", barrels, smooth="round", matrix=at)
             add(lathe([(0.29, 0.077), (0.318, 0.079)], 18), "black", barrels, smooth="round", matrix=at)
-            add(lathe([(0.30, 0.064), (0.335, 0.062), (0.375, 0.044), (0.405, 0.012)], 14), "yellow", barrels, smooth="round", matrix=at)
-            pivot(f"end_1_0_muzzle_{row * 2 + i}", at @ Vector((0, 0.36, 0)), barrels)
+            bomb(loaded(row * 2 + i, at @ move(0, 0.165, 0), 0.24, barrels, "end_1_0_"), 0.24)
+    feed(0.13, 0, barrels, "end_1_0_")
 
 
 def horned(parent, at, r):
@@ -314,15 +323,18 @@ def horned(parent, at, r):
 
 def sleepers(head, barrels, upright):
     """A wide tube with a horned mine in its mouth, and four more waiting round it."""
-    for turn in around(4, 45):
+    for i, turn in enumerate(around(4, 45)):
         at = turn @ move(0, 0.300, 0.05)
         add(rings([(0.0, 0.095), (0.05, 0.120), (0.085, 0.128), (0.085, 0.105)], 14), "pale", head, smooth="round", matrix=at)
-        horned(head, at @ move(0, 0, 0.150), 0.118)
-    add(rings([(-0.20, 0.13), (-0.08, 0.15), (0.12, 0.13)], 20), "dark", barrels, smooth="round", matrix=upright)
+        add(rings([(0.085, 0.100), (0.088, 0.100)], 14), "black", head, matrix=at)
+        horned(loaded(i + 1, at @ tilt(90), 0.30, head, "end_1_1_"), tilt(-90) @ move(0, 0, 0.150), 0.118)
+    # (wide enough for the next one to come up in it)
+    add(rings([(-0.20, 0.16), (-0.08, 0.185), (0.12, 0.17)], 20), "dark", barrels, smooth="round", matrix=upright)
     add(rings([(0.12, 0.125), (0.20, 0.180), (0.28, 0.190), (0.28, 0.150), (0.20, 0.12)], 24), "pale", barrels, smooth="round", matrix=upright)
-    add(rings([(0.045, 0.146), (0.075, 0.143)], 20), "cyan", barrels, smooth="round", matrix=upright)
-    horned(barrels, upright @ move(0, 0, 0.345), 0.158)
-    pivot("end_1_1_muzzle_0", upright @ Vector((0, 0, 0.50)), barrels)
+    add(rings([(0.045, 0.186), (0.075, 0.183)], 20), "cyan", barrels, smooth="round", matrix=upright)
+    add(rings([(0.200, 0.119), (0.203, 0.119)], 20), "black", barrels, matrix=upright)
+    horned(loaded(0, upright @ move(0, 0, 0.145) @ tilt(90), 0.40, barrels, "end_1_1_"), tilt(-90) @ move(0, 0, 0.200), 0.158)
+    feed(0.40, 0, barrels, "end_1_1_")
 
 
 def crag(sections, sides, seed, top=0.0):

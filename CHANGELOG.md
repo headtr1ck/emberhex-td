@@ -15,6 +15,9 @@ that of its release.
 - **The fallen stay on the field.** Creatures are thrown by what kills them, tumble, go limp and lie
   where they come to rest: charred, frozen or molten, down a step or a shaft. When the next wave
   comes they crumble to ash.
+- **Rockets fly out of their tubes.** The one you see in the launcher is the one that is fired, whether hornet,
+  fat bomb or red lance, and the next one slides in behind it in time for the next shot. The bombs of the
+  mortar do the same.
 
 ### Changed
 
@@ -24,6 +27,8 @@ that of its release.
 - Much faster in a fight: a third of the work for the processor, and the field is drawn in fewer pixels
   on large screens. "Full resolution" in the settings brings them all back.
 - **Much harder from the fifth wave on.** The first three levels stay gentle.
+- **Calmer waves.** The horn is kept for the first wave of a level and for the last. In between two soft
+  notes are enough, and where a leader comes only its own roar is heard.
 
 ### Fixed
 

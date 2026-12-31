@@ -193,6 +193,8 @@ EFFECTS = {
     "leak": (1, lambda v: finish(mix((0, take("explosionCrunch_000", 0.9) * 0.7), (0, take("sfx100v2_metal_hit_01", 0.6) * 0.5), *[(0.05 + i * 0.21, fade(band(tone(f, 0.24, "square"), 200, 3000), 0.004, 0.12) * 0.7) for i, f in enumerate((622, 466, 622, 466))]), 0.25, 0.8)),
     # (a call of two notes, as a phone has no loudspeaker for anything below 300 Hz)
     "horn": (1, lambda v: finish(mix(*[(at, fade(band(sum(tone(f * k * (1 + 0.004 * np.sin(2 * np.pi * 5.2 * t(long))), long, "saw") for k in (0.5, 1, 1.004, 1.5, 2.002)), 160, 4200), 0.05, long * 0.42) * loud) for at, f, long, loud in ((0, 293.7, 0.55, 0.8), (0.36, 440.0, 1.5, 1.0))], (0, take("gong_02", 0.9) * 0.35), (0, thump(160, 60, 0.6, 0.2) * 0.6)), 0.4, 1.8)),
+    # (for every other wave: two soft notes and a breath behind them, all from the scale of the music, and none hard)
+    "wave": (4, lambda v: finish(mix(*[(at, felt(n, 1.5) * loud) for at, n, loud in (((0, 57, 0.8), (0.22, 64, 1.0)), ((0, 64, 0.9), (0.26, 57, 1.0)), ((0, 69, 0.8), (0.24, 64, 1.0)), ((0, 62, 0.9), (0.28, 69, 0.8)))[v]], (0, pad((57, 64), 1.5, 700, 0.6).mean(1) * 0.9)), 0.5, 1.4, 1.0)),
     "win": (1, lambda v: finish(mix((0, take("gong_01", 0.7) * 0.15), *[(i * 0.13, fade(bell(f, 1.8, 1.8) + 0.25 * band(tone(f, 1.8, "saw"), None, 1800), 0.006, 0.5)) for i, f in enumerate((440, 523, 587, 659, 784, 880))], (0.78, fade(sum(tone(f, 2.2, "saw") for f in (110, 220.5, 277.2, 329.6, 440.7)) * 0.16, 0.05, 0.9)), (0.78, thump(110, 40, 0.6, 0.2) * 0.8)), 0.45, 2.2)),
     "lose": (1, lambda v: finish(mix((0, take("explosionCrunch_004", 0.7) * 0.8), *[(0.1 + i * 0.30, fade(bell(f, 1.8, 1.2, 2.0) + 0.3 * band(tone(f / 2 * 1.004, 1.8, "saw"), None, 900), 0.02, 0.6)) for i, f in enumerate((330, 294, 247, 220, 165))], (1.3, fade(sum(tone(f, 2.4, "saw") for f in (55, 82.6, 110.4, 130.8)) * 0.3, 0.2, 1.0))), 0.5, 2.4)),
     # ── the powers ──
@@ -282,6 +284,12 @@ def choir(notes, seconds, vowel=(600, 1040, 2250)):
 def pluck(n, seconds=0.8, bright=1.4, decay=0.2):
     f = hz(n)
     return fade(bell(f, seconds, bright, 2.0) * 0.8 + band(tone(f * 1.003, seconds, "saw"), None, f * 4) * 0.25 * np.exp(-t(seconds) * 9), 0.003, decay)
+
+
+def felt(n, seconds, decay=0.32):
+    """A struck string under a cloth: it begins and ends softly."""
+    f = hz(n)
+    return fade(sum(tone(f * k, seconds) * g for k, g in ((1, 1.0), (2, 0.45), (3, 0.14), (4, 0.05))), 0.022, decay)
 
 
 def glass(n, seconds=2.4, decay=0.7):

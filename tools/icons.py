@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 wanted = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
 OUT = ROOT / "assets/icons"
 OUT.mkdir(exist_ok=True)
-SKIP = {"mine", "rocket", "nest", "cave", "rift", "drone"}
+SKIP = {"mine", "nest", "cave", "rift", "drone"}
 
 TOWERS = {"pulse", "mortar", "cryo", "flamer", "flak", "railgun", "tesla", "rockets", "minelayer", "laser", "relay", "toxin", "dronepad"}
 FORM, END = 4, 5  # the levels at which a tower takes a path, and one of its endings
