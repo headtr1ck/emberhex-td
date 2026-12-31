@@ -122,8 +122,11 @@ You can build while paused, and play at one, two or three times the speed.
 
 ## The campaign
 
-Seventy levels in seven sectors of ten, on twenty-four maps: three to a sector, and three that turn up
-in several, where the reactor stands in the middle and they come from both sides. The sectors are the
+Seventy levels in seven sectors of ten, on thirty maps: three to a sector, three that turn up in
+several, where the reactor stands in the middle and they come from both sides, and six more for the
+first three sectors. In the first two no map comes back within three levels. Where two ways lead through
+a canyon there, they wind round each other with a hex or two of plateau between them: `spots` counts the
+places from which one tower serves both, and there should be at least eight. The sectors are the
 Violet Canyons, the Ice Shelf, the Poison Marsh, the Ember Fields, the Hive, the Glass Desert and the Root. Nearly every level brings something
 new or puts a known thing in a new place, and says so in one line before it begins. Every tenth is
 a boss.

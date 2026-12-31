@@ -9,9 +9,13 @@ that of its release.
 
 - **One more step for the first four towers.** Pulse gun, mortar, flamethrower and rockets end each of
   their paths in one of two ways: twenty endings, each with a look, an effect and a trick of its own.
+- **Six new maps in the first three sectors,** and neighbouring levels no longer look the same.
 
 ### Changed
 
+- **Where they come two ways, the ways wind round each other.** One tower between them can guard both a
+  little, or stand in a bend and guard one of them well. Frozen Fork, Two Rivers, Sunken Field and The Wheel
+  are drawn anew.
 - **Much harder from the fifth wave on.** The first three levels stay gentle.
 
 ### Fixed

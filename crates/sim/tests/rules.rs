@@ -5,7 +5,7 @@ use game3_sim::hex::Hex;
 use game3_sim::kinds::{ENEMIES, Ending, Enemy, Harm, LAST, TOP, TOWERS, Tower, choice, end, ending, path};
 use game3_sim::levels::{DEEP, DEEP_BOSSES, LEVELS, Level, reward, setup, setup_endless, unlocked};
 use game3_sim::map::Cell;
-use game3_sim::maps::{self, MAPS};
+use game3_sim::maps::{self, MAPS, spots};
 use game3_sim::perks::{MASTERY, Perks, THIRD};
 use game3_sim::powers::{POWERS, Power};
 use game3_sim::sim::{Event, Group, Phase, Refusal, Setup, Sim, Wave, boosted, holds};
@@ -48,9 +48,35 @@ fn every_map_leads_to_the_reactor() {
         let sim = field(n, vec![group(Enemy::Crawler, 1)]);
         for e in &sim.setup.map.entrances {
             // in the last sector, and where the reactor is in the middle, some doors are near, and it takes a maze to make up for it
-            let least = if n >= 18 { 8 } else { 15 };
+            let least = if (18..24).contains(&n) { 8 } else { 15 };
             assert!(sim.field.way(*e).len() >= least, "{} is too short", map.name);
             assert!(sim.setup.map.core.contains(sim.field.way(*e).last().unwrap()));
+        }
+    }
+}
+
+#[test]
+fn neighbouring_levels_of_the_first_sectors_have_different_maps() {
+    for (n, level) in LEVELS[..20].iter().enumerate() {
+        let near = LEVELS[..n].iter().rev().take(3).any(|l| l.map == level.map);
+        assert!(!near, "level {} has the map of one shortly before it: {}", n + 1, level.map_name());
+    }
+}
+
+#[test]
+fn where_two_ways_wind_round_each_other_many_places_serve_both() {
+    for name in ["Frozen Fork", "Two Rivers", "Sunken Field", "The Wheel", "Cold Fingers", "The Chain", "Two Eels"] {
+        let map = maps::load(MAPS.iter().position(|m| m.name == name).unwrap());
+        let mut all = spots(&map);
+        let between = all.iter().filter(|s| s.between()).count();
+        assert!(between >= 8, "{name} has only {between}");
+        // and none is so good that every game would begin there
+        all.sort_by_key(|s| std::cmp::Reverse(s.any));
+        assert!(all[0].any <= all[4].any + 2, "{name}: {:?} is the best by far", all[0].hex);
+        // a tower that serves both serves neither as well as one that is there for one alone
+        if !map.is_open() {
+            let most = all.iter().filter(|s| s.between()).map(|s| s.apart[0].min(s.apart[1])).max().unwrap();
+            assert!(all.iter().any(|s| s.apart.iter().any(|n| *n >= most + 2)), "{name} leaves no choice");
         }
     }
 }

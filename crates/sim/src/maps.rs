@@ -1,14 +1,16 @@
-//! The twenty-four maps, three for each sector and three that come back in several: with the reactor in
-//! the middle and a way in from either side.
+//! The thirty maps: three for each sector, three with the reactor in the middle and a way in from either
+//! side, and six more for the first three sectors. How good the places to build on them are, `examples/spots.rs`
+//! tells.
 
-use crate::map::Map;
+use crate::hex::Hex;
+use crate::map::{Field, Map, hex_of};
 
 pub struct Drawn {
     pub name: &'static str,
     pub rows: [&'static str; 17],
 }
 
-pub const MAPS: [Drawn; 24] = [
+pub const MAPS: [Drawn; 30] = [
     // ── the violet canyons ──
     Drawn {
         name: "Landing Site",
@@ -80,23 +82,23 @@ pub const MAPS: [Drawn; 24] = [
     Drawn {
         name: "Frozen Fork",
         rows: [
-            "^S^^#^^S^",
-            "^=^^#^^=^",
-            "^=^^^^^=^",
-            "^===^===^",
-            "^^^=^=^^^",
-            "#^^=^=^^#",
-            "^^^===^^^",
-            "^^^^=^^^^",
-            "#^^^=^^^#",
-            "^^===^^^#",
-            "^^=^^^^^^",
-            "^^=^^#^^^",
-            "^^=====^^",
-            "^^^^^^=^^",
-            "##^^^^=^^",
-            "##^^===^#",
-            "###^R^^##",
+            "^S^^^^^S^",
+            "=^^^^^^=^",
+            "^=^=====^",
+            "=^=^^^^^^",
+            "^=^=^^^^^",
+            "=^=^^^^^^",
+            "^=^======",
+            "=^^^^^^^=",
+            "^======*=",
+            "^^^^^^=^=",
+            "^^^^^^===",
+            "^^^^^=^^^",
+            "^^====^^^",
+            "^=^^^^^^^",
+            "^^====^^#",
+            "#^^^^=^^#",
+            "##^^^R^##",
         ],
     },
     Drawn {
@@ -169,21 +171,21 @@ pub const MAPS: [Drawn; 24] = [
     Drawn {
         name: "Sunken Field",
         rows: [
-            "##.S.S.##",
-            "#.......#",
+            "#S..#..S#",
+            ".........",
+            "....^....",
+            "...^^....",
+            "....^....",
+            "...^^....",
             ".........",
             ".*.....*.",
             ".........",
-            "....#....",
+            "...^^....",
+            "....^....",
+            "...^^....",
             ".........",
-            ".#.....#.",
-            ".........",
-            "...#.#...",
             ".........",
             ".*.....*.",
-            ".........",
-            "....#....",
-            ".........",
             "#.......#",
             "###.R.###",
         ],
@@ -191,23 +193,23 @@ pub const MAPS: [Drawn; 24] = [
     Drawn {
         name: "Two Rivers",
         rows: [
-            "^S^^^^^S^",
-            "^=^^^^^=^",
-            "^===^===^",
+            "^^^^^S^^S",
+            "^^^^^=^^=",
+            "^=====^^=",
+            "=^^^^^^^=",
+            "=^^======",
+            "=^=^^^^^^",
+            "=^^===^^^",
+            "=^^^^=^^^",
+            "^===^=^^^",
+            "^^^==^^^^",
             "^^^=^=^^^",
-            "^^==^==^^",
-            "^^=^^^=^^",
-            "^^=^*^=^^",
-            "^^==^==^^",
+            "^^=^=^^^^",
+            "^^=^=^*^^",
+            "^^=^=^^^^",
             "^^^=^=^^^",
-            "^^^===^^^",
-            "#^^^=^^^#",
-            "^^===^^^^",
-            "^^=^^^^^^",
-            "^^=====^^",
-            "#^^^^^=^^",
-            "##^^===^#",
-            "###^R^^##",
+            "##^==^^##",
+            "###^R^###",
         ],
     },
     // ── the ember fields ──
@@ -527,26 +529,199 @@ pub const MAPS: [Drawn; 24] = [
         name: "The Wheel",
         rows: [
             "##^^^^^##",
-            "^^^^^^^^#",
-            "#S======^",
-            "^^^^^^^=^",
-            "#^^^^^^^=",
-            "^^^##^^=^",
-            "^^^^^^^=^",
-            "^^^^^^=^^",
-            "#^==R==^#",
-            "^=^##^^^^",
-            "^=^^^^^^^",
-            "=^^##^^^^",
-            "=^^^^^^^#",
+            "^^^^^^^^^",
+            "#S=======",
+            "^^^^^^^^=",
+            "^======^=",
+            "=^^^^^=^=",
+            "=^^^^^=^=",
+            "=^^^^^=^=",
+            "=^^^R==^=",
+            "=^=^^^^^=",
+            "=^=^^^^^=",
+            "=^=^^^^^=",
+            "=^^======",
             "=^^^^^^^#",
             "^======S#",
             "^^^^^^^^#",
             "##^^^^^##",
         ],
     },
+    // ── more for the first three sectors: three with one way, and three where two wind round each other ──
+    Drawn {
+        name: "The Switchback",
+        rows: [
+            "#S^######",
+            "^=^^^####",
+            "^=^^^^^^#",
+            "^=^^^^^^^",
+            "^=^^^===^",
+            "^=^^=^^=^",
+            "^=^^=^^=^",
+            "^=^^=^^=^",
+            "^=^^=^^=^",
+            "^=^^=^^=^",
+            "^=^^=^^=^",
+            "^=^^=^^=^",
+            "^^===^^=^",
+            "^^^^^^^=^",
+            "#^^^^^^=^",
+            "###^^^^=^",
+            "#####^^R#",
+        ],
+    },
+    Drawn {
+        name: "The Fault",
+        rows: [
+            "#S^^^^^##",
+            "^=^^^^^^#",
+            "^^=====^^",
+            "^^^^^^=^^",
+            "^^^^^^=^^",
+            "^^^^^=^^^",
+            "^^^^^=^^^",
+            "^^^^=^^^^",
+            "^^^^=^^^^",
+            "^^^=^^^^^",
+            "^^^=^^^^^",
+            "^^=^^^^^^",
+            "^^^=====^",
+            "#^^^^^^=^",
+            "##^^^^^=^",
+            "###^^^=^^",
+            "####^^R##",
+        ],
+    },
+    Drawn {
+        name: "The Shelves",
+        rows: [
+            "##....S.#",
+            "#........",
+            ".........",
+            ".........",
+            "...^^^^^#",
+            ".........",
+            ".........",
+            ".........",
+            "#^^^^^...",
+            ".........",
+            ".........",
+            ".........",
+            "...^^^^^#",
+            ".........",
+            ".........",
+            "#.......#",
+            "###..R.##",
+        ],
+    },
+    Drawn {
+        name: "Cold Fingers",
+        rows: [
+            "#S^^^^^S#",
+            "^=^^^^^=^",
+            "^=^=====^",
+            "=^=^^^^^^",
+            "=^^======",
+            "=^^^^^^^=",
+            "^======^=",
+            "^^^^^^=^=",
+            "^======^=",
+            "=^^^^^^^=",
+            "=^^======",
+            "=^=^^^^^^",
+            "=^^===^^^",
+            "=^^^^=^^^",
+            "^==^^=^^^",
+            "^^==R^^^^",
+            "##^^##^##",
+        ],
+    },
+    Drawn {
+        name: "The Chain",
+        rows: [
+            "^S^^^^^S^",
+            "=^^^^^^=^",
+            "=^^^*^^^=",
+            "=^^^^^^=^",
+            "^===^===^",
+            "^^^==^^^^",
+            "^^^=^=^^^",
+            "^^=^^=^^^",
+            "^^=^^^=^^",
+            "^^=^^=^^^",
+            "^^^=^=^^^",
+            "^^^==^^^^",
+            "^^^=^=^^^",
+            "^^=^^=^^^",
+            "^^^=^=^^^",
+            "##^==^^##",
+            "###^R^###",
+        ],
+    },
+    Drawn {
+        name: "Two Eels",
+        rows: [
+            "^S^^S^^^#",
+            "^=^=^^^^^",
+            "^=^^=====",
+            "^=^^^^^^=",
+            "^^=====^=",
+            "^^^^^^=^=",
+            "^======^=",
+            "=^^^^^^^=",
+            "=^^======",
+            "=^=^^^^^^",
+            "=^^======",
+            "=^^^^^^^=",
+            "^====^^^=",
+            "^^^^=^^^=",
+            "^^^^=^===",
+            "^^^R==^^^",
+            "##^##^^##",
+        ],
+    },
 ];
 
 pub fn load(which: usize) -> Map {
     Map::read(&MAPS[which].rows)
+}
+
+/// What a tower of middling range reaches, and how much of each of two ways makes a place good for both.
+pub const REACH: f32 = 2.4;
+pub const BOTH: usize = 4;
+
+/// A place to build: how many hexes of the way it has in reach, of any way, of each, and of each before
+/// it meets another.
+pub struct Spot {
+    pub hex: Hex,
+    pub any: usize,
+    pub each: Vec<usize>,
+    pub apart: Vec<usize>,
+}
+
+impl Spot {
+    /// Whether it serves two ways well that haven't met yet.
+    pub fn between(&self) -> bool {
+        self.apart.iter().filter(|n| **n >= BOTH).count() > 1
+    }
+}
+
+/// All places beside the ways, as they are before anything is built.
+pub fn spots(map: &Map) -> Vec<Spot> {
+    let field = Field::new(map, |_| false);
+    let ways: Vec<Vec<Hex>> = map.entrances.iter().map(|e| field.way(*e)).collect();
+    let mut any: Vec<Hex> = vec![];
+    for hex in ways.iter().flatten() {
+        if !any.contains(hex) {
+            any.push(*hex);
+        }
+    }
+    let alone = |h: &Hex| ways.iter().filter(|w| w.contains(h)).count() == 1;
+    let apart: Vec<Vec<Hex>> = ways.iter().map(|w| w.iter().copied().filter(alone).collect()).collect();
+    let free = (0..map.cells.len()).filter(|i| map.cells[*i].buildable()).map(hex_of).filter(|h| !any.contains(h));
+    let look = |hex: Hex| {
+        let near = |way: &Vec<Hex>| way.iter().filter(|h| h.centre().distance(hex.centre()) <= REACH).count();
+        Spot { hex, any: near(&any), each: ways.iter().map(near).collect(), apart: apart.iter().map(near).collect() }
+    };
+    free.map(look).collect()
 }
