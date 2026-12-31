@@ -724,13 +724,15 @@ def round_body(surface, centre, up, angles, start=0.4, inward=True):
     up = Vector(up).normalized()
     front = (Vector((0, 1, 0)) - up * up.y).normalized()
     side = front.cross(up)
-    at, way = [], []
+    far, way = [], []
     for a in angles:
         d = front * math.cos(a) + side * math.sin(a)
         hit = surface.ray_cast(Vector(centre) + d * start, -d) if inward else surface.ray_cast(Vector(centre), d)
-        at.append(hit[0] if hit[0] else Vector(centre) + d * 0.1)
-        way.append(d)
-    return np.array(at), np.array(way), np.array(up)
+        r = (start - hit[3] if inward else hit[3]) if hit[0] else -1
+        far.append(r), way.append(d)
+    far, there = np.array(far), np.array(far) > 0  # a ray through an opening finds nothing, or the other side: there it goes on as beside it
+    far = np.interp(np.arange(len(far)), np.nonzero(there)[0], far[there]) if there.any() else np.full(len(far), 0.1)
+    return np.array(centre) + np.array(way) * far[:, None], np.array(way), np.array(up)
 
 
 def smooth_row(p, times=6, closed=False):
@@ -1691,8 +1693,15 @@ def mouth(h):
         new = np.cumsum(k) - 1
         part = [tuple(new[i] for i in q) for q in f if all(k[i] for i in q)]
         o = arch(v[k], part, moves, name)
+        shift = [0, 0.0006, -0.0020] if name == "upper" else [0, -0.0010, -0.0006]  # the upper ones show a little below the lip
         b = Skin(v[k], part).bind(points(o))
-        out.append((o, high, {n: Skin.carry(b, d[k]) for n, d in moves.items()}))
+        row = high.copy()
+        row.data = high.data.copy()
+        bpy.context.collection.objects.link(row)
+        moved(row, points(row) + shift)
+        moved(o, points(o) + shift)
+        out.append((o, row, {n: Skin.carry(b, d[k]) for n, d in moves.items()}))
+    bpy.data.objects.remove(high)
     f = [a for a, _, g in h.faces if g == "helper-tongue"]
     v, f2, used = compact(h.v, f)
     o = mesh("tongue", v, f2)
@@ -1995,17 +2004,25 @@ def block(name, size, at, mat, way=(0, 1, 0), up=(0, 0, 1), bevel=0.0015, taper=
     return sharp(linked(name, me))
 
 
-def collar(name, surface, centre, up, angles, profile, mat, down=None, start=0.4, inward=True, loops=8):
+def collar(name, surface, centre, up, angles, profile, mat, down=None, start=0.4, inward=True, loops=8, clear=False):
     """A band laid round the neck (or a wrist, a waist): `profile` is pairs of (out, up) from where the plane meets the body.
-    The last `down` rows lie down on `surface`, so far above it."""
+    The last `down` rows lie down on `surface`, so far above it. `clear`: the band goes round what stands out, as a belt does."""
     at, way, u = round_body(surface, centre, up, angles, start, inward)
     closed = abs(abs(angles[-1] - angles[0]) - 2 * math.pi) < 1e-3
     if closed:
         at, way = at[:-1], way[:-1]
     at = smooth_row(at, loops, closed)
+    if not closed:  # a row close to each end keeps the ends square when the detailed one is rounded
+        at, way = (np.concatenate([a[:1], a[:1] * 0.86 + a[1:2] * 0.14, a[1:-1], a[-2:-1] * 0.14 + a[-1:] * 0.86, a[-1:]]) for a in (at, way))
     rows = []
     for out, high in profile:
-        rows.append(at + way * out + u * high)
+        far = np.zeros(len(at))
+        for j, (q, w) in enumerate(zip(at, way) if clear else ()):
+            hit = surface.ray_cast(Vector(q + w * 0.06 + u * high), Vector(-w), 0.12)
+            far[j] = 0.06 - hit[3] if hit[0] else 0
+        near = [np.roll(far, k) for k in (-1, 0, 1)] if closed else [far]
+        far = smooth_row(np.max(near, axis=0), 2, closed)[:, None]
+        rows.append(at + way * (out + far) + u * high)
     rows = np.array(rows)
     for k, above in enumerate(down or ()):
         i = len(rows) - len(down) + k
@@ -2206,7 +2223,10 @@ def face(p, h, flesh, spots, extra=(), count=6900, below=-0.035, density=2.1, la
     low, high, used = bodypart(h, "head", lambda c: c[2] > neck[2] + below - 0.25 * (c[1] - neck[1]) and abs(c[0]) < 0.14, 3)
     v = points(high)
     high.data.materials.append(flesh)
-    tinted(high, lined(h, v) * soft_spots(v, spots) * (paint(v) if paint else 1))
+    teeth = np.concatenate([h.v[h.groups[f"helper-{n}-teeth"]] for n in ("upper", "lower")])
+    inside = np.linalg.norm((v - [0, teeth[:, 1].max() - 0.027, teeth[:, 2].mean()]) / [0.031, 0.0305, 0.018], axis=1)
+    dark = 1 + (np.array([0.30, 0.13, 0.12]) - 1) * step(1.06, 0.92, inside)[:, None]
+    tinted(high, lined(h, v) * soft_spots(v, spots) * (paint(v) if paint else 1) * dark)
     if sculpt:
         moved(high, v + normals(high) * sculpt(v)[:, None])
     zone = zone or (lambda v: np.clip(step(e[1] - 0.05, e[1] - 0.10, v[:, 1]) + step(e[2] - 0.115, e[2] - 0.135, v[:, 2]) + step(e[2] + 0.065, e[2] + 0.085, v[:, 2]), 0, 1))

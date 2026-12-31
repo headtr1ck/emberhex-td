@@ -250,6 +250,9 @@ def dress(p, h, m, skull, flesh):
     line = k[1:-1, 5] + [0, 0.0015, 0]
     line = line if line[:, 0].mean() < k[1:-1, 1][:, 0].mean() else k[1:-1, 1] + [0, 0.0015, 0]
     line = smooth_row(line, 8)
+    for q in line:
+        hit = tree(o, flap).ray_cast(Vector((q[0], 0.5, q[2])), Vector((0, -1, 0)))
+        q[1] = max(q[1], hit[0][1] + 0.0015)
     add(tube("piping", line, 0.0026, 5, gold), None, "leather", 0.8, "piping")
     for i, z in enumerate(np.linspace(low_ + 0.03, top - 0.035, 5)):
         c, n = placed_on(over, (0.016, 0.5, z), (0, -1, 0))
@@ -272,7 +275,7 @@ def dress(p, h, m, skull, flesh):
     # belt with a plain buckle
     z = hip[2] + 0.115
     a = np.linspace(0, 2 * math.pi, 41)
-    belt = collar("belt", tree(o, flap), (0, 0.02, z), (0, 0.04, 1), a, [(0.002, -0.021), (0.013, -0.019), (0.014, 0.019), (0.002, 0.021)], painted("belt", (0.20, 0.15, 0.13), grain=(260, 0.0008)), loops=12)
+    belt = collar("belt", tree(o, flap), (0, 0.02, z), (0, 0.04, 1), a, [(0.002, -0.021), (0.013, -0.019), (0.014, 0.019), (0.002, 0.021)], painted("belt", (0.20, 0.15, 0.13), grain=(260, 0.0008)), loops=12, clear=True)
     facing_out(belt, np.zeros(3))
     add(belt, None, "leather", 0.75, "belt", ao=0.5)
     c, n = placed_on(tree(belt), (0, 0.6, z), (0, -1, 0))
