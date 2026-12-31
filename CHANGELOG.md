@@ -13,6 +13,9 @@ that of its release.
 ### Changed
 
 - **Much harder from the fifth wave on.** The first three levels stay gentle.
+- **Creatures have bodies.** They step aside for each other, overtake where there is room, climb over
+  slower ones where there is none, and keep off walls and towers. They are a little smaller for it, and
+  giants fit into their canyon.
 
 ### Fixed
 
