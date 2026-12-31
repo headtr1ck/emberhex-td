@@ -475,3 +475,22 @@ The blue lines are gone. The sheets of toxin, flamethrower, cryo and relay were 
 their low marks for the muzzle is old. Best: Headhunter, Wingbreaker, Twin Rails. Weakest: Corrosion, Wall of Fire, Blue
 Flame, Eruption with Magma Shell (the same small flame dozens of times), and the pulse gun's first levels, which are seen most
 often of all.
+
+## The deaths
+
+Another judge saw 24 rows of eight pictures, each the death of one creature by one weapon, without being told which.
+
+| Death | Mark | | Death | Mark |
+|---|---|---|---|---|
+| Cataclysm: a shadow burnt into the ground | 9 | | Mortar | 4 |
+| Cold: freezes and shatters | 9 | | Ricochet | 4 |
+| Laser: cut in two | 8 | | Lance (railgun) | 4 |
+| Tesla coil: the bones shine through | 8 | | Drones | 3 |
+| Headhunter: carried off | 8 | | Blue Flame | 3 |
+| Orbital Lance, Earthshaker, White Heat | 7 | | Pulse gun on a frozen one | 3 |
+| Pulse gun, railgun, rockets, mine, flak, toxin | 6 | | Flamethrower, Bunker Buster | 5 |
+
+The greatest fault: dark bodies on dark ground, so that many rows are over by the fifth picture. White Heat and Blue Flame
+are one and the same death, and so nearly are all those with a fireball. A boss does not yet die like a boss: the blasts
+hide it, and it never breaks. In a crowd the game stays readable, the single death does not. Nothing is too gruesome, but
+stains should not be red, and what burns should not run for long.
