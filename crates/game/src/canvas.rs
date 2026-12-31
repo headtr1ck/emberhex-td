@@ -1,5 +1,6 @@
-//! Everything that glows, burns or hovers is drawn into two meshes, made anew each frame: one that
-//! adds light and one that covers. However much happens, that is two things to draw.
+//! Everything that glows, burns or hovers is drawn into three meshes, made anew each frame: one that
+//! adds light, one that covers, and fire, which does both. However much happens, that is three things to
+//! draw.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
@@ -26,6 +27,8 @@ pub enum Look {
     Shard,
     Splash,
     Soot,
+    /// A puff of burning gas, filmed: see `Canvas::blaze` and tools/fire.py.
+    Blaze,
 }
 
 impl Look {
@@ -65,6 +68,7 @@ impl Sheet {
 pub struct Canvas {
     pub light: Sheet,
     pub cover: Sheet,
+    pub fire: Sheet,
     eye: Vec3,
     right: Vec3,
     up: Vec3,
@@ -102,6 +106,27 @@ impl Canvas {
         let (sin, cos) = turn.sin_cos();
         let (r, u) = (Vec3::new(cos, 0.0, sin) * size, Vec3::new(sin, 0.0, -cos) * size);
         self.sheet(light).quad([at - r - u, at + r - u, at + r + u, at - r + u], look.corners(), [colour; 4]);
+    }
+
+    /// A puff of burning gas that faces the eye, `part` of its time after it caught fire. Its colours
+    /// are its own; `colour` makes it brighter and thinner. With `along` it is drawn out that way, as
+    /// long as that is.
+    pub fn blaze(&mut self, at: Vec3, size: f32, turn: f32, along: Vec3, part: f32, which: u32, colour: LinearRgba) {
+        const EACH: u32 = 32;
+        let n = (which % 2) * EACH + ((part * EACH as f32) as u32).min(EACH - 1);
+        let (u, v, w) = ((n % 8) as f32 / 8.0, (n / 8) as f32 / 8.0, 1.0 / 8.0);
+        let (sin, cos) = turn.sin_cos();
+        let (mut r, mut u2) = ((self.right * cos + self.up * sin) * size, (self.up * cos - self.right * sin) * size);
+        let to = self.eye - at;
+        if along != Vec3::ZERO {
+            // (as it is seen from here)
+            let flat = along - to.normalize_or_zero() * along.dot(to.normalize_or_zero());
+            let way = flat.normalize_or(self.right);
+            (r, u2) = (way * (size + flat.length()), way.cross(to.normalize_or_zero()) * size);
+        }
+        let at = at + to.normalize_or_zero() * size * 0.9;
+        let uv = [[u, v + w], [u + w, v + w], [u + w, v], [u, v]];
+        self.fire.quad([at - r - u2, at + r - u2, at + r + u2, at - r + u2], uv, [colour; 4]);
     }
 
     /// A line whose broad side faces the eye.
@@ -161,8 +186,12 @@ impl Canvas {
     }
 }
 
-#[derive(Component)]
-pub struct Shown(bool);
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+pub enum Shown {
+    Light,
+    Cover,
+    Fire,
+}
 
 fn setup(
     mut commands: Commands,
@@ -170,21 +199,25 @@ fn setup(
     mut materials: ResMut<Assets<StandardMaterial>>,
     assets: Res<AssetServer>,
 ) {
-    for light in [true, false] {
+    for which in [Shown::Light, Shown::Cover, Shown::Fire] {
         let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
         let mut mesh = mesh;
         fill(&mut mesh, &mut Sheet::default());
         commands.spawn((
-            Shown(light),
+            which,
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(materials.add(StandardMaterial {
-                base_color_texture: Some(assets.load("ui/effects.png")),
+                base_color_texture: Some(assets.load(if which == Shown::Fire { "ui/fire.png" } else { "ui/effects.png" })),
                 unlit: true,
-                alpha_mode: if light { AlphaMode::Add } else { AlphaMode::Blend },
+                alpha_mode: if which == Shown::Light { AlphaMode::Add } else { AlphaMode::Blend },
                 cull_mode: None,
                 double_sided: true,
-                // light over cover
-                depth_bias: if light { 20.0 } else { 10.0 },
+                // light over fire over cover
+                depth_bias: match which {
+                    Shown::Light => 20.0,
+                    Shown::Fire => 15.0,
+                    Shown::Cover => 10.0,
+                },
                 ..default()
             })),
             NoFrustumCulling,
@@ -217,7 +250,12 @@ pub fn show(mut canvas: ResMut<Canvas>, shown: Query<(&Shown, &Mesh3d)>, mut mes
     let canvas = &mut *canvas;
     for (which, mesh) in &shown {
         if let Some(mut mesh) = meshes.get_mut(&mesh.0) {
-            fill(&mut mesh, if which.0 { &mut canvas.light } else { &mut canvas.cover });
+            let sheet = match which {
+                Shown::Light => &mut canvas.light,
+                Shown::Cover => &mut canvas.cover,
+                Shown::Fire => &mut canvas.fire,
+            };
+            fill(&mut mesh, sheet);
         }
     }
 }

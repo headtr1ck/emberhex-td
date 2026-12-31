@@ -154,6 +154,7 @@ fn play(
                     gap: number(i + 2),
                     start: 0.0,
                     entrance: 0,
+                    alpha: 1.0,
                 };
                 b.sim.setup.waves = vec![Wave(kinds.map(group).collect())];
                 b.sim.call_wave();
@@ -162,7 +163,8 @@ fn play(
         "parade" => {
             // one of each kind, one after the other
             if let Some(mut b) = battle {
-                let group = |(i, enemy): (usize, Enemy)| Group { enemy, count: 1, gap: 1.0, start: i as f32 * number(1), entrance: 0 };
+                let group =
+                    |(i, enemy): (usize, Enemy)| Group { enemy, count: 1, gap: 1.0, start: i as f32 * number(1), entrance: 0, alpha: 1.0 };
                 b.sim.setup.waves = vec![Wave(ENEMIES.into_iter().rev().enumerate().map(group).collect())];
                 b.sim.call_wave();
             }
@@ -172,10 +174,10 @@ fn play(
             if let Some(mut b) = battle {
                 let kinds = [Enemy::Crawler, Enemy::Skitterer, Enemy::Swarmling, Enemy::Shellback, Enemy::Spore, Enemy::Mender];
                 let count = number(1) as u32 / 6;
-                let groups = kinds.map(|enemy| Group { enemy, count, gap: 12.0 / count as f32, start: 0.0, entrance: 0 });
+                let groups = kinds.map(|enemy| Group { enemy, count, gap: 12.0 / count as f32, start: 0.0, entrance: 0, alpha: 1.0 });
                 b.sim.setup.waves = vec![Wave(groups.to_vec())];
                 b.sim.setup.strength = 1e6;
-                b.sim.integrity = 1_000_000;
+                (b.sim.integrity, b.sim.most_integrity) = (1_000_000, 1_000_000);
                 b.sim.call_wave();
             }
         }

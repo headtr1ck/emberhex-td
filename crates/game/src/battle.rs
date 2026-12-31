@@ -41,7 +41,8 @@ pub struct Battle {
     /// Seconds since it was won or lost; less than nothing while the last boss is still dying.
     pub over: f32,
     pub counted: bool,
-    pub boss: Option<(Enemy, f32)>,
+    /// Who has just come, whether it is an alpha, and how long that is still said.
+    pub boss: Option<(Enemy, bool, f32)>,
     pub hurt: f32,
     /// In an endless mission: the most waves held here before.
     pub record: Option<u32>,
@@ -143,6 +144,7 @@ fn parade(level: usize, entrances: usize) -> Vec<Wave> {
             gap: every,
             start: i as f32 * 0.6,
             entrance: (w + i) % entrances,
+            alpha: 1.0,
         };
         Wave(kinds.iter().enumerate().map(group).collect())
     };
@@ -181,7 +183,7 @@ fn advance(battle: Option<ResMut<Battle>>, time: Res<Time>) {
     b.events.clear();
     let dt = time.delta_secs().min(0.1);
     b.hurt = (b.hurt - dt).max(0.0);
-    if let Some((_, left)) = &mut b.boss {
+    if let Some((_, _, left)) = &mut b.boss {
         *left -= dt;
         if *left <= 0.0 {
             b.boss = None;

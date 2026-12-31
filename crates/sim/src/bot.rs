@@ -10,10 +10,13 @@ use crate::sim::{Phase, Setup, Sim, boosted, growth_of, relays};
 
 pub type Plan = (Tower, u8, u8, Hex);
 
+#[derive(Clone)]
 pub struct Bot {
     pub allowed: Vec<Tower>,
     /// What it spent on each kind.
     pub spent: std::collections::HashMap<Tower, u32>,
+    /// It has no more towers than this.
+    pub few: usize,
 }
 
 enum Buy {
@@ -72,8 +75,12 @@ fn harm(kind: Tower, s: &Stats, form: Option<u8>, t: &Threat, crowd: f32) -> f32
             }
             Tower::Cryo => s.damage * near(s.range * 0.5),
             Tower::Flamer => {
-                (s.damage + s.lasting * 0.8) * near(s.range * if s.count == 3 { 0.7 } else { 0.4 })
-                    + if s.count == 2 { s.lasting * near(0.6) } else { 0.0 }
+                if s.count == 2 {
+                    // they are in it only for a moment, but it goes on burning on them
+                    (s.damage + s.lasting * s.lasting_time * 0.8) * near(s.radius) * 0.34
+                } else {
+                    (s.damage + s.lasting * 0.8) * near(s.range * if s.count == 3 { 0.7 } else { 0.4 })
+                }
             }
             Tower::Flak => useful(blast(s.damage)) * s.rate * near(s.radius),
             Tower::Railgun => useful(shot(s.damage)) * s.rate * near(s.range * 0.28),
@@ -164,7 +171,11 @@ fn value(sim: &Sim, towers: &[Plan], ways: &Ways, threats: &[Threat]) -> f32 {
         .collect();
     let cover: Vec<[Vec<(f32, f32, f32)>; 2]> = ready
         .iter()
-        .map(|(_, s, _, at)| {
+        .map(|(kind, s, _, at)| {
+            // a wall of fire is in one place, where they come by nearest
+            let nearest = || ways.ground.iter().flatten().min_by(|a, b| a.distance(*at).total_cmp(&b.distance(*at)));
+            let wall = (*kind == Tower::Flamer && s.count == 2).then(nearest).flatten();
+            let inside = |at: Pos, s: &Stats, p: &Pos| inside(at, s, p) && wall.is_none_or(|w| w.distance(*p) <= s.radius + 0.05);
             [(&ways.ground, &chilled[0]), (&ways.air, &chilled[1])].map(|(side, cold)| {
                 side.iter()
                     .zip(cold)
@@ -218,7 +229,7 @@ fn value(sim: &Sim, towers: &[Plan], ways: &Ways, threats: &[Threat]) -> f32 {
 
 impl Bot {
     pub fn new(allowed: &[Tower]) -> Self {
-        Self { allowed: allowed.to_vec(), spent: Default::default() }
+        Self { allowed: allowed.to_vec(), spent: Default::default(), few: usize::MAX }
     }
 
     fn threats(sim: &Sim) -> Vec<Threat> {
@@ -230,11 +241,11 @@ impl Bot {
             for g in &wave.0 {
                 match kinds.iter_mut().find(|k| k.0 == g.enemy) {
                     Some(k) => {
-                        k.1 += g.count as f32;
+                        k.1 += g.count as f32 * g.alpha;
                         k.2 = k.2.min(g.start);
                         k.3 = k.3.max(g.start + g.gap * g.count as f32);
                     }
-                    None => kinds.push((g.enemy, g.count as f32, g.start, g.start + g.gap * g.count as f32)),
+                    None => kinds.push((g.enemy, g.count as f32 * g.alpha, g.start, g.start + g.gap * g.count as f32)),
                 }
             }
             if let Some(b) = kinds.iter().find(|k| k.0 == Enemy::Brood).copied() {
@@ -257,7 +268,7 @@ impl Bot {
                     enemy,
                     count,
                     length: end - start,
-                    more: sim.setup.strength * growth_of(enemy, n),
+                    more: sim.setup.strength * sim.setup.of(n) * growth_of(enemy, n),
                     weight: near * (0.25 + 0.75 * share),
                 });
             }
@@ -293,7 +304,8 @@ impl Bot {
                 }
             }
         }
-        for i in 0..sim.setup.map.cells.len() {
+        let cells = if sim.towers.len() < self.few { sim.setup.map.cells.len() } else { 0 };
+        for i in 0..cells {
             let hex = hex_of(i);
             let cell = sim.setup.map.cells[i];
             if !cell.buildable() || sim.tower_at(hex).is_some() {
@@ -341,8 +353,12 @@ impl Bot {
 
 /// Plays a level to its end.
 pub fn play(setup: Setup, allowed: &[Tower]) -> (Sim, Bot) {
+    play_with(setup, Bot::new(allowed))
+}
+
+/// The same with a player who may have ideas of their own.
+pub fn play_with(setup: Setup, mut bot: Bot) -> (Sim, Bot) {
     let mut sim = Sim::new(setup);
-    let mut bot = Bot::new(allowed);
     while bot.act(&mut sim) {}
     sim.call_wave();
     while sim.phase == Phase::Fighting && sim.ticks < 30 * 60 * 40 {

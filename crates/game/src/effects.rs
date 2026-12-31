@@ -42,6 +42,8 @@ pub struct Bit {
     pub streak: f32,
     /// How much the air slows it.
     pub drag: f32,
+    /// Which of the films of fire it is.
+    pub which: u32,
 }
 
 impl Default for Bit {
@@ -61,6 +63,7 @@ impl Default for Bit {
             spin: 0.0,
             streak: 0.0,
             drag: 1.8,
+            which: 0,
         }
     }
 }
@@ -119,6 +122,8 @@ pub struct Effects {
     waves: Vec<Wave>,
     marks: Vec<Mark>,
     motes: Vec<Mote>,
+    /// Small fires on the ground: where, how long still, and how long in all.
+    fires: Vec<(Vec3, f32, f32)>,
     /// Where ember goes.
     pub home: Vec3,
     /// Something will happen in so many seconds.
@@ -141,6 +146,7 @@ impl Default for Effects {
             waves: vec![],
             marks: vec![],
             motes: vec![],
+            fires: vec![],
             home: Vec3::ZERO,
             later: vec![],
             luck: 0x1234_5678,
@@ -282,6 +288,28 @@ impl Effects {
 
     /// Flames that roll outwards and cool: white, then `colour`, then a dark red of it.
     pub fn flames(&mut self, at: Vec3, n: u32, radius: f32, colour: LinearRgba) {
+        // (poison and light burn in their own colours)
+        if colour.red > colour.green && colour.green > colour.blue * 1.5 {
+            for i in 0..n.div_ceil(2) + 1 {
+                let way = self.any();
+                let (turn, spin) = (self.chance() * TAU, (self.chance() - 0.5) * 1.6);
+                let life = self.between(0.45, 0.85);
+                self.bit(Bit {
+                    at: at + way * radius * 0.25,
+                    speed: Vec3::new(way.x, way.y.abs() * 0.8 + 0.45, way.z) * radius * 1.25,
+                    life,
+                    size: (radius * 0.34, radius * 0.78),
+                    colour: rgb(1.9, 1.7, 1.6).with_alpha(0.85),
+                    look: Look::Blaze,
+                    turn,
+                    spin,
+                    drag: 3.0,
+                    which: i,
+                    ..default()
+                });
+            }
+            return;
+        }
         for _ in 0..n {
             let way = self.any();
             let (turn, spin) = (self.chance() * TAU, (self.chance() - 0.5) * 5.0);
@@ -297,6 +325,81 @@ impl Effects {
                 turn,
                 spin,
                 drag: 3.4,
+                ..default()
+            });
+        }
+    }
+
+    /// A small fire that stands on the ground and licks up.
+    pub fn lick(&mut self, at: Vec3, size: f32) {
+        let (turn, life) = ((self.chance() - 0.5) * 0.7, self.between(0.45, 0.8));
+        let (up, which) = (self.between(0.35, 0.75), (self.chance() * 2.0) as u32);
+        self.bit(Bit {
+            at: at + Vec3::Y * size * 0.45,
+            speed: Vec3::Y * up,
+            life,
+            size: (size * 0.75, size * 0.5),
+            colour: rgb(1.9, 1.4, 1.2).with_alpha(0.8),
+            look: Look::Blaze,
+            turn,
+            streak: size * 0.55,
+            drag: 0.6,
+            which,
+            ..default()
+        });
+    }
+
+    /// Sets a spot on the ground on fire, for a second or two.
+    pub fn kindle(&mut self, at: Vec3) {
+        if self.fires.len() < 40 && self.fires.iter().all(|f| f.0.distance(at) > 0.22) {
+            let time = self.between(1.4, 2.8);
+            self.fires.push((at, time, time));
+        }
+    }
+
+    /// The breath of a flamethrower: `way` is as long as it reaches, `wide` how far it spreads there.
+    pub fn breath(&mut self, from: Vec3, way: Vec3, wide: f32, n: u32) {
+        let far = way.length();
+        let ahead = way.normalize_or_zero();
+        for _ in 0..n {
+            let life = self.between(0.42, 0.62);
+            // (more of it in the middle than at the sides)
+            let off = self.any() * self.chance().max(self.chance()) * wide;
+            // fast out of the mouth, then the air stops it and it rolls and rises
+            let speed = (way + off * far * 0.8) / life * self.between(1.25, 1.75);
+            let (turn, which) = (self.chance() * TAU, (self.chance() * 2.0) as u32);
+            let (big, spin) = (self.between(0.24, 0.42) * (0.6 + wide), (self.chance() - 0.5) * 3.0);
+            let at = from + ahead * self.between(0.0, 0.12);
+            self.bit(Bit {
+                at,
+                speed,
+                fall: -1.1,
+                life,
+                size: (0.05, big),
+                colour: rgb(2.4, 1.7, 1.4).with_alpha(0.72),
+                look: Look::Blaze,
+                turn,
+                spin,
+                streak: 0.075,
+                drag: 2.6,
+                which,
+                ..default()
+            });
+        }
+        // what doesn't burn is soot
+        if self.chance() < n as f32 * 0.10 {
+            let at = from + way * self.between(0.75, 1.0) + self.any() * wide * 0.4;
+            let (turn, spin) = (self.chance() * TAU, self.chance() - 0.5);
+            self.bit(Bit {
+                at,
+                speed: ahead * 0.5 + Vec3::Y * 0.9,
+                life: 1.1,
+                size: (0.16, 0.42),
+                colour: LinearRgba::new(0.018, 0.015, 0.018, 0.42),
+                light: false,
+                look: Look::Smoke,
+                turn,
+                spin,
                 ..default()
             });
         }
@@ -385,6 +488,22 @@ fn run(mut fx: ResMut<Effects>, mut canvas: ResMut<Canvas>, time: Res<Time>) {
         }
     }
 
+    let mut fires = std::mem::take(&mut fx.fires);
+    fires.retain_mut(|(at, left, whole)| {
+        *left -= dt;
+        let there = (*left / *whole * 2.0).clamp(0.0, 1.0);
+        canvas.pool(true, at.with_y(at.y + 0.02), 0.42, FIRE * 0.30 * there);
+        if fx.chance() < dt * 9.0 {
+            let off = fx.any() * Vec3::new(0.09, 0.0, 0.09);
+            fx.lick(*at + off, 0.13 + 0.13 * there);
+        }
+        if *left <= 0.0 {
+            fx.mark(Look::Soot, *at, 0.24, LinearRgba::new(0.006, 0.005, 0.008, 0.55), 5.0);
+        }
+        *left > 0.0
+    });
+    fx.fires = fires;
+
     fx.marks.retain_mut(|m| {
         m.age += dt;
         let t = m.age / m.life;
@@ -415,7 +534,21 @@ fn run(mut fx: ResMut<Effects>, mut canvas: ResMut<Canvas>, time: Res<Time>) {
             return false;
         }
         // things thrown out are fast at first: they also grow fast at first
-        let size = b.size.0 + (b.size.1 - b.size.0) * if b.look == Look::Soft { t } else { 1.0 - (1.0 - t) * (1.0 - t) };
+        let size = b.size.0
+            + (b.size.1 - b.size.0)
+                * if matches!(b.look, Look::Soft | Look::Blaze) {
+                    t.powf(if b.look == Look::Soft { 1.0 } else { 0.8 })
+                } else {
+                    1.0 - (1.0 - t) * (1.0 - t)
+                };
+        if b.look == Look::Blaze {
+            let along = b.speed * b.streak;
+            canvas.blaze(b.at, size, b.turn, along, t, b.which, b.colour);
+            // the air round it glows, as long as it is hot
+            let hot = (1.0 - t * 1.35).max(0.0);
+            canvas.spot(true, b.at, size * 1.5, FIRE * (0.34 * hot * b.colour.alpha));
+            return true;
+        }
         let colour = b.to.map_or(b.colour, |to| b.colour.mix(&to, (t * 1.5).min(1.0)));
         if b.light {
             let out = (1.0 - t) * (1.0 - t).sqrt();

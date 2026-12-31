@@ -27,7 +27,6 @@ pub const MASTERY_PRICE: [u32; MASTERY as usize] = [40, 80, 140, 220, 320];
 
 /// All that lasts from one fight to the next.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "Saved")]
 pub struct Perks {
     /// Ranks of research, bought with stars.
     pub ranks: [u8; 10],
@@ -35,29 +34,6 @@ pub struct Perks {
     pub mastery: [u8; 13],
     /// Ranks of the powers. 0 is not there yet.
     pub powers: [u8; 4],
-}
-
-/// The first version kept nothing but research.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Saved {
-    Ranks([u8; 10]),
-    All {
-        ranks: [u8; 10],
-        #[serde(default)]
-        mastery: [u8; 13],
-        #[serde(default)]
-        powers: [u8; 4],
-    },
-}
-
-impl From<Saved> for Perks {
-    fn from(s: Saved) -> Self {
-        match s {
-            Saved::Ranks(ranks) => Self { ranks, ..Self::default() },
-            Saved::All { ranks, mastery, powers } => Self { ranks, mastery, powers },
-        }
-    }
 }
 
 impl Perks {

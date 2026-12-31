@@ -7,13 +7,13 @@
 
 use bevy::prelude::*;
 use game3_sim::hex::{Hex, Pos};
-use game3_sim::kinds::{TOP, Tower};
+use game3_sim::kinds::{Stats, TOP, Tower};
 use game3_sim::map::Cell;
 use game3_sim::powers::Power;
 use game3_sim::sim::{AIMS, Phase, Refusal, boosted, relays};
 
 use crate::battle::{Advance, Battle};
-use crate::board::{height, on_map, world};
+use crate::board::{BIOMES, height, on_map, world};
 use crate::canvas::Canvas;
 use crate::effects::{CYAN, EMBER, rgb};
 use crate::save::Progress;
@@ -44,12 +44,45 @@ pub struct Bloom {
     pub chosen: Option<usize>,
     /// The finger that opened it is still down.
     first: bool,
+    /// The chosen petal was touched once already: touched again, it is done.
+    again: bool,
     age: f32,
 }
 
 impl Bloom {
     pub fn choice(&self) -> Option<Choice> {
         self.chosen.and_then(|i| self.petals.get(i)).map(|p| p.1)
+    }
+
+    /// Whether it lies in the lower half of a screen as high as that.
+    pub fn low(&self, height: f32) -> bool {
+        self.at.y > height * 0.52
+    }
+
+    /// What a second touch does, or why it can't.
+    pub fn next(&self, b: &Battle) -> Option<Result<&'static str, &'static str>> {
+        let choice = self.choice()?;
+        if let Err(why) = price(b, self, choice) {
+            return Some(Err(say(why)));
+        }
+        Some(Ok(match choice {
+            _ if !self.picked() => return None,
+            Choice::Build(_) => "Touch it again to build",
+            Choice::Better(_) => "Touch it again to make it better",
+            Choice::Sell => "Touch it again to sell",
+            Choice::Aim => return None,
+        }))
+    }
+
+    /// Whether one was picked with a touch, to be looked at before it is touched again.
+    pub fn picked(&self) -> bool {
+        !self.first && self.chosen.is_some()
+    }
+
+    /// Where the petal for something is, in units of the interface.
+    #[cfg(test)]
+    pub fn place(&self, what: Choice) -> Option<Vec2> {
+        self.petals.iter().find(|p| p.1 == what).map(|p| spot(self.at, p.0))
     }
 }
 
@@ -224,7 +257,9 @@ fn touch(
         }
         if let Some(bloom) = &mut control.bloom {
             bloom.first = false;
+            let was = bloom.chosen;
             bloom.chosen = petal(bloom, finger.at);
+            bloom.again = was.is_some() && was == bloom.chosen;
             if bloom.chosen.is_some() {
                 sounds.play("tap");
                 return;
@@ -241,7 +276,7 @@ fn touch(
         // the whole flower stays on the screen
         let (x, y) = (FAR + 40.0, FAR * 0.87 + 48.0);
         let at = Vec2::new(at.x.clamp(x, screen.x - x), at.y.clamp(96.0 + y, screen.y - 150.0 - y));
-        control.bloom = Some(Bloom { hex, tower, at, petals: petals(&b, tower), chosen: None, first: true, age: 0.0 });
+        control.bloom = Some(Bloom { hex, tower, at, petals: petals(&b, tower), chosen: None, first: true, again: false, age: 0.0 });
         sounds.play("open");
         return;
     }
@@ -253,6 +288,7 @@ fn touch(
             let now = petal(bloom, finger.at);
             if now != bloom.chosen {
                 bloom.chosen = now;
+                bloom.again = false;
                 sounds.play("tap");
             }
         }
@@ -268,6 +304,10 @@ fn touch(
         }
         return;
     };
+    // slid onto from the hex, it is done at once; else the first touch only shows what it would be
+    if !bloom.first && !bloom.again && choice != Choice::Aim {
+        return;
+    }
     bloom.chosen = None;
     let done = match choice {
         Choice::Build(kind) => b.sim.build(kind, bloom.hex).map(|_| "build"),
@@ -354,10 +394,13 @@ fn show(
                                 let t = bloom.tower.and_then(|id| b.sim.tower(id));
                                 let Some(t) = t else { return };
                                 if t.level + 1 == TOP {
-                                    c.spawn(art.strong(t.kind.spec().forms[*form as usize].0, 12.0, INK));
+                                    // what it would turn into
+                                    c.spawn(art.portrait(&format!("{}_{form}", t.kind.spec().id), 40.0, Color::WHITE));
+                                    c.spawn(art.strong(t.kind.spec().forms[*form as usize].0, 11.0, INK));
+                                } else {
+                                    c.spawn(art.picture("up", 26.0, OURS));
                                 }
-                                c.spawn(art.picture("up", 26.0, OURS));
-                                b.sim.price(t.kind, t.level + 1).to_string()
+                                b.sim.price(t.kind, (t.level + 1).min(TOP)).to_string()
                             }
                             Choice::Sell => {
                                 c.spawn(art.picture("sell", 26.0, THEIRS));
@@ -398,7 +441,11 @@ fn move_petals(
         let chosen = bloom.chosen == Some(petal.0);
         form.scale = Vec2::splat((0.3 + 0.7 * t) * if chosen { 1.13 } else { 1.0 });
         // while one is looked at, the others make way for the view of the field
-        let pale = if bloom.chosen.is_some() && !chosen { 0.22 } else { 1.0 };
+        let pale = match bloom.chosen {
+            Some(_) if !chosen && bloom.picked() => 0.38,
+            Some(_) if !chosen => 0.22,
+            _ => 1.0,
+        };
         let can = price(&b, bloom, *choice).is_ok();
         let accent = match choice {
             Choice::Sell => THEIRS,
@@ -412,7 +459,8 @@ fn move_petals(
         };
         for (n, colour) in [fill, line].into_iter().enumerate() {
             if let Some(mut i) = children.get(n).and_then(|c| images.get_mut(*c).ok()) {
-                i.color = colour.with_alpha(colour.alpha() * pale);
+                // (the frames of the others would only hide the ring)
+                i.color = colour.with_alpha(colour.alpha() * if pale < 1.0 { 0.12 } else { 1.0 });
             }
         }
         for e in kids.iter_descendants(children[children.len() - 1]) {
@@ -432,6 +480,10 @@ fn preview(battle: Option<Res<Battle>>, control: Res<Control>, mut canvas: ResMu
     let map = &b.sim.setup.map;
     let now = time.elapsed_secs();
     let mut field = None;
+    // from where and how far the tower looked at reaches
+    let mut reach = None;
+    // ice and pale sand swallow what is faint
+    let clear = if BIOMES[b.sector()].ground.x > 0.1 { 2.2 } else { 1.0 };
     if let Some(bloom) = &control.bloom {
         let at = world(bloom.hex.centre(), height(map.cell(bloom.hex)) + 0.03);
         canvas.hex(true, at, 0.55, 0.12, CYAN * 1.6);
@@ -445,12 +497,14 @@ fn preview(battle: Option<Res<Battle>>, control: Res<Control>, mut canvas: ResMu
             _ => None,
         };
         if let Some((kind, s)) = shown {
-            canvas.pool(true, at, s.range * 1.35, CYAN * 0.10);
-            // solid as well, or it is lost on bright ground
-            canvas.ring(false, at + Vec3::Y * 0.02, s.range, 0.12, rgb(0.05, 0.6, 0.95));
-            canvas.ring(true, at + Vec3::Y * 0.02, s.range, 0.09, CYAN * 1.3);
+            let s = Stats { range: s.range.min(12.0), ..s };
+            if kind != Tower::Relay {
+                reach = Some((bloom.hex.centre(), s.least, s.range));
+            }
+            // a faint line is enough, and nothing of the field is hidden
+            canvas.ring(false, at + Vec3::Y * 0.02, s.range, 0.05, LinearRgba::new(0.55, 0.92, 1.0, 0.32 * clear));
             if s.least > 0.0 {
-                canvas.ring(true, at + Vec3::Y * 0.02, s.least, 0.06, EMBER);
+                canvas.ring(false, at + Vec3::Y * 0.02, s.least, 0.05, LinearRgba::new(1.0, 0.45, 0.10, 0.32 * clear));
             }
             if kind == Tower::Relay {
                 for n in bloom.hex.neighbours() {
@@ -467,13 +521,20 @@ fn preview(battle: Option<Res<Battle>>, control: Res<Control>, mut canvas: ResMu
             }
         }
     }
-    // before the first wave the way is always shown, later only when it would change
-    if b.sim.phase != Phase::Before && field.is_none() {
+    // before the first wave the way is always shown, later only when it would change or be shot at
+    if b.sim.phase != Phase::Before && field.is_none() && reach.is_none() {
         return;
     }
     let field = field.as_ref().unwrap_or(&b.sim.field);
     for e in &map.entrances {
         let way: Vec<Vec3> = field.way(*e).iter().map(|h| world(h.centre(), height(map.cell(*h)) + 0.05)).collect();
+        // what of it lies in reach
+        if let Some((from, least, most)) = reach {
+            for h in field.way(*e).iter().filter(|h| (least..=most).contains(&h.centre().distance(from))) {
+                let at = world(h.centre(), height(map.cell(*h)) + 0.04);
+                canvas.pool(false, at, 0.62, LinearRgba::new(0.10, 0.62, 0.90, 0.36 * clear));
+            }
+        }
         for (i, w) in way.windows(2).enumerate() {
             canvas.strip(false, w[0], w[1], 0.12, rgb(0.75, 0.2, 0.03), rgb(0.75, 0.2, 0.03));
             canvas.strip(true, w[0], w[1], 0.10, EMBER * 0.35, EMBER * 0.35);

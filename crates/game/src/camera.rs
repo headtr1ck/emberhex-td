@@ -5,11 +5,11 @@ use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::CascadeShadowConfigBuilder;
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
-use game3_sim::map::{COLS, ROWS};
+use game3_sim::map::{COLS, Map, ROWS};
 use game3_sim::sim::Sim;
 
 use crate::battle::Battle;
-use crate::board::{BIOMES, world};
+use crate::board::{BIOMES, deep, middle_of_reactor, world};
 use crate::effects::Effects;
 use crate::save::Progress;
 
@@ -17,7 +17,12 @@ const FOV: f32 = 26.0;
 const PITCH: f32 = 65.0;
 /// What the bars at the top and the bottom take of the screen, in units of the interface.
 const TOP: f32 = 132.0;
-const BOTTOM: f32 = 128.0;
+const BOTTOM: f32 = 96.0;
+/// The row of powers above it.
+const POWERS: f32 = 74.0;
+/// How far a cave reaches from its middle, and the reactor.
+const CAVE: f32 = 1.12;
+const REACTOR: f32 = 0.85;
 
 #[derive(Component)]
 struct Key;
@@ -93,16 +98,23 @@ fn mood(
     fill.color = c(m.fill);
 }
 
-/// The nearest place from which the whole field is seen between the bars.
-fn overview(size: Vec2, scale: f32) -> Transform {
+/// The nearest place from which the whole field is seen between the bars, with every cave and the reactor.
+fn overview(size: Vec2, scale: f32, map: &Map, powers: bool) -> Transform {
     let look = Quat::from_rotation_x(-PITCH.to_radians());
     let (ahead, up) = (look * Vec3::NEG_Z, look * Vec3::Y);
     let tan = (FOV.to_radians() / 2.0).tan();
     let aspect = size.x / size.y;
-    let (high, low) = (1.0 - 2.0 * TOP * scale / size.y, -1.0 + 2.0 * BOTTOM * scale / size.y);
+    let (high, low) = (1.0 - 2.0 * TOP * scale / size.y, -1.0 + 2.0 * (BOTTOM + if powers { POWERS } else { 0.0 }) * scale / size.y);
     let (x, z) = (COLS as f32 / 2.0 + 0.22, (ROWS as f32 - 1.0) * 0.433 + 0.5);
+    // caves lie outside of the field, and the reactor reaches out of it
+    let caves: Vec<Vec3> = map.entrances.iter().map(|e| world(deep(map, *e), 0.0)).collect();
+    let left = caves.iter().fold(-x, |x, c| x.min(c.x - CAVE));
+    let right = caves.iter().fold(x, |x, c| x.max(c.x + CAVE));
+    let (middle, x) = ((left + right) / 2.0, (right - left) / 2.0);
+    let head = caves.iter().fold(-z, |z, c| z.min(c.z - CAVE));
+    let foot = caves.iter().fold(z.max(world(middle_of_reactor(map), 0.0).z + REACTOR), |z, c| z.max(c.z + CAVE));
     let corner = |eye: Vec3, x: f32, z: f32| {
-        let v = Vec3::new(x, 0.0, z) - eye;
+        let v = Vec3::new(middle + x, 0.0, z) - eye;
         let depth = v.dot(ahead) * tan;
         Vec2::new(v.x / (depth * aspect), v.dot(up) / depth)
     };
@@ -110,12 +122,12 @@ fn overview(size: Vec2, scale: f32) -> Transform {
     let mut best = Vec3::ZERO;
     for _ in 0..24 {
         let d = (near + far) / 2.0;
-        let mut eye = -ahead * d;
+        let mut eye = Vec3::X * middle - ahead * d;
         for _ in 0..12 {
-            let (a, b) = (corner(eye, x, -z).y, corner(eye, x, z).y);
+            let (a, b) = (corner(eye, x, head).y, corner(eye, x, foot).y);
             eye.z -= ((high + low) / 2.0 - (a + b) / 2.0) * -d * tan;
         }
-        let (a, b) = (corner(eye, x, -z), corner(eye, x, z));
+        let (a, b) = (corner(eye, x, head), corner(eye, x, foot));
         if a.y <= high && b.y >= low && b.x <= 1.0 && a.x <= 1.0 {
             far = d;
             best = eye;
@@ -149,7 +161,8 @@ fn place(
     if size.x < 1.0 || size.y < 1.0 {
         return;
     }
-    let mut at = if let Some(b) = battle.filter(|b| b.demo.is_some()) {
+    let Some(b) = battle else { return };
+    let mut at = if b.demo.is_some() {
         // round where the fight is, and there without haste when it moves
         if let Some(there) = front(&b.sim) {
             let pull = if last.0 == b.number { 1.0 - (-0.35 * time.delta_secs()).exp() } else { 1.0 };
@@ -160,7 +173,7 @@ fn place(
         let eye = last.1 + Vec3::new(t.sin() * 13.0, 11.5, t.cos() * 13.0);
         Transform::from_translation(eye).looking_at(last.1, Vec3::Y)
     } else {
-        overview(size, scale.0)
+        overview(size, scale.0, &b.sim.setup.map, progress.equipped().powers.iter().any(|p| *p > 0))
     };
     if fx.shake > 0.0 && progress.settings.shake {
         let s = fx.shake * fx.shake * 0.22;

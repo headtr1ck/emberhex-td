@@ -5,6 +5,7 @@ use bevy::image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamp
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use game3_sim::hex::{Hex, Pos};
+use game3_sim::levels::DEEP;
 use game3_sim::map::{COLS, Cell, Map, ROWS};
 
 /// The middle of the map lies in the middle of the world.
@@ -30,6 +31,45 @@ pub fn height(cell: Option<Cell>) -> f32 {
         Some(Cell::Ground | Cell::Reactor) => 0.0,
         None => 0.1,
     }
+}
+
+/// Where the three hexes of the reactor meet.
+pub fn middle_of_reactor(map: &Map) -> Pos {
+    map.reactor.centre() + Pos::new(0.0, 0.577)
+}
+
+/// Whether the reactor stands here: on the hex they walk to, and the two behind it.
+fn under_reactor(map: &Map, hex: Hex) -> bool {
+    let (at, heart) = (hex.centre(), map.reactor.centre());
+    [(0.0, 0.0), (-0.5, 0.866), (0.5, 0.866)].iter().any(|(x, y)| (heart.x + x - at.x).hypot(heart.y + y - at.y) < 0.2)
+}
+
+/// Which way it is from an entrance into the ground they come out of. It lies outside the field,
+/// and where one can see it.
+pub fn into_ground(map: &Map, entrance: Hex) -> Pos {
+    let from = entrance.centre();
+    let middle = Pos::new(COLS as f32 / 2.0 - 0.25, from.y);
+    let mut ways: Vec<Pos> = entrance.neighbours().into_iter().filter(|h| !built_on(map, *h)).map(|h| h.centre() - from).collect();
+    // no part of it may lie where one walks or builds
+    let fields = |way: &Pos| {
+        let near = |i: &usize| game3_sim::map::hex_of(*i).centre().distance(from + *way * (4.0 / 3.0)) < 0.95;
+        (0..map.cells.len()).filter(near).filter(|i| built_on(map, game3_sim::map::hex_of(*i))).count() as f32
+    };
+    // nor may two of them grow into one
+    let others = || map.entrances.iter().filter(|e| **e != entrance);
+    let beside = |way: &Pos| others().map(|e| (2.6 - (from + *way * (4.0 / 3.0)).distance(e.centre())).max(0.0) * 6.0).sum::<f32>();
+    let seen = |way: &Pos| (from + *way * 1.5).distance(middle) - way.y.abs() * 3.0 + fields(way) * 100.0 + beside(way);
+    ways.sort_by(|a, b| seen(a).total_cmp(&seen(b)));
+    ways.first().copied().unwrap_or(Pos::new(0.0, -1.0))
+}
+
+fn built_on(map: &Map, hex: Hex) -> bool {
+    !matches!(map.cell(hex), None | Some(Cell::Rock))
+}
+
+/// Where the shaft of an entrance is deepest.
+pub fn deep(map: &Map, entrance: Hex) -> Pos {
+    entrance.centre() + into_ground(map, entrance) * (4.0 / 3.0)
 }
 
 pub struct Biome {
@@ -76,9 +116,9 @@ pub const BIOMES: [Biome; 7] = [
         crystal: LinearRgba::rgb(0.35, 1.0, 0.10),
     },
     Biome {
-        ground: Vec3::new(0.0441, 0.0244, 0.0185),
-        path: Vec3::new(0.0222, 0.0108, 0.0089),
-        plateau: Vec3::new(0.0800, 0.0460, 0.0340),
+        ground: Vec3::new(0.0720, 0.0405, 0.0300),
+        path: Vec3::new(0.0290, 0.0145, 0.0115),
+        plateau: Vec3::new(0.1200, 0.0700, 0.0510),
         rock: Vec3::new(0.0252, 0.0160, 0.0151),
         sky: Vec3::new(0.020, 0.007, 0.004),
         lamp: Vec3::new(1.0, 0.86, 0.74),
@@ -212,6 +252,15 @@ fn repeating(colour: bool) -> impl Fn(&mut ImageLoaderSettings) + Send + Sync {
 }
 
 /// Belongs to the field and goes with it.
+/// What they come out of: caves, but in the hive a mound they have built, and later a rift.
+pub fn den(sector: usize) -> &'static str {
+    match sector {
+        s if s >= DEEP => "rift",
+        s if s == DEEP - 1 => "nest",
+        _ => "cave",
+    }
+}
+
 #[derive(Component)]
 pub struct OnField;
 
@@ -224,12 +273,21 @@ pub fn lay(
     sector: usize,
 ) {
     let biome = &BIOMES[sector];
+    let open = den(sector) == "nest";
     let mut ground = Shape::default();
     let mut glow = Shape::default();
     for row in -7..ROWS + 7 {
         for col in -6..COLS + 6 {
             let hex = Hex::new(col, row);
-            let cell = map.cell(hex);
+            let cell = if under_reactor(map, hex) { Some(Cell::Reactor) } else { map.cell(hex) };
+            // a shaft takes up the hex before the entrance and those behind it, and the land round it is level
+            let shaft = map.entrances.iter().map(|e| deep(map, *e).distance(hex.centre())).fold(9.0, f32::min);
+            let free = !built_on(map, hex);
+            if free && shaft < 0.95 && !open {
+                continue;
+            }
+            let base = middle_of_reactor(map).distance(hex.centre());
+            let level = free && (shaft < 1.9 || base < 1.9);
             let out = (-col).max(col - COLS + 1).max(-row).max(row - ROWS + 1).max(0) as f32;
             // the land around rises and fades into the dark
             let far = 1.0 / (1.0 + 0.42 * out * out);
@@ -241,11 +299,19 @@ pub fn lay(
             };
             let tone = tone * (1.0 + rough * 2.0 * (luck(hex, 1) - 0.5)) * if cell.is_none() { 0.8 * far } else { 1.0 };
             let edge = tone * if matches!(cell, Some(Cell::Plateau)) { 2.6 } else { 1.5 };
-            let up = height(cell) + if cell.is_none() { luck(hex, 2) * 0.35 + out * 0.10 } else { (luck(hex, 2) - 0.5) * 0.015 };
+            let up = if level { 0.0 } else { height(cell) }
+                + if level {
+                    0.0
+                } else if cell.is_none() {
+                    luck(hex, 2) * 0.35 + out * 0.10
+                } else {
+                    (luck(hex, 2) - 0.5) * 0.015
+                };
             let at = world(hex.centre(), up);
             let tilt = if cell.is_none() { Vec2::new(luck(hex, 3) - 0.5, luck(hex, 4) - 0.5) * 0.15 } else { Vec2::ZERO };
             ground.column(at, -0.6 - up, tone, edge, tilt);
             let stones = match cell {
+                _ if level => 0,
                 Some(Cell::Rock) => 4,
                 None if luck(hex, 5) > 0.62 && out < 4.0 => 2,
                 _ => 0,

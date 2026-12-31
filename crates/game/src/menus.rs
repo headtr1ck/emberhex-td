@@ -6,7 +6,7 @@ use game3_sim::kinds::{ENEMIES, Enemy, Tower};
 use game3_sim::levels::{LEVELS, Level, PER_SECTOR, SECTORS};
 use game3_sim::map::{COLS, Cell, ROWS};
 use game3_sim::maps;
-use game3_sim::strengths::ADVISED;
+use game3_sim::strengths::{ADVISED, FEW};
 
 use crate::battle::{Battle, Begin, demo_level};
 use crate::board::BIOMES;
@@ -329,7 +329,7 @@ fn tune(nav: Res<Nav>, battle: Option<Res<Battle>>, mut sounds: ResMut<Sounds>) 
     sounds.music = match (nav.screen, battle) {
         (Screen::Loading, _) => "",
         (Screen::Battle, Some(b)) if b.demo.is_none() => {
-            let boss = b.sim.creatures.iter().find(|c| c.spec().boss);
+            let boss = b.sim.creatures.iter().find(|c| c.boss());
             if let Some(boss) = boss {
                 if boss.kind == game3_sim::kinds::Enemy::Hollow { "finale" } else { "boss_music" }
             } else if b.sector() >= game3_sim::levels::DEEP {
@@ -643,11 +643,14 @@ fn briefing(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, nav: &
             r.spawn((Node { flex_grow: 1.0, flex_basis: px(0), ..column(6.0) }, Pickable::IGNORE)).with_children(|c| {
                 c.spawn(art.strong(level.name, 26.0, sector_colour(Level::sector(nav.level))));
                 c.spawn(art.text(level.briefing, 16.0, INK));
-                c.spawn((row(3.0), Pickable::IGNORE)).with_children(|r| {
-                    for s in 0..3 {
-                        r.spawn(art.picture("star", 20.0, if s < progress.stars(nav.level) { GOLD } else { FAINT.with_alpha(0.6) }));
-                    }
-                });
+                let asked = ["Survive".to_string(), "Lose nothing".into(), format!("With {} towers at most", FEW[nav.level])];
+                for (s, what) in asked.into_iter().enumerate() {
+                    let done = s < usize::from(progress.stars(nav.level));
+                    c.spawn((row(6.0), Pickable::IGNORE)).with_children(|r| {
+                        r.spawn(art.picture("star", 18.0, if done { GOLD } else { FAINT.with_alpha(0.6) }));
+                        r.spawn(art.text(what, 14.0, if done { GOLD } else { INK }));
+                    });
+                }
                 let open = maps::load(level.map).is_open();
                 c.spawn(art.text(format!("{}, {} waves", level.map_name(), level.waves), 14.0, DIM));
                 c.spawn(art.text(if open { "Open ground: your towers are walls" } else { "Canyon: they keep to the path" }, 14.0, DIM));

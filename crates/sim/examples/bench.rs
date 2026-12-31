@@ -11,7 +11,7 @@ use game3_sim::sim::{Group, Phase, Setup, Sim, Wave};
 fn run(kind: Tower, level: u8, form: u8, enemy: Enemy, count: u32, more: f32) -> f32 {
     let map = maps::load(0);
     let gap = enemy.spec().gap * 0.8;
-    let wave = Wave(vec![Group { enemy, count, gap, start: 0.0, entrance: 0 }]);
+    let wave = Wave(vec![Group { enemy, count, gap, start: 0.0, entrance: 0, alpha: 1.0 }]);
     let mut best = 0.0f32;
     for i in 0..map.cells.len() {
         if !map.cells[i].buildable() {
@@ -21,7 +21,9 @@ fn run(kind: Tower, level: u8, form: u8, enemy: Enemy, count: u32, more: f32) ->
             map: map.clone(),
             waves: vec![wave.clone()],
             strength: more,
+            each: vec![],
             rise: (0, 1.0),
+            few: 12,
             ember: 100_000,
             // so that the third forms are there
             perks: Perks { mastery: [THIRD; 13], ..Perks::default() },

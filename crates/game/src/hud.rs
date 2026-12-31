@@ -1,7 +1,7 @@
 //! What is written round the field: ember, waves, what comes next, and how it ended.
 
 use bevy::prelude::*;
-use game3_sim::kinds::{Enemy, HARMS, Reach, Stats, TOP, Tower};
+use game3_sim::kinds::{EVERYWHERE, Enemy, HARMS, Reach, Stats, TOP, Tower};
 use game3_sim::levels::{LEVELS, Level, reward};
 use game3_sim::powers::POWERS;
 use game3_sim::sim::{Phase, boosted, relays};
@@ -19,8 +19,11 @@ enum Shows {
     Ember,
     Integrity,
     Wave,
+    /// How many towers may still be built for the third star.
+    Few,
+    /// Whether the reactor is unhurt, for the second.
+    Whole,
     Call,
-    CallBonus,
     Speed,
     Message,
     BossName,
@@ -30,7 +33,11 @@ enum Shows {
 struct Coming(Option<usize>);
 
 #[derive(Component)]
-struct Info(Option<String>);
+struct Info {
+    /// At the top, for flowers in the lower half.
+    top: bool,
+    shown: Option<String>,
+}
 
 #[derive(Component)]
 struct CallButton;
@@ -63,7 +70,12 @@ pub fn spawn(commands: &mut Commands, art: &Art, powers: &[u8; 4]) {
                             c.spawn(art.picture(icon, 20.0, colour));
                             c.spawn((column(-3.0), Pickable::IGNORE)).with_children(|c| {
                                 c.spawn((what, art.strong("", 19.0, INK)));
-                                c.spawn(art.text(name, 11.0, DIM));
+                                let label = art.text(name, 11.0, DIM);
+                                match what {
+                                    Shows::Wave => c.spawn((Shows::Few, label)),
+                                    Shows::Integrity => c.spawn((Shows::Whole, label)),
+                                    _ => c.spawn(label),
+                                };
                             });
                         });
                     };
@@ -76,16 +88,24 @@ pub fn spawn(commands: &mut Commands, art: &Art, powers: &[u8; 4]) {
                         },
                     );
                 });
-                top.spawn((Coming(None), Node { height: px(34), ..row(6.0) }, Pickable::IGNORE));
-                top.spawn((Node { align_self: AlignSelf::Center, margin: UiRect::top(px(4)), ..default() }, Pickable::IGNORE))
+                // what comes next, and beside it what there is to say (below it are the caves)
+                top.spawn((row(8.0), Pickable::IGNORE)).with_children(|line| {
+                    line.spawn((Coming(None), Node { height: px(34), flex_shrink: 0.0, ..row(6.0) }, Pickable::IGNORE));
+                    line.spawn((
+                        Node { flex_grow: 1.0, flex_shrink: 1.0, justify_content: JustifyContent::Center, ..default() },
+                        Pickable::IGNORE,
+                    ))
                     .with_children(|m| {
                         m.spawn((
                             Shows::Message,
-                            art.strong("", 17.0, INK),
+                            art.strong("", 15.0, INK),
+                            BackgroundColor(Color::srgba(0.03, 0.02, 0.06, 0.72)),
                             TextLayout::justify(Justify::Center),
-                            Node { max_width: px(330), ..default() },
+                            Node { max_width: px(270), ..default() },
                         ));
                     });
+                });
+                top.spawn((Info { top: true, shown: None }, Node::default(), Pickable::IGNORE));
             });
         // a boss announces itself across the middle
         let band = Node {
@@ -111,7 +131,7 @@ pub fn spawn(commands: &mut Commands, art: &Art, powers: &[u8; 4]) {
         });
         hud.spawn((Node { padding: UiRect { left: px(10), right: px(10), bottom: px(26), top: px(0) }, ..column(8.0) }, Pickable::IGNORE))
             .with_children(|low| {
-                low.spawn((Info(None), Node::default(), Pickable::IGNORE));
+                low.spawn((Info { top: false, shown: None }, Node::default(), Pickable::IGNORE));
                 crate::powers::buttons(low, art, powers);
                 low.spawn((row(8.0), Pickable::IGNORE)).with_children(|r| {
                     r.spawn((
@@ -124,7 +144,6 @@ pub fn spawn(commands: &mut Commands, art: &Art, powers: &[u8; 4]) {
                     ))
                     .with_children(|b| {
                         b.spawn((Shows::Call, art.strong("", 19.0, INK)));
-                        b.spawn((Shows::CallBonus, art.strong("", 17.0, THEIRS)));
                     });
                     r.spawn(button(
                         Act::Speed,
@@ -154,6 +173,16 @@ fn numbers(
             Shows::Integrity => (sim.integrity.to_string(), if b.hurt > 0.0 || sim.integrity <= 5 { BAD } else { INK }),
             Shows::Wave if b.record.is_some() => (sim.wave.to_string(), INK),
             Shows::Wave => (format!("{}/{}", sim.wave, sim.setup.waves.len()), INK),
+            // what the second and the third star ask for, as long as they can be had
+            Shows::Whole => ("reactor".into(), if b.record.is_none() && sim.lost() == 0 { GOLD } else { DIM }),
+            Shows::Few => {
+                let had = sim.stood.max(sim.towers.len());
+                if b.record.is_none() && sim.lost() == 0 && had <= sim.setup.few {
+                    (format!("{} of {}", sim.towers.len(), sim.setup.few), GOLD)
+                } else {
+                    ("wave".into(), DIM)
+                }
+            }
             Shows::Call => {
                 let left = sim.countdown.map(|c| c.ceil() as u32);
                 match (sim.phase, left) {
@@ -163,17 +192,17 @@ fn numbers(
                     _ => ("THEY ARE COMING".into(), DIM),
                 }
             }
-            Shows::CallBonus => {
-                let bonus = sim.early_bonus();
-                (if bonus > 0 && sim.can_call() { format!("+{bonus} ember") } else { String::new() }, THEIRS)
-            }
             Shows::Speed => (format!("{}x", b.speed), INK),
             Shows::Message => match control.message {
-                Some((m, _)) => (m.into(), BAD),
-                None if control.aiming.is_some() => ("Touch the spot to hit".into(), INK),
-                None => (hint(&b, &control, &progress).into(), OURS),
+                Some((m, _)) => (plated(m), BAD),
+                None if control.aiming.is_some() => (plated("Touch the spot to hit"), INK),
+                None => (plated(hint(&b, &control, &progress)), OURS),
             },
-            Shows::BossName => (b.boss.map_or(String::new(), |(e, _)| e.spec().name.to_uppercase()), BAD),
+            Shows::BossName => {
+                let name =
+                    |(e, alpha, _): (Enemy, bool, f32)| format!("{}{}", if alpha { "ALPHA " } else { "" }, e.spec().name.to_uppercase());
+                (b.boss.map_or(String::new(), name), BAD)
+            }
         };
         if text.0 != now {
             text.0 = now;
@@ -184,9 +213,18 @@ fn numbers(
     }
 }
 
+/// Words that lie on a dark plate, with a little room beside them.
+fn plated(words: &str) -> String {
+    if words.is_empty() { String::new() } else { format!("\u{a0}\u{a0}{words}\u{a0}\u{a0}") }
+}
+
 /// The few words it takes to learn the game, each until it was done once.
 fn hint(b: &Battle, control: &Control, progress: &Progress) -> &'static str {
     if b.over > 0.0 {
+        return "";
+    }
+    // (that is said where its values are)
+    if control.bloom.as_ref().is_some_and(|bloom| bloom.choice().is_some()) {
         return "";
     }
     if b.level > 1 {
@@ -194,8 +232,8 @@ fn hint(b: &Battle, control: &Control, progress: &Progress) -> &'static str {
         return if bare { "Touch a hex to build" } else { "" };
     }
     match (progress.taught, &control.bloom) {
-        (0, None) => "Touch a raised hex beside the canyon",
-        (0, Some(_)) => "Slide onto a tower to see its reach. Let go to build it.",
+        (0, None) => "Touch a raised hex to build",
+        (0, Some(_)) => "Touch a tower to see how far it reaches",
         (1, _) if b.sim.phase == Phase::Before => "Build as you like, then press START",
         (1, None) if b.sim.ember >= 90 => "Touch a tower to make it better",
         _ => "",
@@ -237,16 +275,19 @@ fn coming(mut commands: Commands, battle: Option<Res<Battle>>, mut strips: Query
         let mut strip = commands.entity(e);
         strip.despawn_related::<Children>();
         let Some(wave) = b.sim.setup.waves.get(b.sim.wave) else { continue };
-        let mut kinds: Vec<Enemy> = vec![];
+        let mut kinds: Vec<(Enemy, bool)> = vec![];
         for g in &wave.0 {
-            if !kinds.contains(&g.enemy) {
-                kinds.push(g.enemy);
+            let kind = (g.enemy, g.alpha > 1.0);
+            if !kinds.contains(&kind) {
+                kinds.push(kind);
             }
         }
+        // whoever leads them comes first
+        kinds.sort_by_key(|(k, alpha)| !(*alpha || k.spec().boss));
         strip.with_children(|s| {
             s.spawn(art.text("Next", 14.0, DIM));
-            for k in kinds {
-                let edge = if k.spec().boss { BAD } else { EDGE };
+            for (k, alpha) in kinds {
+                let edge = if alpha || k.spec().boss { BAD } else { EDGE };
                 let node = Node {
                     height: px(34),
                     padding: UiRect { left: px(3), right: px(9), ..default() },
@@ -256,7 +297,9 @@ fn coming(mut commands: Commands, battle: Option<Res<Battle>>, mut strips: Query
                 };
                 s.spawn((node, BackgroundColor(PANEL), BorderColor::all(edge), Pickable::IGNORE)).with_children(|c| {
                     c.spawn(art.portrait(k.spec().id, 30.0, Color::WHITE));
-                    c.spawn(art.strong(wave.count(k).to_string(), 16.0, INK));
+                    let alphas = wave.0.iter().filter(|g| g.enemy == k && g.alpha > 1.0).count() as u32;
+                    let says = if alpha { "ALPHA".into() } else { (wave.count(k) - alphas).to_string() };
+                    c.spawn(art.strong(says, 16.0, if alpha { BAD } else { INK }));
                     if k.spec().flies {
                         c.spawn(art.text("air", 12.0, OURS));
                     }
@@ -279,7 +322,7 @@ pub fn facts(kind: Tower, s: &Stats) -> Vec<(&'static str, String)> {
         all.push(("Shots/s", format!("{:.1}", s.rate)));
     }
     if kind != Tower::Relay {
-        all.push(("Range", format!("{:.1}", s.range)));
+        all.push(("Range", if s.range >= EVERYWHERE { "the whole map".into() } else { format!("{:.1}", s.range) }));
     }
     if s.count > 1 && kind != Tower::Flamer {
         let name = match kind {
@@ -320,15 +363,27 @@ pub fn against(kind: Tower) -> &'static str {
     }
 }
 
-fn info(mut commands: Commands, battle: Option<Res<Battle>>, control: Res<Control>, mut infos: Query<(Entity, &mut Info)>, art: Res<Art>) {
+/// What the chosen petal or the tower is and can do, where the flower doesn't cover it.
+fn info(
+    mut commands: Commands,
+    battle: Option<Res<Battle>>,
+    control: Res<Control>,
+    mut infos: Query<(Entity, &mut Info)>,
+    art: Res<Art>,
+    window: Single<&Window>,
+    scale: Res<UiScale>,
+) {
     let Some(b) = battle else { return };
     let what = control.bloom.as_ref().and_then(|bloom| describe(&b, bloom));
-    let key = what.as_ref().map(|w| format!("{w:?}"));
+    let next = control.bloom.as_ref().and_then(|bloom| bloom.next(&b));
+    let low = control.bloom.as_ref().is_some_and(|bloom| bloom.low(window.height() / scale.0));
     for (e, mut info) in &mut infos {
-        if info.0 == key {
+        let what = what.as_ref().filter(|_| info.top == low);
+        let key = what.map(|w| format!("{w:?} {next:?}"));
+        if info.shown == key {
             continue;
         }
-        info.0.clone_from(&key);
+        info.shown = key;
         let mut root = commands.entity(e);
         root.despawn_related::<Children>();
         let Some((name, about, facts)) = &what else { continue };
@@ -348,6 +403,10 @@ fn info(mut commands: Commands, battle: Option<Res<Battle>>, control: Res<Contro
                             });
                         }
                     });
+                    if let Some(next) = next {
+                        let (words, colour) = next.map_or_else(|why| (why, BAD), |what| (what, OURS));
+                        p.spawn(art.strong(words, 15.0, colour));
+                    }
                 });
         });
     }
@@ -508,8 +567,11 @@ fn end(
                 let told = match (won, stars) {
                     _ if better => format!("{} killed. Nobody has held out here for so long.", b.sim.killed),
                     _ if b.record.is_some() => format!("{} killed. Your best here is {} waves.", b.sim.killed, progress.held(b.level)),
-                    (true, 3) => format!("{} killed, and hardly a scratch.", b.sim.killed),
-                    (true, _) => format!("{} killed. For three stars the reactor may lose no more than 2.", b.sim.killed),
+                    (true, 3) => format!("{} killed, nothing lost, and with only {} towers.", b.sim.killed, b.sim.stood),
+                    (true, 2) => {
+                        format!("Nothing lost, with {} towers. The third star asks for no more than {}.", b.sim.stood, b.sim.setup.few)
+                    }
+                    (true, _) => format!("{} killed. The other stars ask for a reactor that loses nothing.", b.sim.killed),
                     _ => format!("They broke through in wave {} of {}. Other towers may fare better.", b.sim.wave, b.sim.setup.waves.len()),
                 };
                 p.spawn((art.text(told, 16.0, INK), TextLayout::justify(Justify::Center)));

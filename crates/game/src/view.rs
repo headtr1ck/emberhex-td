@@ -6,13 +6,13 @@ use std::f32::consts::{PI, TAU};
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 use game3_sim::hex::Pos;
-use game3_sim::kinds::{Enemy, Harm, TOP, Tower};
+use game3_sim::kinds::{EVERYWHERE, Enemy, Harm, TOP, Tower};
 use game3_sim::map::Cell;
 use game3_sim::powers::Power;
 use game3_sim::sim::{DT, Event, Phase, RISING, ShotKind};
 
 use crate::battle::{Advance, Battle};
-use crate::board::{BIOMES, OnField, height, world};
+use crate::board::{BIOMES, OnField, deep, den, height, into_ground, middle_of_reactor, world};
 use crate::canvas::{Canvas, Look};
 use crate::effects::*;
 use crate::models::{Models, stride};
@@ -46,10 +46,57 @@ struct Parts {
     head: Option<Entity>,
     barrels: Option<(Entity, Vec3)>,
     spins: Vec<Entity>,
-    muzzles: Vec<Entity>,
-    levels: Vec<(Entity, u8)>,
+    muzzles: Vec<(Step, u8, Entity)>,
+    steps: Vec<(Entity, Step)>,
     /// The flames of the flamethrower.
-    fire: Option<Entity>,
+    fires: Vec<Entity>,
+}
+
+/// When a part of a tower is there: see `docs/models.md`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Step {
+    Always,
+    /// From this level on.
+    From(u8),
+    /// Until something else takes its place at this level.
+    Until(u8),
+    /// Only in this final form.
+    Form(u8),
+    Never,
+}
+
+impl Step {
+    /// What the name of a part says: `head_level_2`, `until_4`, `barrels_form_1`, `form_1_muzzle_0`.
+    fn of(name: &str) -> Self {
+        let after = |word: &str| name.rsplit_once(word).and_then(|(_, n)| n.split('_').next()?.parse().ok());
+        if let Some(n) = after("form_") {
+            Self::Form(n)
+        } else if let Some(n) = after("level_") {
+            Self::From(n)
+        } else if let Some(n) = after("until_") {
+            Self::Until(n)
+        } else {
+            Self::Always
+        }
+    }
+
+    fn there(self, level: u8, form: u8) -> bool {
+        match self {
+            Self::Always => true,
+            Self::From(n) => level >= n,
+            Self::Until(n) => level < n,
+            Self::Form(n) => level == TOP && form == n,
+            Self::Never => false,
+        }
+    }
+}
+
+impl Parts {
+    /// Where shots come from now: a form or a level that brings muzzles of its own uses only those.
+    fn muzzles(&self, level: u8, form: u8) -> impl Iterator<Item = Entity> {
+        let best = self.muzzles.iter().map(|m| m.0).filter(|s| s.there(level, form)).max();
+        self.muzzles.iter().filter(move |m| Some(m.0) == best).map(|m| m.2)
+    }
 }
 
 #[derive(Component)]
@@ -57,6 +104,9 @@ struct CreatureView {
     id: u32,
     kind: Enemy,
     yaw: f32,
+    /// Where it came from, seen from the entrance, and how much of that way it has done.
+    from: Vec3,
+    out: f32,
     deep: f32,
     player: Option<Entity>,
     dying: Option<Dying>,
@@ -149,30 +199,34 @@ fn find_parts(ready: On<WorldInstanceReady>, children: Query<&Children>, names: 
         if name.ends_with("_mesh") {
             continue;
         }
-        if let Some((_, n)) = name.rsplit_once("level_")
-            && let Ok(n) = n.parse()
-        {
-            parts.levels.push((e, n));
+        let step = Step::of(name);
+        // (what hangs on a part comes and goes with it)
+        let last = name
+            .rsplit_once('_')
+            .is_some_and(|(before, n)| n.parse::<u8>().is_ok() && ["level", "until", "form"].iter().any(|w| before.ends_with(w)));
+        if step != Step::Always && last {
+            parts.steps.push((e, step));
         } else if name == "head" {
             parts.head = Some(e);
         } else if name == "barrels" {
             parts.barrels = Some((e, at.translation));
-        } else if let Some(n) = name.strip_prefix("muzzle_") {
-            muzzles.push((n.parse::<u8>().unwrap_or(0), e));
+        } else if let Some((_, n)) = name.rsplit_once("muzzle_") {
+            muzzles.push((step, n.parse::<u8>().unwrap_or(0), e));
         } else if name.starts_with("drone_") {
             // the real ones fly
-            parts.levels.push((e, u8::MAX));
+            parts.steps.push((e, Step::Never));
         }
-        // (spin_level_2 and so on hang on spin)
-        if name == "spin" || name.strip_prefix("spin_").is_some_and(|n| n.parse::<u8>().is_ok()) {
+        // (spin_level_2 and so on hang on spin, but form_1_spin is one)
+        let own = if last { name } else { name.trim_end_matches(|c: char| c == '_' || c.is_ascii_digit()) };
+        if own == "spin" || own.ends_with("_spin") {
             parts.spins.push(e);
         }
-        if name == "fire" {
-            parts.fire = Some(e);
+        if own == "fire" || own.ends_with("_fire") {
+            parts.fires.push(e);
         }
     }
     muzzles.sort();
-    parts.muzzles = muzzles.into_iter().map(|m| m.1).collect();
+    parts.muzzles = muzzles;
 }
 
 fn find_player(
@@ -221,14 +275,18 @@ fn furnish(mut commands: Commands, battle: Option<Res<Battle>>, mut shown: ResMu
                 ))
                 .observe(find_parts);
         }
-        if let Some(m) = models.get(if b.sector() >= game3_sim::levels::DEEP { "rift" } else { "nest" }) {
+        if let Some(m) = models.get(den(b.sector())) {
             for e in &map.entrances {
-                let way = b.sim.field.next(*e).map_or(Pos::new(0.0, 1.0), |n| n.centre() - e.centre());
-                let at = e.centre() - way * 0.62;
+                let way = into_ground(map, *e);
+                // the mound stands on its three hexes, a shaft begins where the field ends
+                let mound = den(b.sector()) == "nest";
+                let (at, size) = if mound { (deep(map, *e), 1.75) } else { (e.centre() + way * 0.5, 1.0) };
+                let at = world(at, if mound { 0.0 } else { height(Some(Cell::Entrance)) });
+                let way = Pos::new(-way.x, -way.y);
                 commands.spawn((
                     OnField,
                     WorldAssetRoot(m.scene.clone()),
-                    Transform::from_translation(world(at, -0.12)).with_rotation(Quat::from_rotation_y(yaw(way))),
+                    Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw(way))).with_scale(Vec3::splat(size)),
                 ));
             }
         }
@@ -272,10 +330,10 @@ fn towers(
         let s = (view.age / 0.32).min(1.0);
         let spring = 1.0 + 2.2 * (s - 1.0).powi(3) + 1.2 * (s - 1.0).powi(2);
         place.scale = Vec3::splat(spring.max(0.01));
-        if view.level != t.level && !parts.levels.is_empty() {
-            for (e, level) in &parts.levels {
+        if view.level != t.level && !parts.steps.is_empty() {
+            for (e, step) in &parts.steps {
                 if let Ok((_, mut v)) = nodes.get_mut(*e) {
-                    *v = if *level <= t.level { Visibility::Inherited } else { Visibility::Hidden };
+                    *v = if step.there(t.level, t.form) { Visibility::Inherited } else { Visibility::Hidden };
                 }
             }
             if view.level > 0 {
@@ -319,11 +377,11 @@ fn towers(
                     }
                 }
             }
-            if let Some(e) = parts.fire
-                && let Ok((mut fire, mut v)) = nodes.get_mut(e)
-            {
-                *v = if t.on.is_empty() { Visibility::Hidden } else { Visibility::Inherited };
-                fire.scale = Vec3::splat(0.85 + 0.3 * fx.chance());
+            for e in &parts.fires {
+                if let Ok((mut fire, mut v)) = nodes.get_mut(*e) {
+                    *v = if t.on.is_empty() { Visibility::Hidden } else { Visibility::Inherited };
+                    fire.scale = Vec3::splat(0.85 + 0.3 * fx.chance());
+                }
             }
         }
         if t.out > 0.0 && fx.chance() < dt * 9.0 {
@@ -374,18 +432,41 @@ fn creatures(
         let low = if c.spec().flies { 0.0 } else { height(b.sim.setup.map.cell(c.here)).max(-0.14) };
         let Some(e) = shown.creatures.get(&c.id) else {
             let Some(m) = model_of(&models, c.kind) else { continue };
-            let view =
-                CreatureView { id: c.id, kind: c.kind, yaw: yaw(way), deep: low, player: None, dying: None, lies: false, iced: false };
-            let place = Transform::from_translation(world(at, low)).with_rotation(Quat::from_rotation_y(view.yaw));
+            // the new ones come up out of the ground, or down from their mound
+            let map = &b.sim.setup.map;
+            let new = b.demo.is_none() && map.entrances.contains(&c.here);
+            let from = if new { into_ground(map, c.here) * 1.45 } else { Pos::default() };
+            let from = Vec3::new(from.x, if den(b.sector()) == "nest" { 0.65 } else { -1.5 }, from.y);
+            let out = if new { 0.0 } else { 1.0 };
+            let view = CreatureView {
+                id: c.id,
+                kind: c.kind,
+                yaw: if new { yaw(Pos::new(-from.x, -from.z)) } else { yaw(way) },
+                deep: low,
+                from,
+                out,
+                player: None,
+                dying: None,
+                lies: false,
+                iced: false,
+            };
+            let place = Transform::from_translation(world(at, low) + from * (1.0 - out))
+                .with_rotation(Quat::from_rotation_y(view.yaw))
+                .with_scale(Vec3::splat(c.size() / c.spec().size));
             let e = commands.spawn((OnField, view, WorldAssetRoot(m.scene.clone()), place)).observe(find_player).id();
             shown.creatures.insert(c.id, e);
             continue;
         };
         let Ok((_, mut view, mut place)) = views.get_mut(*e) else { continue };
-        view.yaw = turn(view.yaw, yaw(way), dt * 7.0 * speed.max(0.01));
+        if view.out < 0.8 {
+            view.yaw = turn(view.yaw, yaw(Pos::new(-view.from.x, -view.from.z)), dt * 7.0 * speed.max(0.01));
+        } else {
+            view.yaw = turn(view.yaw, yaw(way), dt * 7.0 * speed.max(0.01));
+        }
+        view.out = (view.out + dt * speed * c.pace.max(0.4) / 1.6).min(1.0);
         let goal = if c.under { -1.3 } else { low };
         view.deep += (goal - view.deep) * (dt * 6.0 * speed).min(1.0);
-        place.translation = world(at, view.deep);
+        place.translation = world(at, view.deep) + view.from * (1.0 - view.out);
         view.iced = c.stun > 0.0 && c.slow >= 0.6;
         // stunned, it shivers
         if c.stun > 0.0 && playing && !view.iced {
@@ -445,7 +526,7 @@ fn creatures(
             && let Ok(mut player) = players.get_mut(p)
             && let Some(walk) = player.animation_mut(moves.walk)
         {
-            let pace = if c.stun > 0.0 { 0.0 } else { c.pace / stride(c.kind) * moves.walk_time };
+            let pace = if c.stun > 0.0 { 0.0 } else { c.pace / stride(c.kind) * c.spec().size / c.size() * moves.walk_time };
             walk.set_speed(pace.min(5.0) * speed);
         }
     }
@@ -937,8 +1018,9 @@ fn events(
             let from = shown.towers.get(&tower).and_then(|e| views.get_mut(*e).ok()).and_then(|(mut v, p)| {
                 v.kick = 1.0;
                 v.muzzle += 1;
-                let m = p.muzzles.get(v.muzzle % p.muzzles.len().max(1))?;
-                spots.get(*m).ok().map(|g| g.translation())
+                let n = p.muzzles(t.level, t.form).count().max(1);
+                let m = p.muzzles(t.level, t.form).nth(v.muzzle % n)?;
+                spots.get(m).ok().map(|g| g.translation())
             });
             Some((t.kind, t.level, t.form, from.unwrap_or(world(t.at, 0.6))))
         };
@@ -1182,8 +1264,8 @@ fn events(
                 }
             }
             Event::WaveStarted(_) => play("horn"),
-            Event::Boss(kind) => {
-                b.boss = Some((kind, 3.2));
+            Event::Boss(kind, alpha) => {
+                b.boss = Some((kind, alpha, 3.2));
                 play("boss");
             }
             Event::WaveCleared { .. } | Event::Won => {}
@@ -1234,8 +1316,10 @@ fn draw(
         canvas.ring(true, heart + Vec3::Y * 0.12, 1.3, 0.16, VIOLET * 1.8 * left);
         canvas.pool(true, heart + Vec3::Y * 0.1, 1.9, VIOLET * 0.5 * left);
     }
+    canvas.pool(false, world(middle_of_reactor(map), 0.012), 1.75, LinearRgba::new(0.0, 0.0, 0.0, 0.6));
     let theirs = if b.sector() >= game3_sim::levels::DEEP { ROSE } else { EMBER };
     for e in &map.entrances {
+        canvas.pool(false, world(deep(map, *e), 0.012), 2.0, LinearRgba::new(0.0, 0.0, 0.0, 0.7));
         let t = (now * 0.5).fract();
         canvas.ring(true, world(e.centre(), -0.1), 0.5 * t + 0.1, 0.08, theirs * (1.0 - t));
         canvas.pool(true, world(e.centre(), -0.1), 0.8, theirs * 0.35);
@@ -1255,8 +1339,8 @@ fn draw(
             .towers
             .get(&t.id)
             .and_then(|e| views.get(*e).ok())
-            .and_then(|p| p.muzzles.first())
-            .and_then(|m| spots.get(*m).ok())
+            .and_then(|p| p.muzzles(t.level, t.form).next())
+            .and_then(|m| spots.get(m).ok())
             .map_or(at + Vec3::Y * 0.6, |g| g.translation());
         // its level, as marks at its foot
         for n in 0..t.level {
@@ -1292,9 +1376,12 @@ fn draw(
         }
         match t.kind {
             Tower::Laser => {
-                for id in &t.on {
+                for (n, id) in t.on.iter().enumerate() {
                     let Some(c) = sim.creatures.iter().find(|c| c.id == *id) else { continue };
                     let to = world(b.at(c.id, c.at), if c.spec().flies { HIGH } else { 0.14 });
+                    // a prism has a face for each beam
+                    let own = shown.towers.get(&t.id).and_then(|e| views.get(*e).ok()).and_then(|p| p.muzzles(t.level, t.form).nth(n));
+                    let muzzle = own.and_then(|m| spots.get(m).ok()).map_or(muzzle, |g| g.translation());
                     let hot = LinearRgba::rgb(1.0, 0.16, 0.5) * (0.8 + 0.4 * t.heat);
                     let flicker = 0.9 + 0.1 * (now * 40.0).sin();
                     canvas.line(true, muzzle, to, 0.05 + 0.11 * t.heat, hot * 1.4 * flicker, hot * 1.4 * flicker);
@@ -1309,47 +1396,85 @@ fn draw(
                     sounds.play("beam");
                 }
             }
-            Tower::Flamer if !t.on.is_empty() && going => {
+            Tower::Flamer if t.wall.is_some() || !t.on.is_empty() => {
+                if !going {
+                    continue;
+                }
                 if b.demo.is_none() {
                     sounds.play("flame");
                 }
-                let n = (dt * 130.0 + fx.chance()) as u32;
-                for _ in 0..n.min(8) {
-                    if t.stats.count == 3 {
-                        let a = fx.chance() * TAU;
-                        let life = 0.32 + 0.14 * fx.chance();
-                        let way = Vec3::new(a.cos(), -0.12, a.sin());
-                        let from = at + Vec3::Y * 0.4 + way * 0.25;
-                        let speed = way * t.stats.range / life * 1.3;
-                        fx.bit(Bit {
-                            at: from,
-                            speed,
-                            life,
-                            size: (0.08, 0.36),
-                            colour: FIRE * 1.6,
-                            look: Look::Fire,
-                            turn: a,
-                            spin: 3.0,
-                            ..default()
-                        });
-                        continue;
+                if let Some((wall, way)) = t.wall {
+                    // a low stream that feeds it, and the wall from one side of the way to the other
+                    let foot = world(wall, height(map.cell(game3_sim::hex::Hex::at(wall))) + 0.03);
+                    let across = Vec3::new(way.across().x, 0.0, way.across().y);
+                    canvas.line(true, muzzle, foot.with_y(foot.y + 0.1), 0.05, rgb(1.6, 1.0, 0.45), FIRE * 0.8);
+                    if fx.chance() < dt * 22.0 {
+                        fx.breath(muzzle, foot + Vec3::Y * 0.1 - muzzle, 0.12, 1);
                     }
-                    let side = (fx.chance() - 0.5) * t.stats.radius * 1.1;
-                    let way = Vec3::new(t.way.x, -0.1, t.way.y) + Vec3::new(t.way.across().x, 0.0, t.way.across().y) * side;
-                    let life = 0.32 + 0.14 * fx.chance();
-                    let speed = way * t.stats.range / life * 1.35;
-                    let colour = if fx.chance() < 0.3 { rgb(1.0, 0.6, 0.12) } else { FIRE };
-                    fx.bit(Bit { at: muzzle, speed, life, size: (0.07, 0.34), colour: colour * 1.5, ..default() });
+                    for _ in 0..((dt * 42.0 + fx.chance()) as u32).min(6) {
+                        let (side, deep) = (fx.chance() - 0.5, (fx.chance() - 0.5) * 0.22);
+                        let size = 0.36 + 0.2 * fx.chance() - side.abs() * 0.22;
+                        fx.lick(foot + across * side * 1.05 + Vec3::new(way.x, 0.0, way.y) * deep, size);
+                    }
+                    let flicker = 0.8 + 0.2 * (now * 17.0 + t.id as f32).sin() * (now * 7.3).cos();
+                    canvas.pool(true, foot + Vec3::Y * 0.02, 1.1, FIRE * 0.55 * flicker);
+                    if fx.chance() < dt * 5.0 {
+                        let at = foot + across * (fx.chance() - 0.5) + Vec3::Y * 0.3;
+                        fx.sparks(at, 1, 0.8, FIRE);
+                    }
+                    continue;
+                }
+                let n = ((dt * 110.0 + fx.chance()) as u32).min(6);
+                let flicker = 0.75 + 0.25 * (now * 31.0 + t.id as f32 * 2.0).sin();
+                if t.stats.count == 3 {
+                    for _ in 0..n * 2 {
+                        let a = fx.chance() * TAU;
+                        let way = Vec3::new(a.cos(), -0.12, a.sin());
+                        fx.breath(at + Vec3::Y * 0.4 + way * 0.25, way * (t.stats.range - 0.2), 0.10, 1);
+                    }
+                    canvas.pool(true, at + Vec3::Y * 0.03, t.stats.range * 1.2, FIRE * 0.35 * flicker);
+                } else {
+                    let ahead = Vec3::new(t.way.x, 0.0, t.way.y);
+                    let way = ahead * (t.stats.range - 0.3) - Vec3::Y * (muzzle.y - at.y - 0.12);
+                    fx.breath(muzzle, way, t.stats.radius * 0.42, n);
+                    // out of the mouth it is a jet, too hot to have a colour
+                    let hot = rgb(2.6, 2.0, 1.1) * flicker;
+                    canvas.line(true, muzzle, muzzle + way * 0.30, 0.075, hot, FIRE * 0.5);
+                    canvas.spot(true, muzzle, 0.13, rgb(1.6, 1.1, 0.5) * flicker);
+                    canvas.pool(true, at + ahead * t.stats.range * 0.65 + Vec3::Y * 0.02, t.stats.range * 0.75, FIRE * 0.4 * flicker);
+                }
+                // some of it stays on the ground and burns on for a while
+                if fx.chance() < dt * 7.0 {
+                    let side = if t.stats.count == 3 { TAU * fx.chance() } else { (fx.chance() - 0.5) * t.stats.radius * 1.3 };
+                    let way = t.way.unit();
+                    let way = Pos::new(way.x * side.cos() - way.y * side.sin(), way.x * side.sin() + way.y * side.cos());
+                    let spot = t.at + way * t.stats.range * (0.45 + 0.5 * fx.chance());
+                    let hex = game3_sim::hex::Hex::at(spot);
+                    if sim.tower_at(hex).is_none() && map.cell(hex).is_some_and(|c| c != Cell::Rock) {
+                        fx.kindle(world(spot, height(map.cell(hex)) + 0.02));
+                    }
                 }
             }
             Tower::Cryo => {
+                // a long winter is everywhere: it snows on all of the map
+                let winter = t.stats.range >= EVERYWHERE;
+                if winter && going {
+                    for _ in 0..((dt * 46.0 + fx.chance()) as u32).min(4) {
+                        let hex = game3_sim::map::hex_of((fx.chance() * map.cells.len() as f32) as usize);
+                        let off = fx.any();
+                        let at = world(hex.centre(), 1.5 + off.y * 0.4) + Vec3::new(off.x, 0.0, off.z) * 0.5;
+                        let speed = Vec3::new(0.35 + off.z * 0.2, -0.75, 0.12);
+                        fx.bit(Bit { at, speed, drag: 0.0, life: 1.9, size: (0.035, 0.03), colour: FROST * 1.2, ..default() });
+                    }
+                }
+                let range = if winter { 2.2 } else { t.stats.range };
                 let cold = if t.on.is_empty() { 0.10 } else { 0.24 };
                 let t1 = (now * 0.6 + t.id as f32 * 0.3).fract();
-                canvas.ring(true, at + Vec3::Y * 0.02, t.stats.range * t1, 0.12, FROST * cold * 2.5 * (1.0 - t1));
-                canvas.pool(true, at + Vec3::Y * 0.02, t.stats.range * 1.15, FROST * cold * 0.5);
+                canvas.ring(true, at + Vec3::Y * 0.02, range * t1, 0.12, FROST * cold * 2.5 * (1.0 - t1));
+                canvas.pool(true, at + Vec3::Y * 0.02, range * 1.15, FROST * cold * 0.5);
                 if !t.on.is_empty() && going && fx.chance() < dt * 14.0 {
                     let way = fx.any();
-                    let at = at + Vec3::new(way.x, 0.1, way.z) * t.stats.range * 0.7;
+                    let at = at + Vec3::new(way.x, 0.1, way.z) * range * 0.7;
                     fx.bit(Bit { at, speed: Vec3::Y * 0.3, life: 0.9, size: (0.06, 0.0), colour: FROST * 1.4, ..default() });
                 }
             }
@@ -1395,7 +1520,7 @@ fn draw(
             let way = fx.any();
             let at = at + Vec3::new(way.x, 0.0, way.z) * z.radius * 0.75;
             if fire {
-                fx.bit(Bit { at, speed: Vec3::Y * 0.9, life: 0.4, size: (0.17, 0.03), colour: FIRE * 1.6, ..default() });
+                fx.lick(at, 0.30);
             } else {
                 fx.bit(Bit {
                     at,
@@ -1440,13 +1565,24 @@ fn draw(
         let spec = c.spec();
         let ground = height(map.cell(c.here));
         let at = b.at(c.id, c.at);
-        let (size, dark) = shadow(spec.size * 1.25 + 0.08);
+        let (size, dark) = shadow(c.size() * 1.25 + 0.08);
         let low = if spec.flies { 0.14 } else { ground + 0.02 };
         canvas.pool(false, world(at, low), size, dark);
         let body = if spec.flies { HIGH } else { 0.16 };
+        if c.boss() {
+            // whoever leads them stands in a light of its own
+            let beat = 0.75 + 0.25 * (now * 3.0).sin();
+            canvas.pool(true, world(at, low + 0.012), c.size() * 1.5 + 0.35, rgb(1.0, 0.07, 0.03) * (0.55 * beat));
+            canvas.ring(true, world(at, low + 0.014), c.size() * 0.95 + 0.2, 0.06, rgb(1.0, 0.10, 0.04) * (1.5 * beat));
+        }
+        if c.brittle_time > 0.0 {
+            // cracked: everything hits it harder
+            canvas.ring(true, world(at, low + 0.016), c.size() * 0.7 + 0.12, 0.07, rgb(0.9, 0.55, 1.6));
+            canvas.decal(true, Look::Star, world(at, low + 0.018), c.size() + 0.3, c.id as f32, rgb(0.9, 0.55, 1.6));
+        }
         // what ails it
         if c.slow > 0.02 {
-            canvas.pool(true, world(at, low + 0.01), spec.size + 0.22, FROST * 0.5 * c.slow.min(1.0));
+            canvas.pool(true, world(at, low + 0.01), c.size() + 0.22, FROST * 0.5 * c.slow.min(1.0));
         }
         if c.stun > 0.0 && c.slow >= 0.6 {
             // held fast: needles of ice stand round it, and it melts free
@@ -1455,29 +1591,29 @@ fn draw(
             for k in 0..5 {
                 let a = (k as f32 + (c.id as f32 * 0.618).fract()) * TAU / 5.0;
                 let way = Vec3::new(a.cos(), 0.0, a.sin());
-                let tall = spec.size * (0.55 + 0.3 * ((c.id * 7 + k * 3) % 5) as f32 / 4.0) * left;
-                let from = foot + way * spec.size * 0.42;
+                let tall = c.size() * (0.55 + 0.3 * ((c.id * 7 + k * 3) % 5) as f32 / 4.0) * left;
+                let from = foot + way * c.size() * 0.42;
                 canvas.ray(from, from + (way * 0.35 + Vec3::Y) * tall, 0.16 * left, FROST * 1.6);
             }
-            canvas.pool(true, foot + Vec3::Y * 0.02, spec.size * 1.5 + 0.2, FROST * 0.55 * left);
+            canvas.pool(true, foot + Vec3::Y * 0.02, c.size() * 1.5 + 0.2, FROST * 0.55 * left);
         }
         if going {
             if c.burn_time > 0.0 && fx.chance() < dt * 12.0 {
-                let at = world(at, body) + fx.any() * spec.size * 0.6;
+                let at = world(at, body) + fx.any() * c.size() * 0.6;
                 fx.bit(Bit { at, speed: Vec3::Y * 0.8, life: 0.35, size: (0.12, 0.02), colour: FIRE * 1.6, ..default() });
             }
             if c.poison_time > 0.0 && fx.chance() < dt * 9.0 {
-                let at = world(at, body) + fx.any() * spec.size * 0.6;
+                let at = world(at, body) + fx.any() * c.size() * 0.6;
                 fx.bit(Bit { at, speed: Vec3::Y * 0.5, life: 0.5, size: (0.08, 0.02), colour: POISON * 0.9, ..default() });
             }
             if c.stun > 0.0 && fx.chance() < dt * 10.0 {
-                let at = world(at, body + 0.15) + fx.any() * spec.size * 0.7;
+                let at = world(at, body + 0.15) + fx.any() * c.size() * 0.7;
                 fx.bit(Bit { at, life: 0.15, size: (0.07, 0.02), colour: VIOLET * 3.0, ..default() });
             }
         }
         if c.shield > 0.0 || c.closed {
             // a skin of light: a rim, and bands that run up it
-            let size = spec.size * if spec.boss { 1.7 } else { 1.15 } + 0.08;
+            let size = c.size() * if c.boss() { 1.7 } else { 1.15 } + 0.08;
             let full = if c.closed { 1.0 } else { (c.shield / (c.most * 0.30)).clamp(0.25, 1.0) };
             let foot = world(at, if spec.flies { HIGH - size * 0.5 } else { low.max(0.0) + 0.03 });
             let up = (now * 0.4 + c.id as f32 * 0.37).fract() * PI / 2.0;
@@ -1491,11 +1627,11 @@ fn draw(
         if c.kind == Enemy::Mender {
             canvas.pool(true, world(at, low + 0.01), 1.0, HEAL * 0.16);
         }
-        if b.demo.is_none() && (c.health < c.most || spec.boss) {
+        if b.demo.is_none() && (c.health < c.most || c.boss()) {
             let part = (c.health / c.most).clamp(0.0, 1.0);
-            let wide = if spec.boss { 1.3 } else { 0.3 + spec.size * 0.55 };
-            let tall = if spec.boss { 0.13 } else { 0.075 };
-            let over = world(at, body + 0.32 + spec.size * 0.7);
+            let wide = if c.boss() { 1.3 } else { 0.3 + c.size() * 0.55 };
+            let tall = if c.boss() { 0.13 } else { 0.075 };
+            let over = world(at, body + 0.32 + c.size() * if c.boss() { 1.5 } else { 0.7 });
             let colour = if part > 0.5 { rgb(1.0, 0.5, 0.08) } else { rgb(1.0, 0.12, 0.05) };
             canvas.bar(over, wide + 0.05, tall + 0.05, 0.0, 1.0, LinearRgba::new(0.01, 0.01, 0.02, 0.85));
             canvas.bar(over, wide, tall, 0.0, part, colour);

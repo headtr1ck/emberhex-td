@@ -4,15 +4,15 @@ use game3_sim::bot::play;
 use game3_sim::kinds::TOWERS;
 use game3_sim::levels::{self, unlocked};
 use game3_sim::perks::Perks;
-use game3_sim::strengths::STRENGTHS;
+use game3_sim::sim::Setup;
 
 fn main() {
     let mut args = std::env::args().skip(1);
     let level: usize = args.next().and_then(|n| n.parse().ok()).unwrap_or(1) - 1;
-    let strength: f32 = args.next().and_then(|n| n.parse().ok()).unwrap_or(STRENGTHS[level]);
+    let strength: f32 = args.next().and_then(|n| n.parse().ok()).unwrap_or(1.0);
     let allowed: Vec<_> = TOWERS.into_iter().filter(|t| unlocked(*t, level)).collect();
     let start = std::time::Instant::now();
-    let (sim, bot) = play(levels::setup_with(level, Perks::default(), strength), &allowed);
+    let (sim, bot) = play(Setup { strength, ..levels::setup(level, Perks::default()) }, &allowed);
     println!(
         "{:?} in wave {} of {}, integrity {}, ember {}, {} killed, {:.0} s of play in {:?}",
         sim.phase,

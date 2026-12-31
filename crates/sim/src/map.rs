@@ -34,7 +34,10 @@ impl Cell {
 pub struct Map {
     pub cells: Vec<Cell>,
     pub entrances: Vec<Hex>,
+    /// The hex in front of the reactor, and all that it stands on: that one and the two behind it,
+    /// as far as they are on the map. It is attacked wherever they reach it first.
     pub reactor: Hex,
+    pub core: Vec<Hex>,
 }
 
 pub fn index(hex: Hex) -> Option<usize> {
@@ -74,11 +77,22 @@ impl Map {
                 });
             }
         }
-        Self { cells, entrances, reactor: reactor.expect("a map needs a reactor") }
+        let reactor: Hex = reactor.expect("a map needs a reactor");
+        let below = |n: &Hex| n.row > reactor.row && index(*n).is_some();
+        let core: Vec<Hex> = std::iter::once(reactor).chain(reactor.neighbours().into_iter().filter(below)).collect();
+        for hex in &core {
+            cells[index(*hex).unwrap()] = Cell::Reactor;
+        }
+        Self { cells, entrances, reactor, core }
     }
 
     pub fn cell(&self, hex: Hex) -> Option<Cell> {
         index(hex).map(|i| self.cells[i])
+    }
+
+    /// The part of the reactor that is nearest.
+    pub fn goal(&self, from: Pos) -> Pos {
+        self.core.iter().map(|h| h.centre()).min_by(|a, b| a.distance(from).total_cmp(&b.distance(from))).unwrap()
     }
 
     /// Where towers can be walls, a maze can be built.
@@ -99,8 +113,10 @@ impl Field {
     pub fn new(map: &Map, blocked: impl Fn(Hex) -> bool) -> Self {
         let mut steps = vec![None; map.cells.len()];
         let mut next = vec![None; map.cells.len()];
-        let mut queue = std::collections::VecDeque::from([map.reactor]);
-        steps[index(map.reactor).unwrap()] = Some(0);
+        let mut queue: std::collections::VecDeque<Hex> = map.core.iter().copied().collect();
+        for hex in &map.core {
+            steps[index(*hex).unwrap()] = Some(0);
+        }
         while let Some(hex) = queue.pop_front() {
             let here = steps[index(hex).unwrap()].unwrap();
             for n in hex.neighbours() {
@@ -114,10 +130,10 @@ impl Field {
             }
         }
         // Among equally short ways, the one that points most directly at the reactor.
-        let goal = map.reactor.centre();
         for i in 0..steps.len() {
             let Some(s) = steps[i].filter(|s| *s > 0) else { continue };
             let from = hex_of(i);
+            let goal = map.goal(from.centre());
             next[i] = from
                 .neighbours()
                 .into_iter()

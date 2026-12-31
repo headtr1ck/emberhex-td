@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use bevy::world_serialization::WorldAsset;
 use game3_sim::kinds::{ENEMIES, Enemy, TOWERS};
 
-const OTHERS: [&str; 6] = ["drone", "mine", "rocket", "reactor", "nest", "rift"];
+const OTHERS: [&str; 7] = ["drone", "mine", "rocket", "reactor", "cave", "nest", "rift"];
 
 #[derive(Clone)]
 pub struct Moves {

@@ -420,12 +420,12 @@ pub enum Tower {
 pub const TOWERS: [Tower; 13] = [
     Tower::Pulse,
     Tower::Mortar,
-    Tower::Cryo,
     Tower::Flamer,
+    Tower::Rockets,
     Tower::Flak,
     Tower::Railgun,
+    Tower::Cryo,
     Tower::Tesla,
-    Tower::Rockets,
     Tower::Minelayer,
     Tower::Laser,
     Tower::Relay,
@@ -501,6 +501,11 @@ pub struct TowerSpec {
     pub forms: [(&'static str, &'static str); 3],
 }
 
+/// A range that covers any map.
+pub const EVERYWHERE: f32 = 40.0;
+/// How deep a wall of fire is: so far from its middle they burn.
+pub const WALL: f32 = 0.5;
+
 impl Tower {
     pub fn spec(self) -> &'static TowerSpec {
         const SPECS: [TowerSpec; 13] = [
@@ -538,8 +543,8 @@ impl Tower {
                 harm: Harm::Energy,
                 reach: Reach::Both,
                 forms: [
-                    ("Deep Freeze", "Freezes everything solid now and then"),
-                    ("Brittle Cold", "What it chills takes far more damage from everything"),
+                    ("Deep Freeze", "Bitter cold, and now and then everything freezes solid"),
+                    ("Long Winter", "Everything is slowed, wherever it is on the map"),
                     ("Blizzard", "The cold itself wounds everything around it"),
                 ],
             },
@@ -551,9 +556,9 @@ impl Tower {
                 harm: Harm::Fire,
                 reach: Reach::Ground,
                 forms: [
-                    ("Inferno", "A longer, wider, hotter flame"),
-                    ("Napalm", "Leaves the ground burning"),
                     ("Ring of Fire", "Burns all around itself at once"),
+                    ("Wall of Fire", "Keeps a wall of flames burning across their way"),
+                    ("Inferno", "A longer, wider, hotter flame"),
                 ],
             },
             TowerSpec {
@@ -631,7 +636,7 @@ impl Tower {
                 forms: [
                     ("Prism", "Three beams at once"),
                     ("Focus", "Melts the strongest, given time"),
-                    ("Reclaimer", "Whatever it kills gives half as much ember again"),
+                    ("Reclaimer", "Whatever it kills gives twice the ember"),
                 ],
             },
             TowerSpec {
@@ -703,9 +708,9 @@ impl Tower {
                 let s = Stats { damage: by([8.0, 14.5, 26.0]), rate: 2.5, range: by([2.4, 2.55, 2.7]), ..NONE };
                 match top {
                     None => s,
-                    Some(0) => Stats { damage: 40.0, rate: 5.6, range: 2.8, ..s },
-                    Some(1) => Stats { damage: 66.0, pierce: 14.0, range: 3.0, lasting: 50.0, lasting_time: 3.0, ..s },
-                    Some(_) => Stats { damage: 29.0, rate: 3.2, range: 2.9, count: 3, ..s },
+                    Some(0) => Stats { damage: 28.0, rate: 5.6, range: 2.8, ..s },
+                    Some(1) => Stats { damage: 54.0, pierce: 14.0, range: 3.0, lasting: 38.0, lasting_time: 3.0, ..s },
+                    Some(_) => Stats { damage: 23.0, rate: 3.2, range: 2.9, count: 3, ..s },
                 }
             }
             Self::Mortar => {
@@ -728,14 +733,14 @@ impl Tower {
                 let s = Stats { slow: by([0.32, 0.40, 0.48]), slow_time: 0.4, range: by([1.7, 1.9, 2.1]), rate: 5.0, ..NONE };
                 match top {
                     None => s,
-                    Some(0) => Stats { slow: 0.5, stun: 1.3, range: 2.2, ..s },
-                    Some(1) => Stats { slow: 0.5, brittle: 0.35, range: 2.3, ..s },
+                    Some(0) => Stats { slow: 0.6, stun: 1.2, range: 2.2, ..s },
+                    Some(1) => Stats { slow: 0.32, range: EVERYWHERE, ..s },
                     Some(_) => Stats { slow: 0.5, damage: 62.0, range: 2.3, ..s },
                 }
             }
             Self::Flamer => {
                 let s = Stats {
-                    damage: by([21.0, 36.0, 60.0]),
+                    damage: by([21.0, 34.0, 53.0]),
                     range: by([1.65, 1.75, 1.9]),
                     radius: 0.5,
                     lasting: by([7.0, 12.0, 20.0]),
@@ -745,9 +750,9 @@ impl Tower {
                 };
                 match top {
                     None => s,
-                    Some(0) => Stats { damage: 135.0, range: 2.4, radius: 0.65, lasting: 40.0, ..s },
-                    Some(1) => Stats { damage: 84.0, range: 2.1, lasting: 50.0, lasting_time: 4.0, count: 2, ..s },
-                    Some(_) => Stats { damage: 88.0, range: 1.9, radius: 5.0, lasting: 34.0, count: 3, ..s },
+                    Some(0) => Stats { damage: 88.0, range: 1.9, radius: 5.0, lasting: 34.0, count: 3, ..s },
+                    Some(1) => Stats { damage: 470.0, range: 2.1, radius: WALL, lasting: 140.0, lasting_time: 4.0, count: 2, ..s },
+                    Some(_) => Stats { damage: 135.0, range: 2.4, radius: 0.65, lasting: 40.0, ..s },
                 }
             }
             Self::Flak => {
@@ -765,9 +770,9 @@ impl Tower {
                     Stats { damage: by([56.0, 94.0, 158.0]), rate: 0.5, range: by([4.0, 4.3, 4.6]), pierce: 100.0, radius: 0.3, ..NONE };
                 match top {
                     None => s,
-                    Some(0) => Stats { damage: 370.0, range: 9.0, ..s },
-                    Some(1) => Stats { damage: 205.0, rate: 1.05, range: 5.0, ..s },
-                    Some(_) => Stats { damage: 260.0, brittle: 0.35, range: 5.4, ..s },
+                    Some(0) => Stats { damage: 315.0, range: 9.0, ..s },
+                    Some(1) => Stats { damage: 175.0, rate: 1.05, range: 5.0, ..s },
+                    Some(_) => Stats { damage: 225.0, brittle: 0.35, range: 5.4, ..s },
                 }
             }
             Self::Tesla => {
@@ -790,7 +795,7 @@ impl Tower {
                 let s = Stats { damage: by([24.0, 40.0, 67.0]), rate: 0.7, count: 2, range: by([3.4, 3.6, 3.8]), radius: 0.6, ..NONE };
                 match top {
                     None => s,
-                    Some(0) => Stats { damage: 66.0, count: 6, range: 4.1, ..s },
+                    Some(0) => Stats { damage: 58.0, count: 6, range: 4.1, ..s },
                     Some(1) => Stats { damage: 300.0, count: 1, radius: 1.1, stun: 0.5, range: 4.3, rate: 0.6, ..s },
                     Some(_) => Stats { damage: 88.0, count: 3, radius: 0.85, lasting: 60.0, lasting_time: 3.0, range: 4.1, ..s },
                 }
@@ -816,7 +821,7 @@ impl Tower {
                 match top {
                     None => s,
                     Some(0) => Stats { damage: 62.0, count: 3, range: 3.2, ..s },
-                    Some(1) => Stats { damage: 105.0, range: 3.4, ..s },
+                    Some(1) => Stats { damage: 145.0, range: 3.4, ..s },
                     Some(_) => Stats { damage: 92.0, range: 3.3, ..s },
                 }
             }

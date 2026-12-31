@@ -62,7 +62,7 @@ impl Power {
             PowerSpec {
                 id: "aegis",
                 name: "Aegis",
-                about: "A shield round the reactor. Whatever reaches it burns up and does no harm.",
+                about: "A shield round the reactor. Whatever reaches it burns up and does no harm, a boss half as much as else.",
                 more: "+2 seconds",
                 after: 21,
                 charge: 80.0,

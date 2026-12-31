@@ -11,11 +11,20 @@ use game3_sim::powers::{POWER_RANKS, POWERS, Power};
 use game3_sim::sim::{AIMS, Aim, CONDENSED, Event, Group, INTEGRITY, Phase, REFUND, Refusal, Setup, Sim, Wave};
 
 fn field(waves: Vec<Wave>) -> Sim {
-    Sim::new(Setup { map: maps::load(0), waves, strength: 1.0, rise: (0, 1.0), ember: 10_000, perks: Perks::default() })
+    Sim::new(Setup {
+        map: maps::load(0),
+        waves,
+        strength: 1.0,
+        each: vec![],
+        rise: (0, 1.0),
+        few: 12,
+        ember: 10_000,
+        perks: Perks::default(),
+    })
 }
 
 fn one(enemy: Enemy, start: f32) -> Group {
-    Group { enemy, count: 1, gap: 1.0, start, entrance: 0 }
+    Group { enemy, count: 1, gap: 1.0, start, entrance: 0, alpha: 1.0 }
 }
 
 fn group(enemy: Enemy, count: u32) -> Wave {
@@ -105,7 +114,6 @@ fn towers_shoot_at_whom_they_are_told() {
 #[test]
 fn a_wave_can_only_be_called_when_the_last_one_is_out() {
     let mut sim = field(vec![group(Enemy::Crawler, 10), group(Enemy::Crawler, 1)]);
-    assert_eq!(sim.early_bonus(), 0);
     sim.call_wave();
     run(&mut sim, 1);
     assert!(!sim.can_call(), "they are still coming");
@@ -125,13 +133,14 @@ fn a_wave_knows_its_length_and_its_creatures() {
 }
 
 #[test]
-fn stars_tell_how_whole_the_reactor_is() {
+fn stars_ask_for_a_whole_reactor_and_then_for_few_towers() {
     let mut sim = field(vec![group(Enemy::Crawler, 1)]);
     assert_eq!((sim.stars(), sim.held()), (0, 0));
     sim.phase = Phase::Won;
-    for (lost, stars) in [(0, 3), (2, 3), (3, 2), (10, 2), (11, 1), (19, 1)] {
+    for (lost, towers, stars) in [(0, 1, 3), (0, 12, 3), (0, 13, 2), (1, 1, 1), (19, 13, 1)] {
         sim.integrity = INTEGRITY - lost;
-        assert_eq!(sim.stars(), stars, "{lost} lost");
+        sim.stood = towers;
+        assert_eq!(sim.stars(), stars, "{lost} lost with {towers} towers");
     }
     sim.phase = Phase::Lost;
     assert_eq!(sim.stars(), 0);
@@ -285,13 +294,13 @@ fn a_map_without_a_way_is_refused() {
     let mut rows = DRAWN;
     (rows[1], rows[9]) = ("#########", "####R####");
     let map = Map::read(&rows);
-    Sim::new(Setup { map, waves: vec![], strength: 1.0, rise: (0, 1.0), ember: 0, perks: Perks::default() });
+    Sim::new(Setup { map, waves: vec![], strength: 1.0, each: vec![], rise: (0, 1.0), few: 12, ember: 0, perks: Perks::default() });
 }
 
 #[test]
 fn endless_missions_grow_stronger_with_every_wave_beyond_the_level() {
     let s = setup_endless(3, Perks::default());
-    assert_eq!(s.rise.0, LEVELS[3].waves);
+    assert_eq!(s.rise.0, LEVELS[3].waves - 1, "the first wave beyond is stronger already");
     assert!(s.rise.1 > 1.0 && s.waves.len() > LEVELS[3].waves);
 }
 

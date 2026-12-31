@@ -25,7 +25,17 @@ pub struct Group {
     pub gap: f32,
     pub start: f32,
     pub entrance: usize,
+    /// How many times the health of its kind it has: more than 1 makes it an alpha.
+    pub alpha: f32,
 }
+
+/// How much larger an alpha is than its kind, and how much of its speed it has.
+pub const ALPHA_SIZE: f32 = 1.75;
+const ALPHA_SPEED: f32 = 0.8;
+/// However fast its kind is, an alpha is never faster than this: one must have the time to deal with it.
+const ALPHA_FASTEST: f32 = 1.05;
+/// What it costs when an alpha gets through, at least.
+const ALPHA_BITE: u32 = 5;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Wave(pub Vec<Group>);
@@ -37,6 +47,12 @@ impl Wave {
     pub fn count(&self, enemy: Enemy) -> u32 {
         self.0.iter().filter(|g| g.enemy == enemy).map(|g| g.count).sum()
     }
+}
+
+/// How much of their ember the creatures of a wave (from 0) still hold: the later ones have run dry, so
+/// that there is something to decide to the end.
+pub fn holds(wave: usize) -> f32 {
+    0.97f32.powi(wave.saturating_sub(6) as i32).max(0.6)
 }
 
 /// How much more health creatures have in a later wave (from 0).
@@ -56,10 +72,21 @@ pub struct Setup {
     pub waves: Vec<Wave>,
     /// How much health creatures have, compared with the plain numbers.
     pub strength: f32,
+    /// The same for each wave, on top of `growth`. Waves beyond these are like the last of them.
+    pub each: Vec<f32>,
     /// From which wave on (from 0) they get stronger still, and how many times with each wave.
     pub rise: (usize, f32),
+    /// Whoever never has more towers than this, and loses nothing, gets the third star.
+    pub few: usize,
     pub ember: u32,
     pub perks: Perks,
+}
+
+impl Setup {
+    /// How strong a wave is among the others.
+    pub fn of(&self, wave: usize) -> f32 {
+        self.each.get(wave).or(self.each.last()).copied().unwrap_or(1.0)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,7 +192,8 @@ pub enum Event {
         at: Pos,
         radius: f32,
     },
-    Boss(Enemy),
+    /// One arrives; or is it an alpha of an ordinary kind?
+    Boss(Enemy, bool),
     /// A power was used; for the lance this comes when it is called, and `Struck` when it hits.
     Power {
         power: Power,
@@ -201,8 +229,13 @@ pub struct Creature {
     to: Hex,
     along: f32,
     lane: f32,
-    /// Hexes still to go.
+    /// Hexes still to go, and how many it were at first.
     pub left: f32,
+    pub whole: f32,
+    /// The wave it belongs to, from 0.
+    pub wave: usize,
+    /// How many times the health of its kind it has.
+    pub alpha: f32,
     /// How fast it is just now, in hexes a second.
     pub pace: f32,
     pub slow: f32,
@@ -236,14 +269,25 @@ pub struct Creature {
 }
 
 impl Creature {
+    /// How much of its way it has gone, from 0 to 1.
+    pub fn progress(&self) -> f32 {
+        if self.whole > 0.0 { (1.0 - self.left / self.whole).clamp(0.0, 1.0) } else { 0.0 }
+    }
     pub fn spec(&self) -> &'static EnemySpec {
         self.kind.spec()
+    }
+    /// A boss by its kind, or the alpha of an ordinary one.
+    pub fn boss(&self) -> bool {
+        self.spec().boss || self.alpha > 1.0
+    }
+    pub fn size(&self) -> f32 {
+        self.spec().size * if self.alpha > 1.0 { ALPHA_SIZE } else { 1.0 }
     }
     fn there(&self) -> bool {
         !self.gone && !self.under && self.rising <= 0.0 && self.health > 0.0
     }
     fn within(&self, of: Pos, range: f32) -> bool {
-        self.at.distance(of) <= range + self.spec().size * 0.5
+        self.at.distance(of) <= range + self.size() * 0.5
     }
     fn slow_down(&mut self, amount: f32, time: f32) {
         let amount = amount * self.spec().slowed;
@@ -304,6 +348,8 @@ pub struct Built {
     pub way: Pos,
     /// Who its beams or flames are on.
     pub on: Vec<u32>,
+    /// Where it keeps a wall of fire, and which way they walk through it.
+    pub wall: Option<(Pos, Pos)>,
     /// From 0 to 1: how hot a laser has become.
     pub heat: f32,
     pub out: f32,
@@ -418,13 +464,16 @@ pub fn boosted(kind: Tower, level: u8, form: u8, hex: Hex, relays: &[(Hex, [f32;
     s
 }
 
+#[derive(Clone)]
 struct Coming {
     time: f32,
     enemy: Enemy,
     entrance: usize,
     wave: usize,
+    alpha: f32,
 }
 
+#[derive(Clone)]
 pub struct Sim {
     pub setup: Setup,
     pub phase: Phase,
@@ -444,6 +493,8 @@ pub struct Sim {
     pub field: Field,
     pub events: Vec<Event>,
     pub ticks: u32,
+    /// The most towers that ever stood at once since the first wave was called.
+    pub stood: usize,
     pub killed: u32,
     coming: Vec<Coming>,
     paid: usize,
@@ -484,6 +535,7 @@ impl Sim {
             field,
             events: vec![],
             ticks: 0,
+            stood: 0,
             killed: 0,
             coming: vec![],
             paid: 0,
@@ -514,12 +566,17 @@ impl Sim {
     }
 
     pub fn stars(&self) -> u8 {
-        match (self.phase, self.most_integrity - self.integrity) {
-            (Phase::Won, 0..=2) => 3,
-            (Phase::Won, 3..=10) => 2,
-            (Phase::Won, _) => 1,
+        match self.phase {
+            Phase::Won if self.lost() > 0 => 1,
+            Phase::Won if self.stood > self.setup.few => 2,
+            Phase::Won => 3,
             _ => 0,
         }
+    }
+
+    /// What the reactor has lost.
+    pub fn lost(&self) -> u32 {
+        self.most_integrity - self.integrity
     }
 
     /// How many waves were withstood: those that are gone, and those after which another one came.
@@ -593,6 +650,7 @@ impl Sim {
             stats: kind.stats(1, 0),
             way: way.unwrap_or(Pos::new(0.0, -1.0)).unit(),
             on: vec![],
+            wall: None,
             heat: 0.0,
             out: 0.0,
             wait: 0.0,
@@ -646,11 +704,6 @@ impl Sim {
         }
     }
 
-    /// The ember for calling the next wave now.
-    pub fn early_bonus(&self) -> u32 {
-        self.countdown.map_or(0, |c| (c * (1.0 + 0.12 * self.wave as f32)) as u32)
-    }
-
     pub fn can_call(&self) -> bool {
         self.wave < self.setup.waves.len() && (self.phase == Phase::Before || (self.phase == Phase::Fighting && self.countdown.is_some()))
     }
@@ -659,7 +712,6 @@ impl Sim {
         if !self.can_call() {
             return;
         }
-        self.ember += self.early_bonus();
         self.phase = Phase::Fighting;
         self.start_wave();
     }
@@ -727,15 +779,15 @@ impl Sim {
 
     /// How many times its plain health a creature of a wave has.
     fn more(&self, kind: Enemy, wave: usize) -> f32 {
-        let rise = self.setup.rise.1.powi(wave.saturating_sub(self.setup.rise.0) as i32);
-        self.setup.strength * growth_of(kind, wave) * rise
+        let (last, rise) = self.setup.rise;
+        self.setup.strength * self.setup.of(wave) * growth_of(kind, wave) * rise.powi(wave.saturating_sub(last) as i32)
     }
 
     fn start_wave(&mut self) {
         let wave = self.wave;
         for g in &self.setup.waves[wave].0 {
             for n in 0..g.count {
-                self.coming.push(Coming { time: g.start + g.gap * n as f32, enemy: g.enemy, entrance: g.entrance, wave });
+                self.coming.push(Coming { time: g.start + g.gap * n as f32, enemy: g.enemy, entrance: g.entrance, wave, alpha: g.alpha });
             }
         }
         self.wave += 1;
@@ -763,6 +815,16 @@ impl Sim {
         let relays = relays(self.towers.iter().map(|t| (t.kind, t.level, t.form, t.hex)), &self.setup.perks);
         for t in &mut self.towers {
             t.stats = boosted(t.kind, t.level, t.form, t.hex, &relays, &self.setup.perks);
+            t.wall = None;
+            if t.kind == Tower::Flamer && t.stats.count == 2 {
+                let ways = self.setup.map.entrances.iter().map(|e| self.field.way(*e));
+                // where they come by nearest, but not in their own doorway
+                let spots =
+                    ways.flat_map(|w| w.windows(3).map(|w| (w[1].centre(), (w[2].centre() - w[0].centre()).unit())).collect::<Vec<_>>());
+                t.wall = spots
+                    .filter(|(at, _)| at.distance(t.at) <= t.stats.range)
+                    .min_by(|a, b| a.0.distance(t.at).total_cmp(&b.0.distance(t.at)));
+            }
         }
         // a pad has as many drones as its level says
         let pads: Vec<(u32, Pos, u32)> =
@@ -786,6 +848,7 @@ impl Sim {
         }
         self.ticks += 1;
         if self.phase == Phase::Fighting {
+            self.stood = self.stood.max(self.towers.len());
             self.waves();
         }
         self.powers_step();
@@ -819,12 +882,12 @@ impl Sim {
         let mut now = vec![];
         self.coming.retain(|c| {
             if c.time <= 0.0 {
-                now.push((c.enemy, c.entrance, c.wave));
+                now.push((c.enemy, c.entrance, c.wave, c.alpha));
             }
             c.time > 0.0
         });
-        for (enemy, entrance, wave) in now {
-            self.spawn(enemy, entrance, wave);
+        for (enemy, entrance, wave, alpha) in now {
+            self.spawn(enemy, entrance, wave, alpha);
         }
         if self.coming.is_empty() && self.wave < self.setup.waves.len() {
             let left = self.countdown.unwrap_or(PAUSE) - DT;
@@ -855,6 +918,9 @@ impl Sim {
             along: 0.0,
             lane: if spec.boss { 0.0 } else { lane },
             left: 99.0,
+            whole: 0.0,
+            wave: self.wave.saturating_sub(1),
+            alpha: 1.0,
             pace: spec.speed,
             slow: 0.0,
             slow_time: 0.0,
@@ -881,24 +947,27 @@ impl Sim {
         }
     }
 
-    fn spawn(&mut self, kind: Enemy, entrance: usize, wave: usize) {
+    fn spawn(&mut self, kind: Enemy, entrance: usize, wave: usize, alpha: f32) {
         let more = self.more(kind, wave);
         let mut c = self.new_creature(kind, more);
         let hex = self.setup.map.entrances[entrance % self.setup.map.entrances.len()];
+        c.wave = wave;
+        c.alpha = alpha;
+        (c.health, c.most) = (c.health * alpha, c.most * alpha);
         c.here = hex;
         c.to = self.field.next(hex).unwrap_or(hex);
         // it comes in from outside, straight on
         let ahead = c.to.neighbours().iter().position(|n| *n == hex).map(|i| hex.neighbours()[i]);
         c.from = ahead.unwrap_or(Hex::new(hex.col, hex.row - 1));
         c.at = hex.centre() + Pos::new(c.lane * 1.6, 0.0);
-        if kind.spec().boss {
-            self.events.push(Event::Boss(kind));
+        if c.boss() {
+            self.events.push(Event::Boss(kind, alpha > 1.0));
         }
         self.creatures.push(c);
     }
 
     fn creatures_step(&mut self) {
-        let goal = self.setup.map.reactor.centre();
+        let map = &self.setup.map;
         let mut healers = vec![];
         let mut stamps = vec![];
         let mut drops = vec![];
@@ -945,7 +1014,7 @@ impl Sim {
                 }
                 Enemy::Queen if c.clock >= 3.6 => {
                     c.clock = 0.0;
-                    drops.push((c.at, c.most / spec.health));
+                    drops.push((c.at, c.most / spec.health / c.alpha));
                 }
                 Enemy::Titan if c.clock >= 7.0 => {
                     c.clock = 0.0;
@@ -973,11 +1042,13 @@ impl Sim {
                 _ => {}
             }
             let slow = if c.slow_time > 0.0 { c.slow } else { 0.0 };
-            c.pace = if c.stun > 0.0 { 0.0 } else { spec.speed * (1.0 - slow) * if c.under { 1.5 } else { 1.0 } };
+            let own = if c.alpha > 1.0 { (spec.speed * ALPHA_SPEED).min(ALPHA_FASTEST) } else { spec.speed };
+            c.pace = if c.stun > 0.0 { 0.0 } else { own * (1.0 - slow) * if c.under { 1.5 } else { 1.0 } };
             let step = c.pace * DT;
             if spec.flies {
-                let to = goal - c.at;
+                let to = map.goal(c.at) - c.at;
                 c.left = to.length();
+                c.whole = c.whole.max(c.left);
                 if c.left < 0.45 {
                     c.gone = true;
                     continue;
@@ -1002,7 +1073,8 @@ impl Sim {
                 c.way = way;
                 c.at = at + way.across() * c.lane;
                 c.left = f32::from(self.field.steps(c.here).unwrap_or(0)) - c.along;
-                if c.here == self.setup.map.reactor {
+                c.whole = c.whole.max(c.left);
+                if self.setup.map.core.contains(&c.here) {
                     c.gone = true;
                 }
             }
@@ -1010,7 +1082,7 @@ impl Sim {
         for (id, at) in healers {
             for c in self.creatures.iter_mut().filter(|c| c.kind != Enemy::Mender && c.id != id && c.at.distance(at) < 1.7) {
                 if c.there() && c.health < c.most {
-                    let part = if c.spec().boss { 0.006 } else { 0.05 };
+                    let part = if c.boss() { 0.006 } else { 0.05 };
                     c.health = (c.health + c.most * part).min(c.most);
                     healed.push(c.at);
                 }
@@ -1020,7 +1092,7 @@ impl Sim {
         for (id, at) in shields {
             for c in self.creatures.iter_mut().filter(|c| c.kind != Enemy::Warden && c.id != id && c.at.distance(at) < 1.8) {
                 if c.there() {
-                    c.shield = c.shield.max(c.most * if c.spec().boss { 0.02 } else { 0.30 });
+                    c.shield = c.shield.max(c.most * if c.boss() { 0.02 } else { 0.30 });
                 }
             }
             self.events.push(Event::Shielded { at, radius: 1.8 });
@@ -1264,6 +1336,22 @@ impl Sim {
                 }
                 t.on = on.iter().map(|i| self.creatures[*i].id).collect();
             }
+            Tower::Flamer if s.count == 2 => {
+                t.on.clear();
+                let Some((at, _)) = t.wall else { return };
+                t.way = (at - t.at).unit();
+                for i in 0..self.creatures.len() {
+                    let c = &self.creatures[i];
+                    if c.spec().flies || !c.there() || !c.within(at, s.radius) {
+                        continue;
+                    }
+                    t.on.push(c.id);
+                    self.hit(i, s.damage * DT, Harm::Fire, 0.0, t);
+                    let c = &mut self.creatures[i];
+                    c.burn = c.burn.max(s.lasting);
+                    c.burn_time = s.lasting_time;
+                }
+            }
             Tower::Flamer => {
                 let found = self.targets(t);
                 t.on.clear();
@@ -1280,14 +1368,6 @@ impl Sim {
                         let c = &mut self.creatures[i];
                         c.burn = c.burn.max(s.lasting * f32::from(u8::from(c.burn_time > 0.0))).max(s.lasting);
                         c.burn_time = s.lasting_time;
-                    }
-                }
-                if s.count == 2 {
-                    t.clock += DT;
-                    if t.clock > 1.1 {
-                        t.clock = 0.0;
-                        let at = self.creatures[*first].at;
-                        self.zone(Harm::Fire, at, 0.7, 3.2, &s, t.id, None);
                     }
                 }
             }
@@ -1613,7 +1693,12 @@ impl Sim {
                 left.push(c);
             } else if c.health <= 0.0 {
                 self.killed += 1;
-                let exact = c.spec().ember as f32 * self.setup.perks.ember() * if c.rich { 1.5 } else { 1.0 } + self.part_ember;
+                let exact = c.spec().ember as f32
+                    * holds(c.wave)
+                    * (1.0 + (c.alpha - 1.0) * 0.6)
+                    * self.setup.perks.ember()
+                    * if c.rich { 2.0 } else { 1.0 }
+                    + self.part_ember;
                 let ember = exact as u32;
                 self.part_ember = exact - ember as f32;
                 self.ember += ember;
@@ -1633,11 +1718,17 @@ impl Sim {
                     young.push(c);
                 }
             } else if c.gone {
-                let bite = c.spec().bite;
-                if self.aegis > 0.0 {
+                let bite = c.spec().bite.max(if c.alpha > 1.0 { ALPHA_BITE } else { 0 });
+                let bite = if self.aegis == 0.0 {
+                    bite
+                } else {
                     self.events.push(Event::Warded);
-                    continue;
-                }
+                    // half of a real boss still comes through
+                    if !c.spec().boss {
+                        continue;
+                    }
+                    bite / 2
+                };
                 self.integrity = self.integrity.saturating_sub(bite);
                 self.events.push(Event::Leaked { enemy: c.kind, bite });
             } else {
@@ -1666,14 +1757,14 @@ impl Sim {
 
     /// Lesser creatures come out of a larger one, along its way.
     fn burst(&mut self, mother: &Creature, kind: Enemy, count: usize) {
-        let more = mother.most / mother.spec().health;
+        let more = mother.most / mother.spec().health / mother.alpha;
         for n in 0..count {
             let mut c = self.new_creature(kind, more);
             (c.from, c.here, c.to) = (mother.from, mother.here, mother.to);
             let apart = if count > 6 { 0.06 } else { 0.09 };
             c.along = (mother.along + (n as f32 - (count - 1) as f32 / 2.0) * apart).clamp(0.0, 0.99);
             c.at = mother.at;
-            c.left = mother.left;
+            (c.left, c.whole, c.wave) = (mother.left, mother.whole, mother.wave);
             self.creatures.push(c);
         }
     }

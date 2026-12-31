@@ -8,15 +8,29 @@ use game3_sim::map::Cell;
 use game3_sim::maps::{self, MAPS};
 use game3_sim::perks::{MASTERY, Perks, THIRD};
 use game3_sim::powers::{POWERS, Power};
-use game3_sim::sim::{Event, Group, Phase, Refusal, Setup, Sim, Wave, boosted};
+use game3_sim::sim::{Event, Group, Phase, Refusal, Setup, Sim, Wave, boosted, holds};
 use game3_sim::strengths::ADVISED;
 
 fn field(which: usize, waves: Vec<Wave>) -> Sim {
-    Sim::new(Setup { map: maps::load(which), waves, strength: 1.0, rise: (0, 1.0), ember: 10_000, perks: Perks::default() })
+    Sim::new(Setup { map: maps::load(which), waves, ..plain() })
+}
+
+/// The first map, with no waves yet, and all the ember one could want.
+fn plain() -> Setup {
+    Setup {
+        map: maps::load(0),
+        waves: vec![],
+        strength: 1.0,
+        each: vec![],
+        rise: (0, 1.0),
+        few: 12,
+        ember: 10_000,
+        perks: Perks::default(),
+    }
 }
 
 fn group(enemy: Enemy, count: u32) -> Wave {
-    Wave(vec![Group { enemy, count, gap: 0.5, start: 0.0, entrance: 0 }])
+    Wave(vec![Group { enemy, count, gap: 0.5, start: 0.0, entrance: 0, alpha: 1.0 }])
 }
 
 fn run(sim: &mut Sim, seconds: u32) -> Vec<Event> {
@@ -33,10 +47,10 @@ fn every_map_leads_to_the_reactor() {
     for (n, map) in MAPS.iter().enumerate() {
         let sim = field(n, vec![group(Enemy::Crawler, 1)]);
         for e in &sim.setup.map.entrances {
-            // in the last sector some doors are near, and it takes a maze to make up for it
-            let least = if n >= MAPS.len() - 3 { 8 } else { 15 };
+            // in the last sector, and where the reactor is in the middle, some doors are near, and it takes a maze to make up for it
+            let least = if n >= 18 { 8 } else { 15 };
             assert!(sim.field.way(*e).len() >= least, "{} is too short", map.name);
-            assert_eq!(sim.field.way(*e).last(), Some(&sim.setup.map.reactor));
+            assert!(sim.setup.map.core.contains(sim.field.way(*e).last().unwrap()));
         }
     }
 }
@@ -183,8 +197,8 @@ fn menders_heal_broods_burst_and_queens_drop_young() {
     let mut sim = field(
         0,
         vec![Wave(vec![
-            Group { enemy: Enemy::Crawler, count: 1, gap: 1.0, start: 0.0, entrance: 0 },
-            Group { enemy: Enemy::Mender, count: 1, gap: 1.0, start: 0.3, entrance: 0 },
+            Group { enemy: Enemy::Crawler, count: 1, gap: 1.0, start: 0.0, entrance: 0, alpha: 1.0 },
+            Group { enemy: Enemy::Mender, count: 1, gap: 1.0, start: 0.3, entrance: 0, alpha: 1.0 },
         ])],
     );
     sim.call_wave();
@@ -266,7 +280,7 @@ fn geodes_burst_and_the_hollowed_sheds_with_every_quarter() {
 
 #[test]
 fn wardens_shield_the_others_and_siphons_stop_towers() {
-    let one = |enemy, start| Group { enemy, count: 1, gap: 1.0, start, entrance: 0 };
+    let one = |enemy, start| Group { enemy, count: 1, gap: 1.0, start, entrance: 0, alpha: 1.0 };
     let mut sim = field(0, vec![Wave(vec![one(Enemy::Crawler, 0.0), one(Enemy::Warden, 0.3)])]);
     sim.call_wave();
     let events = run(&mut sim, 6);
@@ -309,7 +323,7 @@ fn a_relay_boosts_only_its_neighbours() {
 #[test]
 fn everything_is_unlocked_in_time_and_everyone_shows_up() {
     assert!(TOWERS.iter().all(|t| unlocked(*t, 49)));
-    assert_eq!((0..LEVELS.len()).filter_map(reward).count(), 10);
+    assert_eq!((0..LEVELS.len()).filter_map(reward).count(), 11);
     for e in ENEMIES {
         assert!(LEVELS.iter().any(|l| l.enemies().contains(&e)), "{e:?} never comes");
     }
@@ -319,14 +333,35 @@ fn everything_is_unlocked_in_time_and_everyone_shows_up() {
 }
 
 #[test]
-fn calling_early_pays() {
+fn a_wall_of_fire_stands_on_the_way_and_burns_all_who_pass() {
+    let mut sim = field(0, vec![group(Enemy::Crawler, 6)]);
+    let id = sim.build(Tower::Flamer, Hex::new(5, 5)).unwrap();
+    for _ in 1..TOP {
+        assert_eq!(sim.tower(id).unwrap().wall, None);
+        sim.better(id, 1).unwrap();
+    }
+    let (at, _) = sim.tower(id).unwrap().wall.expect("there is a way in reach");
+    assert_eq!(sim.setup.map.cell(Hex::at(at)), Some(Cell::Path));
+    sim.call_wave();
+    let mut burnt = 0;
+    while sim.phase == Phase::Fighting && sim.ticks < 30 * 60 {
+        sim.step();
+        burnt += sim.creatures.iter().filter(|c| c.health < c.most).count();
+        let t = sim.tower(id).unwrap();
+        assert!(t.on.iter().all(|id| sim.creatures.iter().all(|c| c.id != *id || c.at.distance(at) < 1.2)));
+    }
+    assert!(burnt > 0);
+}
+
+#[test]
+fn a_wave_can_be_called_early_but_nobody_is_paid_to_hurry() {
     let mut sim = field(0, vec![group(Enemy::Crawler, 1), group(Enemy::Crawler, 1)]);
     sim.call_wave();
     run(&mut sim, 1);
     let before = sim.ember;
     assert!(sim.can_call());
     sim.call_wave();
-    assert!(sim.ember > before);
+    assert_eq!(sim.ember, before);
     assert_eq!(sim.wave, 2);
 }
 
@@ -432,9 +467,35 @@ fn the_aegis_keeps_the_reactor_whole_and_a_surge_makes_towers_faster() {
 }
 
 #[test]
-fn the_first_save_files_can_still_be_read() {
-    let old: Perks = serde_json::from_str("[1,2,3,0,0,0,0,0,0,5]").unwrap();
-    assert_eq!((old.ranks[2], old.ranks[9], old.mastery), (3, 5, [0; 13]));
-    let new = Perks { mastery: [2; 13], ..old };
-    assert_eq!(serde_json::from_str::<Perks>(&serde_json::to_string(&new).unwrap()).unwrap(), new);
+fn the_aegis_stops_only_half_of_a_boss() {
+    let lost = |enemy: Enemy, aegis: f32| {
+        let mut sim = Sim::new(Setup { waves: vec![group(enemy, 1)], ..plain() });
+        sim.call_wave();
+        while sim.phase == Phase::Fighting {
+            sim.aegis = aegis;
+            sim.step();
+        }
+        sim.lost()
+    };
+    let bite = Enemy::Burrower.spec().bite;
+    assert_eq!((lost(Enemy::Burrower, 0.0), lost(Enemy::Burrower, 1.0)), (bite, bite / 2));
+    assert_eq!((lost(Enemy::Crawler, 0.0), lost(Enemy::Crawler, 1.0)), (Enemy::Crawler.spec().bite, 0));
+}
+
+#[test]
+fn an_alpha_is_never_too_fast_to_be_dealt_with() {
+    let after = |alpha: f32| {
+        let one = Wave(vec![Group { enemy: Enemy::Skitterer, count: 1, gap: 1.0, start: 0.0, entrance: 0, alpha }]);
+        let mut sim = Sim::new(Setup { waves: vec![one], ..plain() });
+        sim.call_wave();
+        (0..120).for_each(|_| sim.step());
+        sim.creatures[0].progress()
+    };
+    assert!(after(10.0) < after(1.0) * 0.6);
+}
+
+#[test]
+fn later_waves_hold_less_ember() {
+    assert_eq!((holds(0), holds(6)), (1.0, 1.0));
+    assert!((1..60).all(|w| holds(w) <= holds(w - 1) && holds(w) >= 0.6));
 }
