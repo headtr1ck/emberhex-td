@@ -5,6 +5,8 @@ that of its release.
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-31
+
 ### New
 
 - **One more step for the first four towers.** Pulse gun, mortar, flamethrower and rockets end each of
