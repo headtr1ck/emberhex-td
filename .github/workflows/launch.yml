@@ -20,16 +20,17 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - id: cache
+        run: tools/ci_cache.sh >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v6
         with:
           path: |
-            ~/.cargo/registry
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
             ~/.cargo/bin/cargo-ndk
             target
-          key: android-${{ hashFiles('Cargo.lock') }}-launch
-          restore-keys: |
-            android-${{ hashFiles('Cargo.lock') }}-
-            android-
+          key: android2-${{ steps.cache.outputs.all }}
+          restore-keys: android2-${{ steps.cache.outputs.ours }}-
       - name: Build it
         run: |
           rustup target add aarch64-linux-android
