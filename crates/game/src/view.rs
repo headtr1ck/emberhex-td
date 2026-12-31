@@ -1059,7 +1059,10 @@ fn events(
             Event::Fired { tower, at } => {
                 let Some((t, from)) = muzzle(tower) else { continue };
                 jumps = 0;
-                if let Some(heard) = fire::fired(&mut fire::Fired { b: &b, sim: &b.sim, t, from, to: at, fx: &mut fx }) {
+                let mount = shown.towers.get(&tower).and_then(|e| views.get(*e).ok()).map(|v| v.1);
+                let own = |m: &Mount| m.fired.iter().find(|f| f.from == from).map(|f| *m.muzzles[f.muzzle].now.forward());
+                let (out, guns) = (mount.and_then(own).unwrap_or(aim(at) - from), mount.map_or(vec![], |m| m.mouths(t)));
+                if let Some(heard) = fire::fired(&mut fire::Fired { b: &b, sim: &b.sim, t, from, out, guns, to: at, fx: &mut fx }) {
                     play(heard);
                 }
             }
@@ -1380,6 +1383,7 @@ fn draw(
             fire::Stage { b: &b, t, at, muzzles, arms, ahead, now, dt, going, canvas: &mut canvas, fx: &mut fx, sounds: &mut sounds };
         match t.kind {
             Tower::Laser => fire::laser::burns(&mut stage, &mut beams),
+            Tower::Pulse => fire::pulse::charges(&mut stage),
             Tower::Railgun => fire::railgun::charges(&mut stage),
             Tower::Tesla => fire::tesla::charges(&mut stage),
             Tower::Flamer => fire::flamer::burns(&mut stage),
