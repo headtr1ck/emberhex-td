@@ -19,13 +19,15 @@ pub struct Beams {
     towers: HashMap<u32, Vec<Beam>>,
 }
 
-/// One of a tower's beams.
+/// One of a tower's beams: each belongs to a lens, or to a crystal.
 #[derive(Default)]
 struct Beam {
     /// Who it is on.
     on: Option<u32>,
     from: Vec3,
     to: Vec3,
+    /// It swings over from the last one it was on: so far it still is from where it should be.
+    off: Vec3,
     /// How far it has come out of the lens since it found somebody, from 0 to 1; and it goes out the same way.
     out: f32,
     heat: f32,
@@ -38,6 +40,8 @@ struct Beam {
 /// Seconds until it is all there, and until it is gone.
 const COMES: f32 = 0.10;
 const GOES: f32 = 0.16;
+/// So much of the way to the next one is left after each second.
+const SWINGS: f32 = 1e-13;
 /// So long what it burnt into the ground glows, and so far it goes before there is a new piece of that.
 const COOLS: f32 = 1.3;
 const PIECE: f32 = 0.10;
@@ -68,8 +72,8 @@ fn heated(heat: f32) -> LinearRgba {
 /// The colour of beam `n` of a laser.
 fn colour(style: Style, n: usize, heat: f32) -> LinearRgba {
     match style {
-        // what white light falls apart into
-        Style::Prism => [rgb(1.0, 0.05, 0.03), rgb(0.75, 0.85, 0.05), rgb(0.22, 0.12, 1.0)][n % 3].mix(&rgb(1.0, 0.8, 0.6), heat * 0.25),
+        // what white light falls apart into: as the crystals it leaves, violet, ruby and azure
+        Style::Prism => [rgb(0.42, 0.06, 1.0), rgb(1.0, 0.05, 0.03), rgb(0.02, 0.36, 1.0)][n % 3].mix(&rgb(1.0, 0.8, 0.7), heat * 0.15),
         Style::Reclaimer => rgb(1.0, 0.20, 0.015).mix(&rgb(1.0, 0.50, 0.08), heat),
         _ => heated(heat),
     }
@@ -81,24 +85,21 @@ pub fn burns(s: &mut Stage, beams: &mut Beams) {
         *beams = Beams { battle: s.b.number, ..default() };
     }
     let first = s.muzzle();
-    let Stage { b, t, muzzles, now, dt, going, canvas, fx, sounds, .. } = s;
+    let Stage { b, t, muzzles, arms, now, dt, going, canvas, fx, sounds, .. } = s;
     let (sim, now, dt, going) = (&b.sim, *now, *dt, *going);
     let style = style(t.level, t.form);
     let mine = beams.towers.entry(t.id).or_default();
-    mine.resize_with(mine.len().max(t.on.len()), Beam::default);
+    mine.resize_with(mine.len().max(if style == Style::Prism { 3 } else { 1 }), Beam::default);
     let step = if going { b.passes(dt) } else { 0.0 };
-    let whose = share(mine, &t.on);
     for (n, beam) in mine.iter_mut().enumerate() {
-        let target = whose[n].and_then(|id| sim.creatures.iter().find(|c| c.id == id));
-        if let Some(c) = target {
-            // (each leaves the muzzle that points at its own; one that goes out stays where it was)
-            beam.from = t.on.iter().position(|id| *id == c.id).and_then(|i| muzzles.get(i).copied()).unwrap_or(first);
-            if beam.on != Some(c.id) {
-                (beam.on, beam.out, beam.last) = (Some(c.id), 0.0, None);
-            }
-            beam.to = world(b.at(c.id, c.at), if c.spec().flies { HIGH } else { 0.14 });
+        // (each crystal keeps its colour, whoever it points at)
+        let whose = arms.iter().position(|arm| usize::from(*arm) == n).filter(|i| *i < t.on.len());
+        let target = whose.and_then(|i| Some((i, sim.creatures.iter().find(|c| c.id == t.on[i])?)));
+        if let Some((i, c)) = target {
+            beam.from = muzzles.get(i).copied().unwrap_or(first);
+            beam.aims(c.id, world(b.at(c.id, c.at), if c.spec().flies { HIGH } else { 0.14 }), dt);
             (beam.out, beam.heat) = ((beam.out + dt / COMES).min(1.0), t.heat);
-            if !c.spec().flies && going {
+            if !c.spec().flies && going && beam.off == Vec3::ZERO {
                 scratch(beam);
             }
         } else {
@@ -131,7 +132,8 @@ pub fn burns(s: &mut Stage, beams: &mut Beams) {
         canvas.spot(true, first, wide, lens * t.heat);
         return;
     }
-    if style != Style::Prism {
+    // (a prism has three, and the light of a focus meets before it)
+    if !matches!(style, Style::Prism | Style::Focus) {
         canvas.spot(true, first, wide * (1.0 + 0.4 * t.heat), lens + colour(style, 0, t.heat) * 0.6);
         canvas.stamp(true, Look::Star, first, wide * (1.3 + 0.8 * t.heat), now * 0.7, colour(style, 0, t.heat) * (0.5 + 1.2 * t.heat));
     }
@@ -140,11 +142,19 @@ pub fn burns(s: &mut Stage, beams: &mut Beams) {
     }
 }
 
-/// Which beam is on whom: each stays with its own as long as the laser does, whoever else has gone.
-fn share(beams: &[Beam], on: &[u32]) -> Vec<Option<u32>> {
-    let held = |b: &Beam| b.on.filter(|id| on.contains(id));
-    let mut new = on.iter().copied().filter(|id| beams.iter().all(|b| b.on != Some(*id)));
-    beams.iter().map(|b| held(b).or_else(|| new.next())).collect()
+impl Beam {
+    /// Somebody is there. If it was still on somebody else it swings over to them.
+    fn aims(&mut self, id: u32, there: Vec3, dt: f32) {
+        if self.on != Some(id) {
+            self.off = if self.out > 0.0 { self.to - there } else { Vec3::ZERO };
+            (self.on, self.last) = (Some(id), None);
+        }
+        self.off *= SWINGS.powf(dt);
+        if self.off.length() < 0.02 {
+            self.off = Vec3::ZERO;
+        }
+        self.to = there + self.off;
+    }
 }
 
 /// The spot has gone on: that much of the ground is burnt.
@@ -199,21 +209,35 @@ fn shine(canvas: &mut Canvas, beam: &Beam, style: Style, tint: LinearRgba, now: 
     let core = tint.mix(&LinearRgba::WHITE, 0.35 + 0.5 * heat);
 
     if style == Style::Focus {
-        // a cone of light that narrows to a needle, and rings that close on their way down
-        let mouth = 0.34;
-        canvas.taper(from, to, (mouth, 0.05), tint * (0.45 + 0.40 * heat), tint * (0.9 + 0.8 * heat));
-        for x in [-0.42, 0.42] {
-            canvas.taper(from + side * mouth * x, to, (0.03, 0.03), tint * 0.6, tint * 1.5);
+        // The light comes together in one point before the glass, opens again a little, and narrows to a needle.
+        let start = from - way * 0.12;
+        for k in 0..6 {
+            let (sin, cos) = (k as f32 / 6.0 * TAU).sin_cos();
+            let rim = start - way * 0.58 + (side * cos + up * sin) * 0.22;
+            let part = (now * (2.6 + 2.0 * heat) + k as f32 * 0.5).fract();
+            let (tail, head) = (rim.lerp(start, (part - 0.3).max(0.0)), rim.lerp(start, part));
+            canvas.taper(tail, head, (0.012, 0.045), tint * (0.3 * out), core * (2.0 * part * out));
         }
-        canvas.taper(from, to, (wide * 0.5, wide * 1.6), core * (0.6 + 1.2 * heat), core * (1.8 + 1.6 * heat));
+        let long = long + 0.12;
+        let wide = |x: f32| waist(x * long, long) * (1.0 - 0.45 * heat);
+        const N: usize = 14;
+        // (closer together where it is bent)
+        let on = |i: usize| (i as f32 / N as f32).powf(1.6);
+        let at = |x: f32| start.lerp(to, x);
+        canvas.glow(N, |i| (at(on(i)), 2.0 * wide(on(i)) + 0.03, tint * (0.40 + 0.35 * heat)));
+        for x in [-0.8, 0.8] {
+            canvas.glow(N, |i| (at(on(i)) + side * x * wide(on(i)), 0.026, tint * (0.8 + 0.9 * on(i))));
+        }
+        canvas.taper(start, to, (0.03 + 0.02 * heat, 0.05 + 0.05 * heat), core * (1.5 + 1.2 * heat), core * (2.0 + 1.6 * heat));
+        // rings run down it, and close
         let rings = (long * 1.6) as usize + 2;
         for k in 0..rings {
             let x = (k as f32 / rings as f32 + now * (0.55 + 0.8 * heat)).fract();
-            let radius = mouth * 0.5 * (1.0 - x) + 0.02;
-            let light = tint.mix(&LinearRgba::WHITE, 0.3) * ((x * 6.0).min(1.0) * (0.7 + 1.3 * x) * (0.7 + 0.8 * heat));
-            let at = from.lerp(to, x);
-            hoop(canvas, at, (side, up), radius, 0.022, light);
+            let light = tint.mix(&LinearRgba::WHITE, 0.3) * ((x * 6.0).min(1.0) * (0.6 + 1.2 * x) * (0.7 + 0.8 * heat));
+            hoop(canvas, at(x), (side, up), wide(x) + 0.015, 0.022, light);
         }
+        canvas.spot(true, start, 0.085 + 0.02 * heat, core * (1.8 + 0.4 * heat));
+        canvas.stamp(true, Look::Star, start, 0.15 + 0.09 * heat, now * 0.7, tint * (0.8 + 0.7 * heat));
         return;
     }
 
@@ -248,6 +272,12 @@ fn shine(canvas: &mut Canvas, beam: &Beam, style: Style, tint: LinearRgba, now: 
         let light = tint * (0.8 + 0.5 * heat);
         canvas.glow(steps, |i| (point(i), 0.022, light));
     }
+}
+
+/// How wide the light of a focus is so far from the point where it meets, if its needle's end is `long` away.
+fn waist(on: f32, long: f32) -> f32 {
+    let (most, widest) = (0.15, (long * 0.35).min(0.6));
+    if on < widest { most * (on / widest * PI / 2.0).sin() } else { most * ((long - on) / (long - widest)).max(0.0) }
 }
 
 /// From a reclaimer's victim the ember flows back, `now` in seconds.
@@ -347,10 +377,23 @@ mod tests {
     }
 
     #[test]
-    fn a_beam_stays_with_its_own() {
-        let beams = [Some(4), Some(7), Some(9)].map(|on| Beam { on, ..default() });
-        assert_eq!(share(&beams, &[7, 9]), [None, Some(7), Some(9)]);
-        assert_eq!(share(&beams, &[7, 9, 2]), [Some(2), Some(7), Some(9)]);
+    fn a_beam_swings_over_to_the_next() {
+        let mut beam = Beam::default();
+        beam.aims(4, Vec3::X, 0.02);
+        assert_eq!((beam.on, beam.to), (Some(4), Vec3::X), "the first time it comes out of the lens");
+        beam.out = 1.0;
+        beam.aims(7, Vec3::NEG_X, 0.02);
+        assert!(beam.to.x > 0.0 && beam.to.x < 1.0, "{}", beam.to.x);
+        (0..8).for_each(|_| beam.aims(7, Vec3::NEG_X, 0.02));
+        assert_eq!((beam.to, beam.off), (Vec3::NEG_X, Vec3::ZERO));
+    }
+
+    #[test]
+    fn the_light_of_a_focus_begins_and_ends_in_a_point() {
+        for long in [0.4, 1.0, 3.4] {
+            assert!(waist(0.0, long) == 0.0 && waist(long, long) == 0.0);
+            assert!((0..=20).map(|i| waist(long * i as f32 / 20.0, long)).fold(0.0, f32::max) > 0.13);
+        }
     }
 
     #[test]

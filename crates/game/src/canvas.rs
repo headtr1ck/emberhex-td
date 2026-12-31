@@ -2,6 +2,8 @@
 //! adds light, one that covers, fire, which does both, and signs, which nothing may hide. However much
 //! happens, that is four things to draw.
 
+use std::collections::HashMap;
+
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::mesh::{Indices, PrimitiveTopology};
@@ -70,6 +72,8 @@ pub struct Canvas {
     pub cover: Sheet,
     pub fire: Sheet,
     pub signs: Sheet,
+    /// Where everybody is now, by their ids, for what clings to them.
+    pub there: HashMap<u32, Vec3>,
     eye: Vec3,
     right: Vec3,
     up: Vec3,
