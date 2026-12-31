@@ -32,6 +32,9 @@ that of its release.
   and its bomb trails fire, until the ground is thrown up; rockets are pushed out, catch fire and draw a
   ribbon of smoke; mines tumble, dig themselves in, click and blink. Every path and every ending has a tail
   and a blast of its own, from the corkscrews of the Hornets to the dome of light of the Cataclysm.
+- **Lava flows.** What the Magma Shell and the Eruption throw is one glowing pool on the way: it runs together,
+  a dark crust closes over it, and it cools. Hellfire leaves a low carpet of small flames. Neither climbs onto
+  the raised hexes any more, and one sees who walks through.
 
 ### Changed
 

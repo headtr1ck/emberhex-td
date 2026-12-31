@@ -863,11 +863,12 @@ fn others(
         let size = if fire::mortar::molten(&f.make) { 0.0 } else { f.size };
         seen.push((s.id, "", Transform::from_translation(tail).with_rotation(look).with_scale(Vec3::splat(size))));
     }
+    let low = |at: Pos| height(sim.setup.map.cell(game3_sim::hex::Hex::at(at)));
     let Shown { towers: standing, flights, trails, landed, mines, starts, .. } = &mut *shown;
     flights.retain(|id, f| {
         let there = sim.shots.iter().any(|s| s.id == *id);
         if !there && f.start.is_some() {
-            landed.push(Landed { make: f.make, at: f.goal, high: f.high, way: f.way, mine: false });
+            landed.push(Landed { make: f.make, at: f.goal, high: f.high, low: low(f.goal), way: f.way, mine: false });
             // (its last step is longer than what is seen of it)
             if let Some(trail) = trails.get_mut(id) {
                 trail.to(world(f.goal, if f.high { HIGH } else { 0.05 }));
@@ -918,7 +919,7 @@ fn others(
     mines.retain(|id, l| {
         let there = sim.mines.iter().any(|m| m.id == *id);
         if !there {
-            landed.push(Landed { make: l.make, at: on_map(l.at), high: false, way: Vec3::NEG_Y, mine: true });
+            landed.push(Landed { make: l.make, at: on_map(l.at), high: false, low: l.at.y, way: Vec3::NEG_Y, mine: true });
         }
         there
     });
@@ -1253,6 +1254,13 @@ fn events(
     }
 }
 
+/// The ground that burns. It lies below all else, so it is drawn first.
+fn burning(battle: Option<Res<Battle>>, mut canvas: ResMut<Canvas>, mut fx: ResMut<Effects>, time: Res<Time>) {
+    let Some(b) = battle else { return };
+    let going = !b.paused && b.sim.phase == Phase::Fighting;
+    fire::ground::burns(&mut canvas, &mut fx, &b.sim.setup.map, &b.sim.zones, time.elapsed_secs(), time.delta_secs(), going);
+}
+
 /// What goes on all the time: beams, flames, clouds, health.
 fn draw(
     battle: Option<Res<Battle>>,
@@ -1370,20 +1378,8 @@ fn draw(
         }
     }
 
-    for z in &sim.zones {
-        if z.harm == Harm::Toxin {
-            fire::toxin::lies(&mut canvas, &mut fx, map, z, now, dt, going);
-            continue;
-        }
-        let at = world(z.at, height(map.cell(game3_sim::hex::Hex::at(z.at))) + 0.03);
-        let part = (z.left / z.whole).clamp(0.0, 1.0);
-        let strong = (part * 4.0).min(1.0) * ((1.0 - part) * 8.0).min(1.0);
-        canvas.pool(true, at, z.radius * 1.2, FIRE * 0.35 * strong);
-        if going && fx.chance() < dt * 26.0 * z.radius {
-            let way = fx.any();
-            let at = at + Vec3::new(way.x, 0.0, way.z) * z.radius * 0.75;
-            fx.lick(at, 0.30);
-        }
+    for z in sim.zones.iter().filter(|z| z.harm == Harm::Toxin) {
+        fire::toxin::lies(&mut canvas, &mut fx, map, z, now, dt, going);
     }
 
     // what is still in the air when it is all over is not left hanging there
@@ -1501,7 +1497,20 @@ fn draw(
 pub fn plugin(app: &mut App) {
     app.init_resource::<Shown>().add_systems(
         Update,
-        (furnish, towers, aim::turns, aim::finds, turning, creatures.before(Dead), dress::wear, freeze, others, events, draw.after(Dead))
+        (
+            furnish,
+            towers,
+            aim::turns,
+            aim::finds,
+            turning,
+            creatures.before(Dead),
+            dress::wear,
+            freeze,
+            burning,
+            others,
+            events,
+            draw.after(Dead),
+        )
             .chain()
             .after(Advance),
     );

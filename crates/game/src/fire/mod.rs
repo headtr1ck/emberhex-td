@@ -20,6 +20,7 @@ pub mod cryo;
 pub mod drones;
 pub mod flak;
 pub mod flamer;
+pub mod ground;
 pub mod laser;
 pub mod minelayer;
 pub mod mortar;
@@ -103,6 +104,8 @@ pub struct Landed {
     pub make: Make,
     pub at: Pos,
     pub high: bool,
+    /// How high the ground is there.
+    pub low: f32,
     /// Which way it flew.
     pub way: Vec3,
     pub mine: bool,

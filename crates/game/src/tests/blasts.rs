@@ -7,12 +7,13 @@ use game3_sim::sim::Event;
 
 use super::field::*;
 use super::game::*;
-use super::guns::{alone, forms};
+use super::guns::{alone, drawn, forms};
 use super::tubes::{flying, range};
 use crate::aim::FLIES;
 use crate::battle::Battle;
 use crate::board::world;
 use crate::effects::Effects;
+use crate::fire::ground::Floor;
 use crate::fire::minelayer::{self, Laid};
 use crate::fire::smoke::{self, Strand, Trail};
 use crate::fire::{Landed, Make, lands, mortar, rockets};
@@ -25,7 +26,7 @@ fn make(kind: Tower, level: u8, form: u8) -> Make {
 }
 
 fn landed(make: Make, high: bool) -> Landed {
-    Landed { make, at: Pos::default(), high, way: Vec3::new(0.6, -0.8, 0.0), mine: make.kind == Tower::Minelayer }
+    Landed { make, at: Pos::default(), high, low: 0.0, way: Vec3::new(0.6, -0.8, 0.0), mine: make.kind == Tower::Minelayer }
 }
 
 #[test]
@@ -190,4 +191,33 @@ fn many_blasts_at_once_hold_back_their_light() {
         costs.push(fx.bits() - before);
     }
     assert!(costs.windows(2).all(|c| c[1] <= c[0]) && costs[0] == 10 && costs[79] == 4, "{costs:?}");
+}
+
+#[test]
+fn lava_lies_where_something_molten_fell_and_flames_where_a_rocket_did() {
+    let all = [
+        (Tower::Mortar, TOP, 2, Floor::Lava),
+        (Tower::Mortar, LAST, ending(2, 0), Floor::Boiling),
+        (Tower::Rockets, LAST, ending(2, 0), Floor::Carpet),
+    ];
+    for (kind, level, form, floor) in all {
+        let mut g = alone(kind, level, form);
+        let before = drawn(&mut g);
+        send(&mut g, &[(Enemy::Crawler, 40)]);
+        g.until("ground that burns", |g| !g.get::<Battle>().sim.zones.is_empty());
+        assert_eq!(Floor::of(&g.get::<Battle>().sim.zones[0]), floor);
+        let mut most = 0;
+        for _ in 0..40 {
+            g.seconds(0.1);
+            most = most.max(drawn(&mut g));
+        }
+        assert!(most > before + 300 && most < before + 9000, "{floor:?}: {most} corners, {before} before");
+        // it goes on in a pause, but nothing new comes up from it
+        g.change::<Battle>().paused = true;
+        g.seconds(3.0);
+        assert_eq!(g.get::<Effects>().bits(), 0);
+        g.change::<Battle>().paused = false;
+        g.change::<Battle>().sim.creatures.clear();
+        g.until("the end of it", |g| g.get::<Battle>().sim.zones.is_empty());
+    }
 }
