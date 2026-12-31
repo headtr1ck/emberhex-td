@@ -5,6 +5,12 @@ that of its release.
 
 ## Unreleased
 
+### New
+
+- **The fallen stay on the field.** Creatures are thrown by what kills them, tumble, go limp and lie
+  where they come to rest: charred, frozen or molten, down a step or a shaft. When the next wave
+  comes they crumble to ash.
+
 ## 0.1.9 - 2026-12-31
 
 ### New
