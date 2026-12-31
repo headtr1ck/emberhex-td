@@ -10,8 +10,8 @@
 //! that tower had done it, or `kill lance`, `until COL ROW` waits until one is at a hex, `weak` leaves none of them any
 //! health, `strike COL ROW N` the lance's fireball in its Nth shape, `look COL ROW FAR DOWN` looks at a hex
 //! from close by (so many degrees down, or as usual), `skip N` lets N seconds of the game go by at once, `fired` waits until a tower fires
-//! and `bursts` for a blast, `hold N` lets nobody move for so long,
 //! `room N` opens the workshop in one of its three rooms,
+//! and `bursts` for a blast, `nearly N` until one has only N seconds left to its next shot, `hold N` lets nobody move for so long,
 //! `fps` prints how fast it runs, and with `GAME3_FAST` how long the graphics chip needs for each step.
 //! `GAME3_SIZE=1280x2856` gives the window that size.
 
@@ -331,6 +331,12 @@ fn play(
             let is = |e: &Event| if words[0] == "fired" { fires(e) } else { matches!(e, Event::Burst { .. }) };
             let drones = |b: &Battle| words[0] == "fired" && b.sim.drones.iter().any(|d| d.shot);
             if !battle.is_some_and(|b| b.events.iter().any(is) || drones(&b)) {
+                script.lines.push_front(line);
+            }
+        }
+        // and from before it: so many seconds are left until a tower fires at somebody
+        "nearly" => {
+            if !battle.is_some_and(|b| b.sim.towers.iter().any(|t| b.sim.sees(t) && t.waits() <= number(1))) {
                 script.lines.push_front(line);
             }
         }

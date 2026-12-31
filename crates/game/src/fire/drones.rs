@@ -39,6 +39,12 @@ fn style(sim: &Sim, d: &Drone) -> Style {
     }
 }
 
+/// How far from whoever it shoots at a drone is seen at least. (The rules have it closer, where health bars and
+/// creatures would hide it and all it does.) Those that drop bombs hover right above.
+pub fn keeps(sim: &Sim, d: &Drone) -> f32 {
+    if style(sim, d) == Style::Bombers { 0.0 } else { 1.0 }
+}
+
 /// How much of its way down a bomb has behind it, when it goes off in so many seconds.
 fn fallen(waits: f32) -> f32 {
     let part = 1.0 - (waits / FALLS).clamp(0.0, 1.0);
@@ -94,16 +100,17 @@ fn bomb(canvas: &mut Canvas, from: Vec3, to: Vec3, part: f32, big: f32) {
 
 /// `gun` is where the middle of its two guns ends, and points where they do.
 pub fn fires(fx: &mut Effects, sim: &Sim, d: &Drone, gun: Transform, to: Vec3) {
+    let moves = Moves { id: d.id, first: gun.translation };
     let [left, right] = GUNS.map(|g| gun * g);
     match style(sim, d) {
-        // one gun, then the other; from the second level on both at once, twice
-        Style::Plain(1) => needles(fx, [left, right], to, (0.30, 0.095, 0.085)),
-        Style::Plain(2) => darts(fx, [left, right], to, 0.30, 2),
-        Style::Plain(_) => braid(fx, [left, right], to),
+        // one gun, and the other the next time; from the second level on both at once, twice
+        Style::Plain(1) => tracers(fx, &[if luck(sim.ticks + d.id) < 0.5 { left } else { right }], moves, to, 1),
+        Style::Plain(2) => tracers(fx, &[left, right], moves, to, 2),
+        Style::Plain(_) => braid(fx, [left, right], moves, to),
         Style::Swarm => {
-            // one gun after the other: a needle each
+            // one gun after the other, again and again
             let guns = if luck(sim.ticks + d.id) < 0.5 { [left, right] } else { [right, left] };
-            needles(fx, guns, to, (0.34, 0.06, 0.05));
+            stings(fx, guns, moves, to);
         }
         Style::Hunters => harpoon(fx, left.lerp(right, 0.5), to),
         // (its bomb goes off by itself: see `bombed`)
@@ -152,17 +159,18 @@ pub fn bombed(fx: &mut Effects, at: Vec3, radius: f32) {
     }
 }
 
-/// A dart: it swells towards its head and ends in a point.
-fn dart(canvas: &mut Canvas, from: Vec3, to: Vec3, part: f32, long: f32, width: f32) {
-    let whole = from.distance(to).max(0.01);
-    let (tail, tip) = (from.lerp(to, (part - long / whole).max(0.0)), from.lerp(to, part));
-    // (one that has not quite left the gun is as slim as it is short)
-    let width = width * (tail.distance(tip) / long).min(1.0);
-    const N: usize = 7;
-    canvas.glow(N, |i| {
-        let x = i as f32 / N as f32;
-        (tail.lerp(tip, x), width * 2.1 * x * (1.0 - x * x * x), MINT.mix(&PALE, x * x) * (0.4 + 3.2 * x))
-    });
+/// It flies on while it fires: what leaves its guns a moment later leaves from where they are by then.
+#[derive(Clone, Copy)]
+struct Moves {
+    id: u32,
+    first: Vec3,
+}
+
+impl Moves {
+    /// How far they are now from where they were at first.
+    fn now(self, canvas: &Canvas) -> Vec3 {
+        canvas.there.get(&self.id).map_or(Vec3::ZERO, |at| *at - self.first)
+    }
 }
 
 fn hit(fx: &mut Effects, at: Vec3, big: f32) {
@@ -171,50 +179,118 @@ fn hit(fx: &mut Effects, at: Vec3, big: f32) {
     fx.sparks(at, 1, 1.2, MINT);
 }
 
-fn darts(fx: &mut Effects, guns: [Vec3; 2], to: Vec3, long: f32, volleys: usize) {
-    const NEXT: f32 = 0.075;
-    let (side, _) = round((to - guns[0]).normalize_or(Vec3::NEG_Z));
-    let time = guns[0].distance(to) / FAST;
-    let life = time + NEXT * (volleys - 1) as f32;
+/// Fire at the end of a gun: a tongue ahead, and a star that one sees from far above too.
+fn flares(canvas: &mut Canvas, gun: Vec3, way: Vec3, age: f32, big: f32) {
+    let there = way::fades(age, 0.07);
+    if there > 0.0 {
+        canvas.taper(gun - way * 0.07, gun + way * 0.24 * big, (0.11 * big, 0.0), PALE * (3.4 * there), MINT * (1.6 * there));
+        canvas.stamp(true, Look::Star, gun, 0.13 * big, 0.6, MINT.mix(&PALE, 0.6) * (2.8 * there));
+    }
+}
+
+/// Levels 1 and 2: a tracer out of each of these guns, `volleys` times. It draws a line from the gun to whoever it is
+/// for, and that is still seen for a moment. One pricks; two go in side by side and tear a cross.
+fn tracers(fx: &mut Effects, guns: &[Vec3], moves: Moves, to: Vec3, volleys: usize) {
+    const NEXT: f32 = 0.085;
+    const STAYS: f32 = 0.15;
+    let guns = guns.to_vec();
+    let way = (to - guns[0]).normalize_or(Vec3::NEG_Z);
+    let (side, _) = round(way);
+    let whole = guns[0].distance(to);
+    let time = whole / FAST;
+    let life = time + STAYS + NEXT * (volleys - 1) as f32;
+    let two = guns.len() > 1;
+    let mut left_at = vec![None; volleys];
     fx.show(life, move |canvas, part| {
-        for v in 0..volleys {
-            let since = part * life - NEXT * v as f32;
-            for (x, gun) in [-0.05, 0.05].into_iter().zip(guns) {
-                if (0.0..time).contains(&since) {
-                    dart(canvas, gun, to + side * x, since / time, long, 0.085);
+        let moved = moves.now(canvas);
+        for (v, left_at) in left_at.iter_mut().enumerate() {
+            let age = part * life - NEXT * v as f32;
+            if age < 0.0 {
+                continue;
+            }
+            let then = *left_at.get_or_insert(moved);
+            let on = (age / time).min(1.0);
+            let left = way::fades((age - time).max(0.0), STAYS);
+            for (n, gun) in guns.iter().enumerate() {
+                flares(canvas, *gun + moved, way, age, if two { 0.75 } else { 1.0 });
+                let gun = *gun + then;
+                // (two part a little, or one would see only one)
+                let goal = to + side * if two { 0.09 * (n as f32 * 2.0 - 1.0) } else { 0.0 };
+                let at = |x: f32| gun.lerp(goal, x);
+                canvas.taper(at(0.0), at(on), (0.012, 0.045), MINT * (0.3 * left), MINT * (1.8 * left));
+                if on < 1.0 {
+                    let tail = (on - 0.55 / whole).max(0.0);
+                    let slim = if two { 0.085 } else { 0.11 };
+                    canvas.glow(8, |i| {
+                        let x = i as f32 / 8.0;
+                        (at(tail + (on - tail) * x), slim * x * (1.0 - x.powi(5)) * 1.6, MINT.mix(&PALE, x) * (0.6 + 3.4 * x))
+                    });
                 }
-                let blink = 1.0 - since / 0.045;
-                if since >= 0.0 && blink > 0.0 {
-                    canvas.spot(true, gun, 0.055, MINT * (2.2 * blink));
+            }
+            let there = way::fades(age - time, 0.13);
+            if there > 0.0 {
+                let far = 0.16 + 0.22 * way::bursts((age - time) / 0.10);
+                let light = MINT.mix(&PALE, there) * (3.0 * there);
+                if two {
+                    // through and out on the other side, one across the other
+                    for x in [-1.0, 1.0] {
+                        let half = (way.with_y(0.0).normalize_or(Vec3::X) + side * x * 0.9) * far;
+                        way::splinter(canvas, to + half, to - half * 0.7, 0.10, light);
+                    }
+                } else {
+                    way::fan(canvas, to, way, 3, 1.5, (far * 0.3, far + 0.10), 0.10, light);
                 }
             }
         }
     });
     for v in 0..volleys {
-        fx.after(time + NEXT * v as f32, move |fx| hit(fx, to + side * (v as f32 - 0.5) * 0.07, 1.0));
+        fx.after(time + NEXT * v as f32, move |fx| hit(fx, to, if two { 0.8 } else { 1.1 }));
     }
 }
 
-/// One dart after the other, so long and so wide, and so late.
-fn needles(fx: &mut Effects, guns: [Vec3; 2], to: Vec3, (long, wide, next): (f32, f32, f32)) {
-    let off = fx.any() * 0.06;
-    let time = guns[0].distance(to) / (FAST * 1.2);
-    let life = time + next;
+/// Swarm: five small stings, by turns from the left and the right gun. Each swings out to its own side, and all of
+/// them come together again in whoever they are for.
+fn stings(fx: &mut Effects, guns: [Vec3; 2], moves: Moves, to: Vec3) {
+    const NEXT: f32 = 0.032;
+    let way = (to - guns[0]).normalize_or(Vec3::NEG_Z);
+    let (side, up) = round(way);
+    let whole = guns[0].distance(to);
+    let time = whole / (FAST * 0.9);
+    let life = time + 4.0 * NEXT + 0.10;
+    // (which gun is on which side)
+    let first = (guns[0] - guns[1]).dot(side).signum();
+    let mut left_at = [None; 5];
     fx.show(life, move |canvas, part| {
-        for (n, gun) in guns.into_iter().enumerate() {
-            let since = part * life - next * n as f32;
-            if (0.0..time).contains(&since) {
-                dart(canvas, gun, to + off * (1.0 - 2.0 * n as f32), since / time, long, wide);
+        let moved = moves.now(canvas);
+        for n in 0..5 {
+            let age = part * life - NEXT * n as f32;
+            if age < 0.0 {
+                continue;
+            }
+            let (gun, x) = (guns[n % 2], if n % 2 == 0 { first } else { -first });
+            flares(canvas, gun + moved, way, age, 0.6);
+            let gun = gun + *left_at[n].get_or_insert(moved);
+            let bend = side * x * (0.16 + 0.03 * n as f32) + up * 0.05 * (n as f32 - 2.0);
+            let fly = way::Way { from: gun, to, bend, time, luck: 0.0 };
+            let on = age / time;
+            if (0.0..1.0).contains(&on) {
+                canvas.glow(6, |i| {
+                    let k = i as f32 / 6.0;
+                    let wide = 0.09 * (PI * k * k).sin().max(0.0);
+                    (fly.at((on - 0.30 / whole * (1.0 - k)).max(0.0)), wide, MINT.mix(&PALE, k * k) * (0.4 + 3.2 * k))
+                });
+            }
+            let there = way::fades(age - time, 0.10);
+            if there > 0.0 {
+                canvas.stamp(true, Look::Star, to + (side * x + up * (n as f32 - 2.0) * 0.6) * 0.08, 0.12, n as f32, PALE * (2.6 * there));
             }
         }
     });
-    for n in 0..2 {
-        fx.after(time + next * n as f32, move |fx| hit(fx, to + off * (1.0 - 2.0 * n as f32), 0.7));
-    }
+    fx.after(time, move |fx| hit(fx, to, 0.7));
 }
 
 /// Level 3: two darts that wind round each other, and the threads they leave behind them make a braid.
-fn braid(fx: &mut Effects, guns: [Vec3; 2], to: Vec3) {
+fn braid(fx: &mut Effects, guns: [Vec3; 2], moves: Moves, to: Vec3) {
     let from = guns[0].midpoint(guns[1]);
     let way = to - from;
     let (side, up) = round(way.normalize_or(Vec3::NEG_Z));
@@ -250,7 +326,7 @@ fn braid(fx: &mut Effects, guns: [Vec3; 2], to: Vec3) {
         }
         let blink = 1.0 - age / 0.05;
         if blink > 0.0 {
-            guns.iter().for_each(|g| canvas.spot(true, *g, 0.055, MINT * (2.2 * blink)));
+            guns.iter().for_each(|g| flares(canvas, *g + moves.now(canvas), way / whole, age, 0.9));
         }
     });
     fx.after(time, move |fx| hit(fx, to, 1.4));

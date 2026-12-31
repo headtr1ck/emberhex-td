@@ -268,7 +268,8 @@ crackling) fades slowly; the laser is one lasting beam whose colour is its heat;
 
 **What burns, freezes and boils** has a beginning and an end. A flamethrower builds up from the small flame at its
 mouth and dies back to it; a cryo emitter breathes out every three seconds, and frost grows over the ground behind
-the front of its breath; poison swells at the nozzle before it is shot. Their forms differ in shape and movement
+the front of its breath; poison swells at the nozzle before it is shot. A flame is drawn anew from its mouth in each frame, so that nothing of it
+stays behind when that turns, and is thinner where a creature stands behind it. Their forms differ in shape and movement
 first and in colour second. A relay stays faint, since it only helps: a rim of light at the foot of whoever is
 better for it, and a spark now and then.
 

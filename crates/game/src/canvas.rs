@@ -74,6 +74,8 @@ pub struct Canvas {
     pub signs: Sheet,
     /// Where everybody is now, by their ids, for what clings to them.
     pub there: HashMap<u32, Vec3>,
+    /// See `lying`.
+    lies: bool,
     eye: Vec3,
     right: Vec3,
     up: Vec3,
@@ -82,6 +84,24 @@ pub struct Canvas {
 impl Canvas {
     fn sheet(&mut self, light: bool) -> &mut Sheet {
         if light { &mut self.light } else { &mut self.cover }
+    }
+
+    /// What is drawn in there lies where it is, and what is before it hides it, as the barrel does the fire
+    /// inside. (Otherwise light is drawn nearer to the eye than it is, so that no rock cuts it off.)
+    pub fn lying(&mut self, draw: impl FnOnce(&mut Self)) {
+        self.lies = true;
+        draw(self);
+        self.lies = false;
+    }
+
+    /// Nearer to the eye it covers the same place in the picture.
+    fn near(&self, at: Vec3, by: f32) -> Vec3 {
+        if self.lies { at } else { self.behind(at, -by) }
+    }
+
+    /// The place so far behind that one as seen from the eye, or before it if that is less than 0.
+    pub fn behind(&self, at: Vec3, by: f32) -> Vec3 {
+        at + (at - self.eye).normalize_or_zero() * by
     }
 
     /// So far to the right and up, as it is seen from the eye.
@@ -94,6 +114,14 @@ impl Canvas {
         (self.right, self.up)
     }
 
+    /// How thick fire of that size may be there, up to 1: it is thin where somebody stands behind it, so that one sees them.
+    pub fn clear(&self, at: Vec3, size: f32) -> f32 {
+        let to = (self.eye - at).normalize_or_zero();
+        let beside = |c: &Vec3| (*c - at).reject_from_normalized(to).length();
+        let near = self.there.values().map(beside).fold(f32::MAX, f32::min);
+        if to == Vec3::ZERO { 1.0 } else { 0.35 + 0.65 * ((near - 0.08 - 0.5 * size) / 0.30).clamp(0.0, 1.0) }
+    }
+
     /// A face with sharp edges that stands in the field like any other thing: what is before it hides it.
     pub fn face(&mut self, light: bool, corners: [Vec3; 4], colours: [LinearRgba; 4]) {
         self.sheet(light).quad(corners, SOLID, colours);
@@ -103,7 +131,7 @@ impl Canvas {
     pub fn spot(&mut self, light: bool, at: Vec3, size: f32, colour: LinearRgba) {
         let (r, u) = (self.right * size, self.up * size);
         // pulled out of the ground, which would cut it off in a straight line
-        let at = at + (self.eye - at).normalize_or_zero() * size * 0.9;
+        let at = self.near(at, size * 0.9);
         self.sheet(light).quad([at - r - u, at + r - u, at + r + u, at - r + u], Look::Soft.corners(), [colour; 4]);
     }
 
@@ -113,11 +141,17 @@ impl Canvas {
         self.sheet(light).quad([at - r - u, at + r - u, at + r + u, at - r + u], Look::Soft.corners(), [colour; 4]);
     }
 
+    /// A soft spot as wide and as high as that, whichever way it is turned.
+    pub fn soft_face(&mut self, at: Vec3, wide: Vec3, high: Vec3, colour: LinearRgba) {
+        let at = self.near(at, 0.1);
+        self.light.quad([at - wide - high, at + wide - high, at + wide + high, at - wide + high], Look::Soft.corners(), [colour; 4]);
+    }
+
     /// A picture that faces the eye, turned.
     pub fn stamp(&mut self, light: bool, look: Look, at: Vec3, size: f32, turn: f32, colour: LinearRgba) {
         let (sin, cos) = turn.sin_cos();
         let (r, u) = ((self.right * cos + self.up * sin) * size, (self.up * cos - self.right * sin) * size);
-        let at = at + (self.eye - at).normalize_or_zero() * size * 0.9;
+        let at = self.near(at, size * 0.9);
         self.sheet(light).quad([at - r - u, at + r - u, at + r + u, at - r + u], look.corners(), [colour; 4]);
     }
 
@@ -146,15 +180,14 @@ impl Canvas {
             let way = flat.normalize_or(self.right);
             (r, u2) = (way * (size + flat.length()), way.cross(to.normalize_or_zero()) * size);
         }
-        let at = at + to.normalize_or_zero() * size * 0.9;
+        let at = self.near(at, size * 0.9);
         let uv = [[u, v + h], [u + w, v + h], [u + w, v], [u, v]];
         self.fire.quad([at - r - u2, at + r - u2, at + r + u2, at - r + u2], uv, [colour; 4]);
     }
 
     /// A line whose broad side faces the eye.
     pub fn line(&mut self, light: bool, a: Vec3, b: Vec3, width: f32, from: LinearRgba, to: LinearRgba) {
-        // nearer to the eye it covers the same place in the picture, but no rock cuts it off
-        let near = |p: Vec3| if light { p + (self.eye - p).normalize_or_zero() * 1.3 } else { p };
+        let near = |p: Vec3| if light { self.near(p, 1.3) } else { p };
         let (a, b) = (near(a), near(b));
         let side = (b - a).cross(self.eye - (a + b) * 0.5).normalize_or_zero() * width * 0.5;
         self.sheet(light).quad([a - side, b - side, b + side, a + side], BAND, [from, to, to, from]);
@@ -170,7 +203,7 @@ impl Canvas {
     pub fn glow(&mut self, n: usize, point: impl Fn(usize) -> (Vec3, f32, LinearRgba)) {
         let near = |i: usize| {
             let (p, width, colour) = point(i);
-            (p + (self.eye - p).normalize_or_zero() * 1.3, width, colour)
+            (self.near(p, 1.3), width, colour)
         };
         let all: Vec<_> = (0..=n).map(near).collect();
         let side = |i: usize| {
@@ -186,7 +219,7 @@ impl Canvas {
 
     /// Like a line, but it comes to a point.
     pub fn ray(&mut self, a: Vec3, b: Vec3, width: f32, colour: LinearRgba) {
-        let near = |p: Vec3| p + (self.eye - p).normalize_or_zero() * 1.3;
+        let near = |p: Vec3| self.near(p, 1.3);
         let (a, b) = (near(a), near(b));
         let side = (b - a).cross(self.eye - (a + b) * 0.5).normalize_or_zero() * width * 0.5;
         let out = LinearRgba::BLACK;
@@ -201,7 +234,7 @@ impl Canvas {
             let (at, wide, colour) = points[i];
             let along = points[(i + 1).min(last)].0 - points[i.saturating_sub(1)].0;
             let side = along.cross(self.eye - at).normalize_or_zero() * wide * 0.5;
-            let at = if light { at + (self.eye - at).normalize_or_zero() * 1.3 } else { at };
+            let at = if light { self.near(at, 1.3) } else { at };
             (at - side, at + side, colour)
         };
         let edges: Vec<_> = (0..points.len()).map(edge).collect();
@@ -352,4 +385,19 @@ pub fn plugin(app: &mut App) {
         .add_systems(Startup, setup)
         .add_systems(PreUpdate, look)
         .add_systems(PostUpdate, show.before(bevy::asset::AssetEventSystems));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fire_is_thin_where_somebody_stands_behind_it() {
+        let mut canvas = Canvas { eye: Vec3::Y * 10.0, ..default() };
+        assert_eq!(canvas.clear(Vec3::Y, 0.2), 1.0, "nobody is there");
+        canvas.there.insert(1, Vec3::ZERO);
+        let thick = |x: f32| canvas.clear(Vec3::new(x, 0.5, 0.0), 0.2);
+        assert_eq!((thick(0.0), thick(2.0)), (0.35, 1.0));
+        assert!(thick(0.0) < thick(0.3) && thick(0.3) < thick(2.0));
+    }
 }

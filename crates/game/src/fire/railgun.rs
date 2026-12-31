@@ -38,10 +38,20 @@ fn style(t: &Built) -> Style {
     }
 }
 
+/// So long it loads for a shot if it fires every `every` seconds.
+fn loads(every: f32) -> f32 {
+    (every * 0.62).min(0.95)
+}
+
+/// And so long what a shot leaves in the air may be seen, at `most`: it is gone before the next one loads.
+fn rests(every: f32, most: f32) -> f32 {
+    (every - loads(every)).min(most)
+}
+
 /// How far it is loaded, from 0 to 1, when it fires every `every` seconds and has to wait so long still.
 /// The first part of the time it only cools.
 fn loaded(waits: f32, every: f32) -> f32 {
-    1.0 - (waits / (every * 0.62).min(0.95)).clamp(0.0, 1.0)
+    1.0 - (waits / loads(every)).clamp(0.0, 1.0)
 }
 
 /// Its rails between two shots: they cool, and load for the next one from back to front.
@@ -147,15 +157,17 @@ pub fn fires(fx: &mut Effects, b: &Battle, t: &Built, from: Vec3, guns: &[Vec3],
     // (it jumps back at once, and the beam still comes out of it)
     let mouth = from;
     let from = from - way * 0.09;
+    let rests = |most: f32| rests(1.0 / t.stats.rate, most);
     match style {
         Style::Twin => {
             let far = |a: &&Vec3, b: &&Vec3| a.distance(mouth).total_cmp(&b.distance(mouth));
-            twins(fx, from, guns.iter().max_by(far).copied().unwrap_or(mouth) - way * 0.09, to);
+            twins(fx, from, guns.iter().max_by(far).copied().unwrap_or(mouth) - way * 0.09, to, rests(0.55));
         }
-        Style::Breaker => cracks(fx, from, to),
-        Style::Plain(3) => drill(fx, from, to),
-        Style::Plain(level) => needle(fx, from, to, 0.10 + 0.02 * f32::from(level), level > 1),
-        Style::Lance => spear(fx, from, to),
+        Style::Breaker => cracks(fx, from, to, rests(0.62)),
+        Style::Plain(1) => needle(fx, from, to, 0.12, rests(0.58)),
+        Style::Plain(2) => wake(fx, from, to, rests(0.66)),
+        Style::Plain(_) => drill(fx, from, to, rests(0.8)),
+        Style::Lance => spear(fx, from, to, rests(1.1)),
     }
 
     // the mouth: a star, and the blast to both sides of it
@@ -233,21 +245,15 @@ fn core(canvas: &mut Canvas, from: Vec3, to: Vec3, wide: f32, age: f32) {
     canvas.glow(pieces, |i| (from.lerp(to, on(i)), w(on(i)) * 0.8, WHITE * (3.2 * there(on(i)))));
 }
 
-/// Levels 1 and 2: a needle, which breaks into a string of glowing beads that shrink, sink and go out from the mouth
-/// on. Level 2 has a thread that winds round them.
-fn needle(fx: &mut Effects, from: Vec3, to: Vec3, wide: f32, thread: bool) {
+/// Level 1: a needle, which breaks into a string of glowing beads that shrink, sink and go out from the mouth on.
+fn needle(fx: &mut Effects, from: Vec3, to: Vec3, wide: f32, life: f32) {
     let (long, way) = (from.distance(to), (to - from).normalize_or(Vec3::NEG_Z));
     let (side, up) = round(way);
-    let (phase, seed) = (fx.chance() * TAU, (fx.chance() * 1000.0) as u32);
+    let seed = (fx.chance() * 1000.0) as u32;
     let beads = (long * 3.4) as usize + 2;
-    let life = if thread { 0.70 } else { 0.58 };
     fx.show(life, move |canvas, part| {
         let age = part * life;
         core(canvas, from, to, wide, age);
-        if thread {
-            let strand = Strand { from, way, side, up, phase: phase + age * 1.6, turns: 1.15 };
-            unwinds(canvas, &strand, long, (0.05, 0.05 + 0.5 * wide), (age, part), 0.04, GOLD, seed);
-        }
         for k in 0..beads {
             let any = |n: usize| luck(seed + (k * 7 + n) as u32);
             let x = (k as f32 + 0.5) / beads as f32;
@@ -264,6 +270,46 @@ fn needle(fx: &mut Effects, from: Vec3, to: Vec3, wide: f32, thread: bool) {
             canvas.taper(at - half, at, (0.0, big), colour * (1.6 * left), colour * (2.2 * left));
             canvas.taper(at, at + half, (big, 0.0), colour * (2.2 * left), colour * (1.6 * left));
             canvas.spot(true, at, big * 0.42, WHITE * (2.4 * left * left));
+        }
+    });
+}
+
+/// How far to the side the bow wave has come `age` seconds after the shot, at `x` of its way: like that of a ship it
+/// begins at a point, and it ends in one.
+fn parted(age: f32, x: f32) -> f32 {
+    let since = (age - 0.05 * x).max(0.0);
+    // (it leaves the mouth in a soft bend)
+    let begun = (x * 2.6).min(1.0);
+    (1.0 - (-since * 5.5).exp()) * (1.0 - x).powf(0.7) * begun * begun * (3.0 - 2.0 * begun)
+}
+
+/// Level 2: a thick bolt that ploughs through the air, and a bow wave that runs off to both sides of its way, with
+/// a second one behind it.
+fn wake(fx: &mut Effects, from: Vec3, to: Vec3, life: f32) {
+    let (long, way) = (from.distance(to), (to - from).normalize_or(Vec3::NEG_Z));
+    let side = round(way).0;
+    let steps = (long * 7.0) as usize + 6;
+    fx.show(life, move |canvas, part| {
+        let age = part * life;
+        core(canvas, from, to, 0.17, age);
+        for (late, far, strong) in [(0.0, 0.62, 1.0), (0.07, 0.36, 0.65)] {
+            let left = strong * (1.0 - part).powf(1.4) * ((age - late) / 0.04).clamp(0.0, 1.0);
+            for out in [-1.0, 1.0] {
+                let point = |i: usize| {
+                    let x = i as f32 / steps as f32;
+                    let off = far * parted(age - late, x);
+                    // (it lags behind the shot, and small waves run along it)
+                    let ripple = 0.025 * (x * long * 7.0 - age * 26.0).sin() * (off * 5.0).min(1.0);
+                    from.lerp(to, x) + side * out * (off + ripple) - way * (off * 0.45).min(x * long)
+                };
+                let light = |i: usize| {
+                    let x = i as f32 / steps as f32;
+                    GOLD.mix(&COPPER, part) * (2.4 * left * (x * 8.0).min(1.0) * (1.0 - 0.5 * x))
+                };
+                let wide = |i: usize| (0.03 + 0.05 * strong) * (1.0 - 0.6 * i as f32 / steps as f32);
+                canvas.glow(steps, |i| (point(i), wide(i) * 1.7, light(i) * 0.45));
+                canvas.glow(steps, |i| (point(i), wide(i) * 0.6, light(i)));
+            }
         }
     });
 }
@@ -297,11 +343,10 @@ fn unwinds(
 }
 
 /// Level 3: a drill. Three strands wound tightly round a thin core bore through the air, turn on, and spring apart.
-fn drill(fx: &mut Effects, from: Vec3, to: Vec3) {
+fn drill(fx: &mut Effects, from: Vec3, to: Vec3, life: f32) {
     let (long, way) = (from.distance(to), (to - from).normalize_or(Vec3::NEG_Z));
     let (side, up) = round(way);
     let (phase, seed) = (fx.chance() * TAU, (fx.chance() * 1000.0) as u32);
-    let life = 0.8;
     fx.show(life, move |canvas, part| {
         let age = part * life;
         core(canvas, from, to, 0.10, age);
@@ -322,11 +367,10 @@ fn blade(x: f32) -> f32 {
 
 /// Lance: a blade of light as long as the field, with a guard at its hilt. The air parts before it to both sides,
 /// feather after feather, and a glowing wire stays where it went.
-fn spear(fx: &mut Effects, from: Vec3, to: Vec3) {
+fn spear(fx: &mut Effects, from: Vec3, to: Vec3, life: f32) {
     let (long, way) = (from.distance(to), (to - from).normalize_or(Vec3::NEG_Z));
     let side = round(way).0;
     let feathers = (long * 2.2) as usize + 2;
-    let life = 1.1;
     fx.show(life, move |canvas, part| {
         let age = part * life;
         let n = (long * 2.5) as usize + 8;
@@ -390,14 +434,13 @@ fn finds(on: f32) -> f32 {
 }
 
 /// Twin Rails: a strand from each of its guns, gold and copper, which find each other and wind on together.
-fn twins(fx: &mut Effects, from: Vec3, other: Vec3, to: Vec3) {
+fn twins(fx: &mut Effects, from: Vec3, other: Vec3, to: Vec3, life: f32) {
     let start = from.midpoint(other);
     let (long, way) = (start.distance(to), (to - start).normalize_or(Vec3::NEG_Z));
     let (side, up) = round(way);
     // the one on the left begins its turn on the left, and they meet where that brings them together
     let phase = if (from - start).dot(side) > 0.0 { 0.0 } else { PI };
     fx.bit(Bit { at: other, life: 0.12, size: (0.28, 0.08), colour: COPPER * 3.0, look: Look::Star, ..default() });
-    let life = 0.55;
     fx.show(life, move |canvas, part| {
         let age = part * life;
         let steps = (long * 14.0) as usize + 4;
@@ -422,7 +465,7 @@ fn twins(fx: &mut Effects, from: Vec3, other: Vec3, to: Vec3) {
 }
 
 /// Breaker: the air itself breaks along its way. The cracks hang there for a moment, and then the pieces fall apart.
-fn cracks(fx: &mut Effects, from: Vec3, to: Vec3) {
+fn cracks(fx: &mut Effects, from: Vec3, to: Vec3, life: f32) {
     let (long, way) = (from.distance(to), (to - from).normalize_or(Vec3::NEG_Z));
     let (side, up) = round(way);
     let steps = (long * 2.6) as usize + 2;
@@ -449,7 +492,6 @@ fn cracks(fx: &mut Effects, from: Vec3, to: Vec3) {
         }
         last = next;
     }
-    let life = 0.62;
     fx.show(life, move |canvas, part| {
         let age = part * life;
         let loose = ((age - 0.20) / (life - 0.20)).max(0.0);
@@ -491,6 +533,21 @@ mod tests {
             let half = loaded(every * 0.2, every);
             assert!(half > 0.0 && half < loaded(every * 0.1, every));
         }
+    }
+
+    #[test]
+    fn a_shot_is_gone_before_the_next_one_loads() {
+        for every in [2.0, 0.95, 0.4] {
+            assert!(rests(every, 5.0) <= every - loads(every) && rests(every, 5.0) > 0.0);
+            assert_eq!(loaded(every - rests(every, 5.0), every), 0.0);
+        }
+        assert_eq!(rests(2.0, 0.5), 0.5);
+    }
+
+    #[test]
+    fn a_bow_wave_begins_at_a_point_and_runs_off() {
+        assert_eq!((parted(0.3, 0.0), parted(0.3, 1.0), parted(-0.1, 0.5)), (0.0, 0.0, 0.0));
+        assert!(parted(0.3, 0.3) > parted(0.1, 0.3) && parted(0.3, 0.3) > parted(0.3, 0.8));
     }
 
     #[test]

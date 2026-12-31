@@ -114,3 +114,12 @@ fn a_script_sends_one_kind_and_waits_for_a_shot_and_a_blast() {
     assert!(!sim.shots.is_empty());
     g.until("the blast", |g| speed(g) == 0.25);
 }
+
+#[test]
+fn a_script_waits_until_just_before_a_shot() {
+    let mut g = told("level 1; wait 0.3; put railgun 5 8 1 0; crowd 2 0; fired; nearly 0.3; slow 0.5", &veteran(5));
+    g.until("the time before the next shot", |g| g.get::<Time<Virtual>>().relative_speed() == 0.5);
+    let sim = &g.get::<Battle>().sim;
+    let t = &sim.towers[0];
+    assert!(sim.sees(t) && t.waits() <= 0.3 && t.waits() > 0.0, "{}", t.waits());
+}

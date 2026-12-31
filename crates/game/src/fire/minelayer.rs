@@ -8,6 +8,7 @@ use game3_sim::kinds::*;
 use game3_sim::sim::Mine;
 
 use super::smoke::{self, EARTH, HOT};
+use super::way::fades;
 use super::{Landed, Make, mortar};
 use crate::aim;
 use crate::board::world;
@@ -24,7 +25,7 @@ const RIME: LinearRgba = LinearRgba::new(0.50, 0.78, 0.95, 0.26);
 /// Seconds from where it is first seen until it is armed: thrown, or a bomb that stays where it fell. And the
 /// part of the first that it flies.
 const WHOLE: (f32, f32) = (aim::FLIES, 0.3);
-const FLIES: f32 = 0.70;
+const FLIES: f32 = 0.76;
 
 /// What is known of a mine since it was first seen.
 pub struct Laid {
@@ -57,6 +58,10 @@ fn body(make: &Make) -> (f32, f32) {
     }
 }
 
+fn heavy(make: &Make) -> bool {
+    (make.kind, make.path) == (Tower::Minelayer, Some(0))
+}
+
 impl Laid {
     pub fn new(make: Make, from: Option<Vec3>, at: Vec3) -> Self {
         Self { make, at, from, stage: 0 }
@@ -69,7 +74,9 @@ impl Laid {
 
     /// Where it is on its arc.
     fn arc(&self, from: Vec3, part: f32) -> Vec3 {
-        from.lerp(self.at, part) + Vec3::Y * (4.0 * part * (1.0 - part) * (0.45 + 0.12 * from.distance(self.at)))
+        // (a throw, not a drop: the heavy ones go up highest, or they would seem to weigh nothing)
+        let (least, more) = if heavy(&self.make) { (0.95, 0.20) } else { (0.62, 0.16) };
+        from.lerp(self.at, part) + Vec3::Y * (4.0 * part * (1.0 - part) * (least + more * from.distance(self.at)))
     }
 
     /// How it is seen so many seconds before it is armed.
@@ -79,8 +86,11 @@ impl Laid {
         let heading = Quat::from_rotation_y((self.at.x * 7.0 + self.at.z * 3.0) % TAU);
         // on the ground it screws itself in, a little deeper than it will lie
         let dug = self.from.map_or(part, |_| ((part - FLIES) / (1.0 - FLIES)).clamp(0.0, 1.0));
-        let still = Transform::from_translation(self.at + Vec3::Y * (0.05 * (1.0 - dug) - 0.02 * (dug * PI).sin()))
-            .with_rotation(heading * Quat::from_rotation_y((1.0 - dug) * (1.0 - dug) * 4.0))
+        // (a heavy one comes down hard: it hops once, rocks, and lies there)
+        let (hop, rocks, spins) = if heavy(&self.make) { (0.10, 0.30, 0.6) } else { (-0.02, 0.0, 4.0) };
+        let rock = Quat::from_rotation_x(rocks * (1.0 - dug) * (dug * 9.0).sin());
+        let still = Transform::from_translation(self.at + Vec3::Y * (0.05 * (1.0 - dug) + hop * (dug * PI).sin()))
+            .with_rotation(heading * Quat::from_rotation_y((1.0 - dug) * (1.0 - dug) * spins) * rock)
             .with_scale(Vec3::splat(size));
         let Some(from) = self.from.filter(|_| part < FLIES) else { return still };
         let flown = part / FLIES;
@@ -97,17 +107,42 @@ impl Laid {
         let size = body(&self.make).0;
         if let Some(from) = self.from {
             let flown = part / FLIES;
-            for n in 1..=9 {
-                let dot = n as f32 / 10.0;
-                let ago = flown - dot;
-                if ago > 0.0 && ago < 0.62 {
-                    let left = 1.0 - ago / 0.62;
-                    canvas.spot(true, self.arc(from, dot), 0.095 * size.sqrt() * (0.4 + 0.6 * left), light * (2.6 * left));
-                }
-            }
             if flown < 1.0 {
-                canvas.spot(true, self.arc(from, flown), 0.17 * size, light * 0.30);
+                // its shadow waits where it will come down, and gets larger and darker
+                let dark = LinearRgba::new(0.0, 0.0, 0.0, 0.20 + 0.50 * flown);
+                canvas.pool(false, self.at + Vec3::Y * 0.02, size * (0.14 + 0.20 * flown), dark);
             }
+            // what it leaves in the air lies behind it, and so does its glow
+            canvas.lying(|canvas| {
+                // (all of it farther away than the mine, or it would cut through that)
+                let tail = |i: usize| self.arc(from, (flown - 0.05 - 0.34 * i as f32 / 8.0).clamp(0.0, 1.0));
+                let tail: Vec<Vec3> = (0..=8).map(|i| canvas.behind(tail(i), 0.22 * size)).collect();
+                // (all of that is gone when it is armed)
+                let ends = (1.0 / FLIES - flown).clamp(0.0, 0.25) * 4.0;
+                if ends > 0.0 {
+                    canvas.glow(8, |i| {
+                        let k = i as f32 / 8.0;
+                        (tail[i], 0.15 * size * (1.0 - k) * (8.0 * k).min(1.0), light * (1.5 * (1.0 - k) * ends))
+                    });
+                }
+                for n in 1..=9 {
+                    let dot = n as f32 / 10.0;
+                    let ago = flown - dot;
+                    if ago > 0.12 && ago < 0.62 {
+                        let left = 1.0 - ago / 0.62;
+                        // (dashes, pointed at both ends)
+                        let (back, front) = (self.arc(from, dot - 0.03), self.arc(from, dot + 0.02));
+                        let (middle, wide) = (back.lerp(front, 0.6), 0.09 * size.sqrt() * (0.4 + 0.6 * left));
+                        let light = light * (2.6 * left * ends);
+                        canvas.taper(back, middle, (0.0, wide), light * 0.4, light);
+                        canvas.taper(middle, front, (wide, 0.0), light, light);
+                    }
+                }
+                if flown < 1.0 {
+                    let behind = canvas.behind(self.arc(from, flown), 0.22 * size);
+                    canvas.spot(true, behind, 0.24 * size, light * (0.8 * ((1.0 - flown) * 4.0).min(1.0)));
+                }
+            });
         }
         let close = ((part - FLIES) / (1.0 - FLIES)).clamp(0.0, 1.0);
         if close > 0.0 && close < 1.0 {
@@ -137,8 +172,15 @@ impl Laid {
                 fx.mark(Look::Soot, self.at, 0.36, RIME, 1.6);
                 smoke::blown(fx, self.at + Vec3::Y * 0.05, Vec3::Y * 0.12, 2, 0.20, LinearRgba::new(0.62, 0.76, 0.86, 0.35));
                 fx.shards(self.at, 3, 1.4, 0.035, LinearRgba::new(0.62, 0.80, 0.90, 0.9));
+            } else if heavy(&self.make) {
+                // one hears it: the ground gives way, and dust rolls off to all sides
+                smoke::earth(fx, self.at, 0.55, 0.50, 9, EARTH);
+                smoke::dust(fx, self.at, 0.70, 9, EARTH.with_alpha(0.55));
+                smoke::shock(fx, self.at, 0.75, HOT * 0.7, 0.24);
+                fx.mark(Look::Soot, self.at, 0.42, LinearRgba::new(0.02, 0.014, 0.014, 0.7), 3.0);
             } else {
-                smoke::earth(fx, self.at, 0.20 * size, 0.24 * size, 5, EARTH);
+                smoke::earth(fx, self.at, 0.28 * size, 0.30 * size, 6, EARTH);
+                smoke::dust(fx, self.at, 0.34 * size, 4, EARTH.with_alpha(0.40));
                 smoke::blown(fx, self.at + Vec3::Y * 0.05, Vec3::Y * 0.10, 2, 0.17 * size, EARTH.with_alpha(0.45));
             }
         }
@@ -151,11 +193,31 @@ impl Laid {
     }
 }
 
-/// A mine is flicked out of there: a cough of a spring, not of powder.
+/// A mine is flung off its slip: a spring lets go, dust jumps off the rails, and sparks where it left them.
 pub fn fires(fx: &mut Effects, from: Vec3, to: Vec3, t: &Make) {
-    let way = (to - from).with_y(0.35).normalize_or_zero();
-    fx.ray(from, from + way * 0.34, 0.12, lamp(t) * 1.8, 0.10);
-    smoke::blown(fx, from, way * 0.14, 1, 0.13, smoke::WHITE.with_alpha(0.38));
+    let (size, light) = (body(t).0, lamp(t));
+    let way = (to - from).with_y(0.0).normalize_or_zero() + Vec3::Y * 0.9;
+    let (side, _) = super::round(way);
+    fx.show(0.15, move |canvas, part| {
+        let there = fades(part, 1.0);
+        canvas.lying(|canvas| {
+            for x in [-1.0, 1.0] {
+                let rail = from + side * x * 0.13 * size - way * 0.10;
+                canvas.tongue(rail, rail + way * 0.34 * size, 0.045 * size, light.mix(&HOT, 0.6) * (3.0 * there), light * (1.4 * there));
+            }
+        });
+    });
+    for x in [-1.0, 1.0] {
+        smoke::blown(
+            fx,
+            from - Vec3::Y * 0.08,
+            side * x * 0.16 * size,
+            if heavy(t) { 2 } else { 1 },
+            0.17 * size,
+            smoke::WHITE.with_alpha(0.42),
+        );
+    }
+    fx.sparks(from, if heavy(t) { 6 } else { 3 }, 1.8, light.mix(&HOT, 0.5));
 }
 
 /// How bright its lamp is now: each kind has its own beat.
