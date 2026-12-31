@@ -126,7 +126,7 @@ def death(t):
         "sack": (
             turned((0, 1, 0), shake - 0.35 * down) @ turned((1, 0, 0), 0.06 * down),
             (0, 0, -0.020 * down),
-            (1 + 0.26 * swell + shake * 0.4 - 0.52 * burst + 0.35 * math.sin(math.pi * burst), 1 + 0.20 * swell - 0.50 * burst + 0.25 * math.sin(math.pi * burst), 1 + 0.26 * swell - 0.98 * burst),
+            (1 + 0.26 * swell + shake * 0.4 - 0.96 * burst + 0.55 * math.sin(math.pi * burst), 1 + 0.20 * swell - 0.36 * burst + 0.15 * math.sin(math.pi * burst), 1 + 0.26 * swell - 1.02 * burst),
         ),
     }
     end = dict(pose)
