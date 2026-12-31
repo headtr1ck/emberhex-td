@@ -1,0 +1,85 @@
+"""Renders the portraits of all towers and creatures: small pictures for buttons and lists.
+
+flatpak run org.blender.Blender --background --python-exit-code 1 --python $PWD/tools/icons.py [-- id ...]
+"""
+import math
+import sys
+from pathlib import Path
+
+import bpy
+from mathutils import Vector
+
+ROOT = Path(__file__).resolve().parents[1]
+wanted = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+OUT = ROOT / "assets/icons"
+OUT.mkdir(exist_ok=True)
+SKIP = {"mine", "rocket", "nest", "drone"}
+
+for path in sorted((ROOT / "assets/models").glob("*.glb")):
+    if path.stem in SKIP or (wanted and path.stem not in wanted):
+        continue
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    bpy.ops.import_scene.gltf(filepath=str(path))
+    creature = any(o.type == "ARMATURE" for o in scene.objects)
+    for o in list(scene.objects):
+        # towers as they are when just built (bone shapes that the importer adds are no part of it)
+        up, name = o, ""
+        while up:
+            name += up.name + " "
+            up = up.parent
+        if any(f"level_{n}" in name for n in (2, 3, 4)) or o.name.startswith("Icosphere"):
+            o.hide_render = True
+    if creature:
+        for o in scene.objects:
+            if o.type == "ARMATURE":
+                walk = next((a for a in bpy.data.actions if a.name.startswith("walk")), None)
+                if walk:
+                    o.animation_data_create()
+                    for track in o.animation_data.nla_tracks:
+                        track.mute = True
+                    o.animation_data.action = walk
+                    if walk.slots:
+                        o.animation_data.action_slot = walk.slots[0]
+        scene.frame_set(4)
+    bpy.context.view_layer.update()
+    deps = bpy.context.evaluated_depsgraph_get()
+    points = []
+    for o in scene.objects:
+        if o.type == "MESH" and not o.hide_render:
+            e = o.evaluated_get(deps)
+            m = e.to_mesh()
+            step = max(1, len(m.vertices) // 800)
+            points += [e.matrix_world @ v.co for v in list(m.vertices)[::step]]
+    turn, tilt = math.radians(35), math.radians(34 if not creature else 42)
+    look = Vector((-math.sin(turn) * math.cos(tilt), -math.cos(turn) * math.cos(tilt), -math.sin(tilt)))
+    camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
+    scene.collection.objects.link(camera)
+    camera.rotation_euler = look.to_track_quat("-Z", "Y").to_euler()
+    right = camera.rotation_euler.to_matrix() @ Vector((1, 0, 0))
+    up = camera.rotation_euler.to_matrix() @ Vector((0, 1, 0))
+    xs, ys = [p.dot(right) for p in points], [p.dot(up) for p in points]
+    cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+    camera.data.type = "ORTHO"
+    camera.data.ortho_scale = max(max(xs) - min(xs), max(ys) - min(ys)) * 1.06
+    mid = sum(points, Vector()) / len(points)
+    camera.location = right * cx + up * cy + look * (mid.dot(look) - 10)
+    scene.camera = camera
+    for name, energy, way, colour in (("key", 4.5, (-0.5, -0.4, -1.0), (1, 0.96, 0.9)), ("fill", 1.8, (0.9, 0.3, -0.5), (0.6, 0.75, 1)), ("rim", 3.0, (0.1, -1.0, -0.4), (0.8, 0.7, 1))):
+        lamp = bpy.data.objects.new(name, bpy.data.lights.new(name, "SUN"))
+        lamp.data.energy, lamp.data.color = energy, colour
+        lamp.rotation_euler = Vector(way).to_track_quat("-Z", "Y").to_euler()
+        scene.collection.objects.link(lamp)
+    world = bpy.data.worlds.new("world")
+    scene.world = world
+    world.use_nodes = True
+    world.node_tree.nodes["Background"].inputs[0].default_value = (0.25, 0.25, 0.4, 1)
+    world.node_tree.nodes["Background"].inputs[1].default_value = 0.7
+    scene.render.engine = "CYCLES"
+    scene.cycles.samples = 48
+    scene.render.film_transparent = True
+    scene.render.resolution_x = scene.render.resolution_y = 192
+    scene.view_settings.view_transform = "Standard"
+    scene.render.image_settings.color_mode = "RGBA"
+    scene.render.filepath = str(OUT / f"{path.stem}.png")
+    bpy.ops.render.render(write_still=True)

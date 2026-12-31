@@ -1,0 +1,190 @@
+//! A mission being played: runs the rules at their own pace, whatever the screen does.
+
+use std::collections::HashMap;
+
+use bevy::prelude::*;
+use bevy::window::AppLifecycle;
+use game3_sim::bot::Bot;
+use game3_sim::hex::Pos;
+use game3_sim::kinds::{Enemy, Tower};
+use game3_sim::levels::{self, LEVELS, Level};
+use game3_sim::perks::Perks;
+use game3_sim::sim::{DT, Event, Phase, Sim};
+
+use crate::board::{self, OnField};
+use crate::effects::Effects;
+use crate::save::Progress;
+use crate::sound::Sounds;
+
+#[derive(Resource)]
+pub struct Battle {
+    pub sim: Sim,
+    pub level: usize,
+    pub paused: bool,
+    pub speed: u8,
+    pub loadout: Vec<Tower>,
+    /// Plays by itself, behind the menu.
+    pub demo: Option<Bot>,
+    /// How much of the next step has gone by.
+    pub part: f32,
+    /// Where creatures and drones were a step ago.
+    pub before: HashMap<u32, (Pos, Pos)>,
+    /// What happened since the last picture.
+    pub events: Vec<Event>,
+    /// Seconds since it was won or lost.
+    pub over: f32,
+    pub counted: bool,
+    pub boss: Option<(Enemy, f32)>,
+    pub hurt: f32,
+}
+
+/// Put this in to begin a mission: the old field is cleared and the new one laid.
+#[derive(Resource)]
+pub struct Begin {
+    pub level: usize,
+    pub loadout: Vec<Tower>,
+    pub demo: bool,
+}
+
+impl Battle {
+    pub fn sector(&self) -> usize {
+        Level::sector(self.level)
+    }
+    pub fn at(&self, id: u32, now: Pos) -> Pos {
+        self.before.get(&id).map_or(now, |b| b.0.lerp(now, self.part))
+    }
+    pub fn way(&self, id: u32, now: Pos) -> Pos {
+        self.before.get(&id).map_or(now, |b| b.1.lerp(now, self.part))
+    }
+}
+
+fn begin(
+    mut commands: Commands,
+    begin: Option<Res<Begin>>,
+    old: Query<Entity, With<OnField>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    progress: Res<Progress>,
+    mut effects: ResMut<Effects>,
+    models: Res<crate::models::Models>,
+) {
+    let Some(begin) = begin.filter(|_| models.done) else { return };
+    commands.remove_resource::<Begin>();
+    old.iter().for_each(|e| commands.entity(e).despawn());
+    effects.clear();
+    let perks = if begin.demo { Perks::default() } else { progress.perks.clone() };
+    let mut sim = Sim::new(levels::setup(begin.level, perks));
+    let demo = begin.demo.then(|| Bot::new(&begin.loadout)).map(|mut bot| {
+        sim.ember += 900;
+        while bot.act(&mut sim) {}
+        sim.call_wave();
+        // in the middle of it, not at the start
+        for n in 0..1100 {
+            sim.step();
+            if n % 20 == 0 {
+                bot.act(&mut sim);
+            }
+        }
+        sim.events.clear();
+        bot
+    });
+    board::lay(&mut commands, &mut meshes, &mut materials, &sim.setup.map, Level::sector(begin.level));
+    commands.insert_resource(Battle {
+        sim,
+        level: begin.level,
+        paused: false,
+        speed: 1,
+        loadout: begin.loadout.clone(),
+        demo,
+        part: 0.0,
+        before: HashMap::new(),
+        events: vec![],
+        over: 0.0,
+        counted: false,
+        boss: None,
+        hurt: 0.0,
+    });
+}
+
+fn advance(battle: Option<ResMut<Battle>>, time: Res<Time>) {
+    let Some(mut battle) = battle else { return };
+    let b = &mut *battle;
+    b.events.clear();
+    let dt = time.delta_secs().min(0.1);
+    b.hurt = (b.hurt - dt).max(0.0);
+    if let Some((_, left)) = &mut b.boss {
+        *left -= dt;
+        if *left <= 0.0 {
+            b.boss = None;
+        }
+    }
+    if matches!(b.sim.phase, Phase::Won | Phase::Lost) {
+        b.over += dt;
+        b.part = 1.0;
+        return;
+    }
+    if b.paused {
+        return;
+    }
+    let steps = b.part + dt / DT * f32::from(b.speed);
+    b.part = steps.fract();
+    for n in 0..steps as u32 {
+        if n + 1 == steps as u32 {
+            b.before =
+                b.sim.creatures.iter().map(|c| (c.id, (c.at, c.way))).chain(b.sim.drones.iter().map(|d| (d.id, (d.at, d.way)))).collect();
+        }
+        b.sim.step();
+        if b.sim.ticks.is_multiple_of(20)
+            && let Some(bot) = &mut b.demo
+        {
+            bot.act(&mut b.sim);
+        }
+    }
+    b.events.append(&mut b.sim.events);
+}
+
+/// The next demonstration when one is over; stars when a mission is won.
+fn count(mut commands: Commands, battle: Option<ResMut<Battle>>, mut progress: ResMut<Progress>, mut sounds: ResMut<Sounds>) {
+    let Some(mut b) = battle else { return };
+    if b.over <= 0.0 || b.counted {
+        return;
+    }
+    if b.demo.is_some() {
+        if b.over > 3.0 {
+            b.counted = true;
+            commands.insert_resource(Begin { level: demo_level(b.level + 7), loadout: b.loadout.clone(), demo: true });
+        }
+        return;
+    }
+    b.counted = true;
+    let stars = b.sim.stars();
+    if stars > 0 {
+        progress.win(b.level, stars);
+        progress.save();
+        sounds.play("win");
+    } else {
+        sounds.play("lose");
+    }
+}
+
+pub fn demo_level(n: usize) -> usize {
+    n % LEVELS.len()
+}
+
+/// Whoever comes back finds the fight as they left it.
+fn rest(mut life: MessageReader<AppLifecycle>, battle: Option<ResMut<Battle>>) {
+    let away = life.read().any(|l| matches!(l, AppLifecycle::WillSuspend | AppLifecycle::Suspended));
+    if let Some(mut b) = battle
+        && away
+        && b.demo.is_none()
+    {
+        b.paused = true;
+    }
+}
+
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Advance;
+
+pub fn plugin(app: &mut App) {
+    app.add_systems(Update, (rest, begin, advance, count).chain().in_set(Advance));
+}

@@ -30,8 +30,8 @@ def shape(name, draw, size=192):
 
 
 # the petals of the bloom: a filled hexagon, and its outline
-shape("hex", lambda d, s: d.polygon(hexagon(s, 12 * BIG), fill=(255, 255, 255, 255)))
-shape("hex_line", lambda d, s: d.polygon(hexagon(s, 12 * BIG), outline=(255, 255, 255, 255), width=5 * BIG))
+shape("hex", lambda d, s: d.polygon(hexagon(s, 12 * BIG, False), fill=(255, 255, 255, 255)))
+shape("hex_line", lambda d, s: d.polygon(hexagon(s, 12 * BIG, False), outline=(255, 255, 255, 255), width=5 * BIG))
 
 W = (255, 255, 255, 255)
 

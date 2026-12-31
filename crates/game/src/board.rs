@@ -1,0 +1,241 @@
+//! The ground: one mesh of hexagons in the colours of its sector, with rocks and crystals.
+
+use bevy::asset::RenderAssetUsages;
+use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::prelude::*;
+use game3_sim::hex::{Hex, Pos};
+use game3_sim::map::{COLS, Cell, Map, ROWS};
+
+/// The middle of the map lies in the middle of the world.
+pub fn middle() -> Pos {
+    Pos::new((COLS as f32 - 0.5) / 2.0, (ROWS as f32 - 1.0) * game3_sim::hex::ROW / 2.0)
+}
+
+pub fn world(p: Pos, height: f32) -> Vec3 {
+    let m = middle();
+    Vec3::new(p.x - m.x, height, p.y - m.y)
+}
+
+pub fn on_map(p: Vec3) -> Pos {
+    let m = middle();
+    Pos::new(p.x + m.x, p.z + m.y)
+}
+
+pub fn height(cell: Option<Cell>) -> f32 {
+    match cell {
+        Some(Cell::Path | Cell::Entrance) => -0.14,
+        Some(Cell::Plateau) => 0.12,
+        Some(Cell::Rock | Cell::Crystal) => 0.16,
+        Some(Cell::Ground | Cell::Reactor) => 0.0,
+        None => 0.1,
+    }
+}
+
+pub struct Biome {
+    pub ground: Vec3,
+    pub path: Vec3,
+    pub plateau: Vec3,
+    pub rock: Vec3,
+    pub sky: Vec3,
+    pub lamp: Vec3,
+    pub fill: Vec3,
+    pub crystal: LinearRgba,
+}
+
+/// One for each sector.
+pub const BIOMES: [Biome; 5] = [
+    Biome {
+        ground: Vec3::new(0.0483, 0.0357, 0.0735),
+        path: Vec3::new(0.0156, 0.0109, 0.0221),
+        plateau: Vec3::new(0.0850, 0.0625, 0.1275),
+        rock: Vec3::new(0.0441, 0.0294, 0.0630),
+        sky: Vec3::new(0.012, 0.009, 0.024),
+        lamp: Vec3::new(1.0, 0.93, 0.88),
+        fill: Vec3::new(0.62, 0.58, 1.0),
+        crystal: LinearRgba::rgb(1.0, 0.25, 0.03),
+    },
+    Biome {
+        ground: Vec3::new(0.1260, 0.1638, 0.2016),
+        path: Vec3::new(0.0286, 0.0468, 0.0676),
+        plateau: Vec3::new(0.2150, 0.2600, 0.3000),
+        rock: Vec3::new(0.0840, 0.1260, 0.1680),
+        sky: Vec3::new(0.012, 0.022, 0.036),
+        lamp: Vec3::new(0.92, 0.97, 1.0),
+        fill: Vec3::new(0.50, 0.75, 1.0),
+        crystal: LinearRgba::rgb(0.12, 0.75, 1.0),
+    },
+    Biome {
+        ground: Vec3::new(0.0357, 0.0525, 0.0294),
+        path: Vec3::new(0.0091, 0.0156, 0.0088),
+        plateau: Vec3::new(0.0600, 0.0900, 0.0475),
+        rock: Vec3::new(0.0294, 0.0399, 0.0315),
+        sky: Vec3::new(0.006, 0.014, 0.010),
+        lamp: Vec3::new(1.0, 0.98, 0.84),
+        fill: Vec3::new(0.55, 1.0, 0.65),
+        crystal: LinearRgba::rgb(0.35, 1.0, 0.10),
+    },
+    Biome {
+        ground: Vec3::new(0.0441, 0.0244, 0.0185),
+        path: Vec3::new(0.0117, 0.0057, 0.0047),
+        plateau: Vec3::new(0.0800, 0.0460, 0.0340),
+        rock: Vec3::new(0.0252, 0.0160, 0.0151),
+        sky: Vec3::new(0.020, 0.007, 0.004),
+        lamp: Vec3::new(1.0, 0.86, 0.74),
+        fill: Vec3::new(1.0, 0.62, 0.50),
+        crystal: LinearRgba::rgb(1.0, 0.16, 0.01),
+    },
+    Biome {
+        ground: Vec3::new(0.0525, 0.0210, 0.0315),
+        path: Vec3::new(0.0130, 0.0044, 0.0083),
+        plateau: Vec3::new(0.0875, 0.0360, 0.0525),
+        rock: Vec3::new(0.0357, 0.0126, 0.0231),
+        sky: Vec3::new(0.016, 0.004, 0.012),
+        lamp: Vec3::new(1.0, 0.88, 0.92),
+        fill: Vec3::new(1.0, 0.55, 0.85),
+        crystal: LinearRgba::rgb(1.0, 0.10, 0.45),
+    },
+];
+
+/// The same everywhere and always for the same place.
+fn luck(hex: Hex, n: i32) -> f32 {
+    let mut h = (hex.col.wrapping_mul(73_856_093) ^ hex.row.wrapping_mul(19_349_663) ^ n.wrapping_mul(83_492_791)) as u32;
+    h ^= h >> 13;
+    h = h.wrapping_mul(0x5bd1_e995);
+    h ^= h >> 15;
+    (h & 0xFFFF) as f32 / 65536.0
+}
+
+#[derive(Default)]
+struct Shape {
+    at: Vec<[f32; 3]>,
+    normal: Vec<[f32; 3]>,
+    colour: Vec<[f32; 4]>,
+}
+
+impl Shape {
+    fn triangle(&mut self, a: Vec3, b: Vec3, c: Vec3, colours: [Vec3; 3]) {
+        let n = (b - a).cross(c - a).normalize_or_zero();
+        for (p, k) in [a, b, c].into_iter().zip(colours) {
+            self.at.push(p.to_array());
+            self.normal.push(n.to_array());
+            self.colour.push([k.x, k.y, k.z, 1.0]);
+        }
+    }
+
+    fn quad(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, low: Vec3, high: Vec3) {
+        self.triangle(a, b, c, [low, low, high]);
+        self.triangle(a, c, d, [low, high, high]);
+    }
+
+    /// A column with a bevelled rim.
+    fn column(&mut self, at: Vec3, low: f32, colour: Vec3, edge: Vec3, tilt: Vec2) {
+        let ring = |r: f32, y: f32| {
+            std::array::from_fn::<Vec3, 6, _>(|i| {
+                let a = (i as f32 + 0.5) * std::f32::consts::FRAC_PI_3;
+                let (x, z) = (a.cos() * r, a.sin() * r);
+                at + Vec3::new(x, y + x * tilt.x + z * tilt.y, z)
+            })
+        };
+        let (top, rim, foot) = (ring(0.525, 0.0), ring(0.568, -0.045), ring(0.572, low));
+        let dark = colour * 0.18;
+        for i in 0..6 {
+            let j = (i + 1) % 6;
+            self.triangle(at, top[j], top[i], [colour * 1.04, colour * 0.96, colour * 0.96]);
+            self.quad(rim[i], top[i], top[j], rim[j], edge, edge);
+            self.quad(foot[i], rim[i], rim[j], foot[j], dark, colour * 0.75);
+        }
+    }
+
+    /// A leaning, pointed stone.
+    fn stone(&mut self, at: Vec3, radius: f32, tall: f32, lean: Vec2, turn: f32, colour: Vec3, sides: usize) {
+        let point = |i: usize, r: f32, h: f32| {
+            let a = turn + i as f32 / sides as f32 * std::f32::consts::TAU;
+            at + Vec3::new(a.cos() * r + lean.x * h, h, a.sin() * r + lean.y * h)
+        };
+        let peak = at + Vec3::new(lean.x * tall, tall, lean.y * tall);
+        for i in 0..sides {
+            let j = (i + 1) % sides;
+            let (a, b) = (point(i, radius, -0.1), point(j, radius, -0.1));
+            let (c, d) = (point(i, radius * 0.72, tall * 0.62), point(j, radius * 0.72, tall * 0.62));
+            self.quad(b, a, c, d, colour * 0.5, colour * 1.1);
+            self.triangle(d, c, peak, [colour * 1.1, colour * 1.1, colour * 1.7]);
+        }
+    }
+
+    fn mesh(self) -> Mesh {
+        let n = self.at.len() as u32;
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.at)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normal)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colour)
+            .with_inserted_indices(Indices::U32((0..n).collect()))
+    }
+}
+
+/// Belongs to the field and goes with it.
+#[derive(Component)]
+pub struct OnField;
+
+pub fn lay(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, map: &Map, sector: usize) {
+    let biome = &BIOMES[sector];
+    let mut ground = Shape::default();
+    let mut glow = Shape::default();
+    for row in -7..ROWS + 7 {
+        for col in -6..COLS + 6 {
+            let hex = Hex::new(col, row);
+            let cell = map.cell(hex);
+            let out = (-col).max(col - COLS + 1).max(-row).max(row - ROWS + 1).max(0) as f32;
+            // the land around rises and fades into the dark
+            let far = 1.0 / (1.0 + 0.42 * out * out);
+            let (tone, rough) = match cell {
+                Some(Cell::Ground | Cell::Reactor) => (biome.ground, 0.10),
+                Some(Cell::Path | Cell::Entrance) => (biome.path, 0.14),
+                Some(Cell::Plateau) => (biome.plateau, 0.10),
+                Some(Cell::Rock | Cell::Crystal) | None => (biome.rock, 0.22),
+            };
+            let tone = tone * (1.0 + rough * 2.0 * (luck(hex, 1) - 0.5)) * if cell.is_none() { 0.8 * far } else { 1.0 };
+            let edge = tone * if matches!(cell, Some(Cell::Plateau)) { 2.6 } else { 1.5 };
+            let up = height(cell) + if cell.is_none() { luck(hex, 2) * 0.35 + out * 0.10 } else { (luck(hex, 2) - 0.5) * 0.015 };
+            let at = world(hex.centre(), up);
+            let tilt = if cell.is_none() { Vec2::new(luck(hex, 3) - 0.5, luck(hex, 4) - 0.5) * 0.15 } else { Vec2::ZERO };
+            ground.column(at, -0.6 - up, tone, edge, tilt);
+            let stones = match cell {
+                Some(Cell::Rock) => 4,
+                None if luck(hex, 5) > 0.62 && out < 4.0 => 2,
+                _ => 0,
+            };
+            for n in 0..stones {
+                let k = n * 7 + 10;
+                let a = luck(hex, k) * std::f32::consts::TAU;
+                let r = if n == 0 { 0.06 } else { 0.16 + 0.16 * luck(hex, k + 1) };
+                let tall = (if n == 0 { 0.62 } else { 0.32 }) * (0.65 + 0.7 * luck(hex, k + 2));
+                let lean = Vec2::new(luck(hex, k + 3) - 0.5, luck(hex, k + 4) - 0.5) * 0.5;
+                let wide = (if n == 0 { 0.30 } else { 0.18 }) * (0.8 + 0.4 * luck(hex, k + 5));
+                ground.stone(at + Vec3::new(a.cos() * r, 0.0, a.sin() * r), wide, tall, lean, a, tone * 1.15, 5);
+            }
+            if cell == Some(Cell::Crystal) {
+                for n in 0..6 {
+                    let k = n * 7 + 60;
+                    let a = n as f32 * 1.05 + luck(hex, k);
+                    let r = if n == 0 { 0.0 } else { 0.2 };
+                    let tall = if n == 0 { 0.95 } else { 0.35 + 0.35 * luck(hex, k + 2) };
+                    let lean = if n == 0 { Vec2::ZERO } else { Vec2::new(a.cos(), a.sin()) * 0.5 };
+                    let c = biome.crystal;
+                    glow.stone(at + Vec3::new(a.cos() * r, 0.0, a.sin() * r), 0.11, tall, lean, a, Vec3::new(c.red, c.green, c.blue), 6);
+                }
+            }
+        }
+    }
+    commands.spawn((
+        OnField,
+        Mesh3d(meshes.add(ground.mesh())),
+        MeshMaterial3d(materials.add(StandardMaterial { perceptual_roughness: 0.88, reflectance: 0.25, ..default() })),
+    ));
+    if !glow.at.is_empty() {
+        commands.spawn((
+            OnField,
+            Mesh3d(meshes.add(glow.mesh())),
+            MeshMaterial3d(materials.add(StandardMaterial { perceptual_roughness: 0.2, emissive: biome.crystal * 2.2, ..default() })),
+        ));
+    }
+}

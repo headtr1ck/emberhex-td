@@ -1,0 +1,869 @@
+//! Shows the mission: towers, creatures and all that flies between them.
+
+use std::collections::HashMap;
+use std::f32::consts::{PI, TAU};
+
+use bevy::prelude::*;
+use bevy::world_serialization::WorldInstanceReady;
+use game3_sim::hex::Pos;
+use game3_sim::kinds::{Enemy, Harm, TOP, Tower};
+use game3_sim::map::Cell;
+use game3_sim::sim::{DT, Event, Phase, ShotKind};
+
+use crate::battle::{Advance, Battle};
+use crate::board::{BIOMES, OnField, height, world};
+use crate::canvas::Canvas;
+use crate::effects::*;
+use crate::models::{Models, stride};
+use crate::save::Progress;
+use crate::sound::Sounds;
+
+/// How high flyers fly; the models have it built in.
+const HIGH: f32 = 0.9;
+
+#[derive(Resource, Default)]
+struct Shown {
+    towers: HashMap<u32, Entity>,
+    creatures: HashMap<u32, Entity>,
+    others: HashMap<u32, Entity>,
+    set: bool,
+}
+
+#[derive(Component)]
+struct TowerView {
+    level: u8,
+    yaw: f32,
+    kick: f32,
+    age: f32,
+    muzzle: usize,
+    turn: f32,
+}
+
+/// The named points found in a tower's model.
+#[derive(Component, Default)]
+struct Parts {
+    head: Option<Entity>,
+    barrels: Option<(Entity, Vec3)>,
+    spins: Vec<Entity>,
+    muzzles: Vec<Entity>,
+    levels: Vec<(Entity, u8)>,
+    /// The flames of the flamethrower.
+    fire: Option<Entity>,
+}
+
+#[derive(Component)]
+struct CreatureView {
+    id: u32,
+    kind: Enemy,
+    yaw: f32,
+    deep: f32,
+    player: Option<Entity>,
+    dying: Option<f32>,
+}
+
+/// Its spinning parts turn by themselves, this fast.
+#[derive(Component)]
+struct Turning(f32);
+
+fn yaw(way: Pos) -> f32 {
+    f32::atan2(-way.x, -way.y)
+}
+
+fn turn(from: f32, to: f32, most: f32) -> f32 {
+    let d = (to - from + PI).rem_euclid(TAU) - PI;
+    from + d.clamp(-most, most)
+}
+
+fn find_parts(ready: On<WorldInstanceReady>, children: Query<&Children>, names: Query<(&Name, &Transform)>, mut views: Query<&mut Parts>) {
+    let Ok(mut parts) = views.get_mut(ready.entity) else { return };
+    let mut muzzles = vec![];
+    for e in children.iter_descendants(ready.entity) {
+        let Ok((name, at)) = names.get(e) else { continue };
+        let name = name.as_str();
+        if name.ends_with("_mesh") {
+            continue;
+        }
+        if let Some((_, n)) = name.rsplit_once("level_")
+            && let Ok(n) = n.parse()
+        {
+            parts.levels.push((e, n));
+        } else if name == "head" {
+            parts.head = Some(e);
+        } else if name == "barrels" {
+            parts.barrels = Some((e, at.translation));
+        } else if let Some(n) = name.strip_prefix("muzzle_") {
+            muzzles.push((n.parse::<u8>().unwrap_or(0), e));
+        } else if name.starts_with("drone_") {
+            // the real ones fly
+            parts.levels.push((e, u8::MAX));
+        }
+        // (spin_level_2 and so on hang on spin)
+        if name == "spin" || name.strip_prefix("spin_").is_some_and(|n| n.parse::<u8>().is_ok()) {
+            parts.spins.push(e);
+        }
+        if name == "fire" {
+            parts.fire = Some(e);
+        }
+    }
+    muzzles.sort();
+    parts.muzzles = muzzles.into_iter().map(|m| m.1).collect();
+}
+
+fn find_player(
+    ready: On<WorldInstanceReady>,
+    mut commands: Commands,
+    children: Query<&Children>,
+    mut views: Query<&mut CreatureView>,
+    mut players: Query<&mut AnimationPlayer>,
+    models: Res<Models>,
+) {
+    let Ok(mut view) = views.get_mut(ready.entity) else { return };
+    let Some(moves) = model_of(&models, view.kind).and_then(|m| m.moves.as_ref()) else { return };
+    for e in children.iter_descendants(ready.entity) {
+        if let Ok(mut player) = players.get_mut(e) {
+            let part = (view.id as f32 * 0.618).fract();
+            if view.dying.is_some() {
+                player.play(moves.death);
+            } else {
+                player.play(moves.walk).repeat().seek_to(part * moves.walk_time);
+            }
+            commands.entity(e).insert(AnimationGraphHandle(moves.graph.clone()));
+            view.player = Some(e);
+        }
+    }
+}
+
+fn model_of(models: &Models, kind: Enemy) -> Option<&crate::models::Model> {
+    let other = if kind.spec().flies { "spore" } else { "crawler" };
+    models.get(kind.spec().id).or_else(|| models.get(other))
+}
+
+/// The reactor, the nests, and forgetting the last field.
+fn furnish(mut commands: Commands, battle: Option<Res<Battle>>, mut shown: ResMut<Shown>, models: Res<Models>) {
+    let Some(b) = battle else { return };
+    if b.is_added() || !shown.set {
+        *shown = Shown { set: true, ..default() };
+        let map = &b.sim.setup.map;
+        if let Some(m) = models.get("reactor") {
+            commands
+                .spawn((
+                    OnField,
+                    Turning(0.7),
+                    Parts::default(),
+                    WorldAssetRoot(m.scene.clone()),
+                    Transform::from_translation(world(map.reactor.centre(), 0.0)),
+                ))
+                .observe(find_parts);
+        }
+        if let Some(m) = models.get("nest") {
+            for e in &map.entrances {
+                let way = b.sim.field.next(*e).map_or(Pos::new(0.0, 1.0), |n| n.centre() - e.centre());
+                let at = e.centre() - way * 0.62;
+                commands.spawn((
+                    OnField,
+                    WorldAssetRoot(m.scene.clone()),
+                    Transform::from_translation(world(at, -0.12)).with_rotation(Quat::from_rotation_y(yaw(way))),
+                ));
+            }
+        }
+    }
+}
+
+fn forget(mut shown: ResMut<Shown>, begin: Option<Res<crate::battle::Begin>>) {
+    if begin.is_some() {
+        shown.set = false;
+    }
+}
+
+fn towers(
+    mut commands: Commands,
+    battle: Option<Res<Battle>>,
+    mut shown: ResMut<Shown>,
+    models: Res<Models>,
+    mut views: Query<(&mut TowerView, &Parts, &mut Transform), Without<Turning>>,
+    mut nodes: Query<(&mut Transform, &mut Visibility), (Without<TowerView>, Without<Turning>)>,
+    mut fx: ResMut<Effects>,
+    time: Res<Time>,
+) {
+    let Some(b) = battle else { return };
+    let dt = time.delta_secs();
+    let map = &b.sim.setup.map;
+    for t in &b.sim.towers {
+        let at = world(t.at, height(map.cell(t.hex)));
+        let Some(e) = shown.towers.get(&t.id) else {
+            let Some(m) = models.get(t.kind.spec().id) else { continue };
+            let view = TowerView { level: 0, yaw: yaw(t.way), kick: 0.0, age: 0.0, muzzle: 0, turn: 0.0 };
+            let e = commands
+                .spawn((
+                    OnField,
+                    view,
+                    Parts::default(),
+                    WorldAssetRoot(m.scene.clone()),
+                    Transform::from_translation(at).with_scale(Vec3::splat(0.01)),
+                ))
+                .observe(find_parts)
+                .id();
+            shown.towers.insert(t.id, e);
+            continue;
+        };
+        let Ok((mut view, parts, mut place)) = views.get_mut(*e) else { continue };
+        view.age += dt;
+        // it springs up out of the ground
+        let s = (view.age / 0.32).min(1.0);
+        let spring = 1.0 + 2.2 * (s - 1.0).powi(3) + 1.2 * (s - 1.0).powi(2);
+        place.scale = Vec3::splat(spring.max(0.01));
+        if view.level != t.level && !parts.levels.is_empty() {
+            for (e, level) in &parts.levels {
+                if let Ok((_, mut v)) = nodes.get_mut(*e) {
+                    *v = if *level <= t.level { Visibility::Inherited } else { Visibility::Hidden };
+                }
+            }
+            if view.level > 0 {
+                fx.wave(at, 0.2, 0.9, CYAN * 3.0, 0.5);
+                fx.sparks(at + Vec3::Y * 0.4, 14, 1.6, CYAN);
+            }
+            view.level = t.level;
+        }
+        let idle = b.paused || t.out > 0.0;
+        if !idle {
+            view.yaw = turn(view.yaw, yaw(t.way), dt * 9.0 * f32::from(b.speed));
+        }
+        view.kick = (view.kick - dt * 5.0).max(0.0);
+        if let Some(e) = parts.head
+            && let Ok((mut head, _)) = nodes.get_mut(e)
+        {
+            head.rotation = Quat::from_rotation_y(view.yaw);
+        }
+        if let Some((e, rest)) = parts.barrels
+            && let Ok((mut barrels, _)) = nodes.get_mut(e)
+        {
+            barrels.translation = rest + barrels.rotation * Vec3::Z * view.kick * if t.kind == Tower::Minelayer { 0.18 } else { 0.09 };
+        }
+        let quick = match t.kind {
+            Tower::Pulse | Tower::Flak => 0.6 + 14.0 * view.kick,
+            Tower::Relay => 0.9,
+            Tower::Cryo | Tower::Tesla => 1.6,
+            _ => 1.2,
+        };
+        if !idle {
+            view.turn += dt * quick;
+            for e in &parts.spins {
+                if let Ok((mut spin, mut v)) = nodes.get_mut(*e) {
+                    if t.kind == Tower::Tesla {
+                        // that is its lightning: it jumps, and is gone again
+                        let seen = view.kick > 0.3 || fx.chance() < 0.22;
+                        *v = if seen { Visibility::Inherited } else { Visibility::Hidden };
+                        spin.rotation = Quat::from_rotation_y(fx.chance() * TAU);
+                    } else {
+                        spin.rotation = Quat::from_rotation_y(view.turn);
+                    }
+                }
+            }
+            if let Some(e) = parts.fire
+                && let Ok((mut fire, mut v)) = nodes.get_mut(e)
+            {
+                *v = if t.on.is_empty() { Visibility::Hidden } else { Visibility::Inherited };
+                fire.scale = Vec3::splat(0.85 + 0.3 * fx.chance());
+            }
+        }
+        if t.out > 0.0 && fx.chance() < dt * 9.0 {
+            let at = at + Vec3::Y * 0.5 + fx.any() * 0.25;
+            fx.sparks(at, 3, 1.0, VIOLET);
+        }
+    }
+    shown.towers.retain(|id, e| {
+        let there = b.sim.towers.iter().any(|t| t.id == *id);
+        if !there {
+            if let Ok((_, _, at)) = views.get(*e) {
+                fx.sparks(at.translation + Vec3::Y * 0.3, 18, 1.8, EMBER);
+                fx.wave(at.translation, 0.6, 0.1, EMBER * 2.0, 0.3);
+            }
+            commands.entity(*e).despawn();
+        }
+        there
+    });
+}
+
+fn turning(mut nodes: Query<&mut Transform>, all: Query<(&Parts, &Turning)>, time: Res<Time>) {
+    for (p, turning) in &all {
+        for e in &p.spins {
+            if let Ok(mut t) = nodes.get_mut(*e) {
+                t.rotate_local_y(time.delta_secs() * turning.0);
+            }
+        }
+    }
+}
+
+fn creatures(
+    mut commands: Commands,
+    battle: Option<Res<Battle>>,
+    mut shown: ResMut<Shown>,
+    models: Res<Models>,
+    mut views: Query<(Entity, &mut CreatureView, &mut Transform)>,
+    mut players: Query<&mut AnimationPlayer>,
+    mut fx: ResMut<Effects>,
+    time: Res<Time>,
+) {
+    let Some(b) = battle else { return };
+    let dt = time.delta_secs();
+    let playing = !b.paused && b.sim.phase == Phase::Fighting;
+    let speed = if playing { f32::from(b.speed) } else { 0.0 };
+    for c in &b.sim.creatures {
+        let at = b.at(c.id, c.at);
+        let way = b.way(c.id, c.way);
+        let low = if c.spec().flies { 0.0 } else { height(b.sim.setup.map.cell(c.here)).max(-0.14) };
+        let Some(e) = shown.creatures.get(&c.id) else {
+            let Some(m) = model_of(&models, c.kind) else { continue };
+            let view = CreatureView { id: c.id, kind: c.kind, yaw: yaw(way), deep: low, player: None, dying: None };
+            let place = Transform::from_translation(world(at, low)).with_rotation(Quat::from_rotation_y(view.yaw));
+            let e = commands.spawn((OnField, view, WorldAssetRoot(m.scene.clone()), place)).observe(find_player).id();
+            shown.creatures.insert(c.id, e);
+            continue;
+        };
+        let Ok((_, mut view, mut place)) = views.get_mut(*e) else { continue };
+        view.yaw = turn(view.yaw, yaw(way), dt * 7.0 * speed.max(0.01));
+        let goal = if c.under { -1.3 } else { low };
+        view.deep += (goal - view.deep) * (dt * 6.0 * speed).min(1.0);
+        place.translation = world(at, view.deep);
+        // stunned, it shivers
+        if c.stun > 0.0 && playing {
+            place.translation.x += (time.elapsed_secs() * 70.0 + c.id as f32).sin() * 0.012;
+        }
+        place.rotation = Quat::from_rotation_y(view.yaw);
+        if c.under && fx.chance() < dt * 30.0 {
+            let way = fx.any();
+            let at = world(at, 0.0) + Vec3::new(way.x, 0.0, way.z) * 0.35;
+            fx.bit(Bit {
+                at,
+                speed: Vec3::Y * 1.4 + way * 0.5,
+                fall: 5.0,
+                life: 0.6,
+                size: (0.13, 0.05),
+                colour: LinearRgba::new(0.05, 0.035, 0.05, 0.9),
+                light: false,
+                ..default()
+            });
+        }
+        if let (Some(p), Some(moves)) = (view.player, model_of(&models, c.kind).and_then(|m| m.moves.as_ref()))
+            && let Ok(mut player) = players.get_mut(p)
+            && let Some(walk) = player.animation_mut(moves.walk)
+        {
+            let pace = if c.stun > 0.0 { 0.0 } else { c.pace / stride(c.kind) * moves.walk_time };
+            walk.set_speed(pace.min(5.0) * speed);
+        }
+    }
+    // the dead fall, lie a moment and sink away; what got through is simply gone
+    for event in &b.events {
+        if let Event::Died { id, enemy, at, .. } = event {
+            let Some(e) = shown.creatures.remove(id) else { continue };
+            if let Ok((_, mut view, _)) = views.get_mut(e) {
+                view.dying = Some(0.0);
+                if let (Some(p), Some(moves)) = (view.player, model_of(&models, *enemy).and_then(|m| m.moves.as_ref()))
+                    && let Ok(mut player) = players.get_mut(p)
+                {
+                    player.stop_all();
+                    player.play(moves.death).set_speed(if enemy.spec().boss { 0.8 } else { 1.3 });
+                }
+            }
+            splash(&mut fx, *enemy, world(*at, 0.0));
+        }
+    }
+    shown.creatures.retain(|id, e| {
+        let there = b.sim.creatures.iter().any(|c| c.id == *id);
+        if !there {
+            commands.entity(*e).try_despawn();
+        }
+        there
+    });
+    for (e, mut view, mut place) in &mut views {
+        let Some(age) = &mut view.dying else { continue };
+        *age += dt * speed.max(1.0);
+        let stay = if view.kind.spec().boss { 2.4 } else { 0.85 };
+        let age = view.dying.unwrap_or(0.0);
+        if view.kind.spec().flies {
+            // it comes down
+            place.translation.y -= dt * 1.7 * age.min(0.6) / 0.6 * f32::from(u8::from(place.translation.y > -0.75));
+        }
+        if age > stay {
+            place.translation.y -= dt * 0.8;
+            place.scale *= 1.0 - (dt * 3.0).min(0.5);
+        }
+        if age > stay + 0.7 {
+            commands.entity(e).despawn();
+        }
+    }
+}
+
+fn splash(fx: &mut Effects, enemy: Enemy, at: Vec3) {
+    let spec = enemy.spec();
+    let up = if spec.flies { HIGH } else { 0.15 };
+    let colour = match enemy {
+        Enemy::Wraith => VIOLET,
+        Enemy::Mender => HEAL,
+        Enemy::Magmite => FIRE,
+        _ => EMBER,
+    };
+    let n = if spec.boss { 60 } else { (5.0 + spec.size * 26.0) as u32 };
+    let at = at + Vec3::Y * up;
+    fx.sparks(at, n, 1.0 + spec.size * 3.0, colour);
+    fx.bit(Bit { at, life: 0.3, size: (spec.size * 1.4, spec.size * 0.4), colour: colour * 1.6, ..default() });
+    if spec.boss {
+        fx.explosion(at, 1.6, colour);
+        fx.wave(at.with_y(0.0), 0.3, 4.0, colour * 2.0, 0.9);
+        fx.shake = 1.0;
+    }
+}
+
+/// Rockets, mines and drones have models of their own.
+fn others(
+    mut commands: Commands,
+    battle: Option<Res<Battle>>,
+    mut shown: ResMut<Shown>,
+    models: Res<Models>,
+    mut places: Query<&mut Transform, (Without<TowerView>, Without<CreatureView>)>,
+    mut fx: ResMut<Effects>,
+    mut sounds: ResMut<Sounds>,
+    time: Res<Time>,
+) {
+    let Some(b) = battle else { return };
+    let dt = time.delta_secs();
+    let sim = &b.sim;
+    let ahead = b.part * DT;
+    let mut seen: Vec<(u32, &str, Transform)> = vec![];
+    for s in sim.shots.iter().filter(|s| s.kind == ShotKind::Rocket && s.flown > 0.0) {
+        let to = (s.goal - s.at).unit();
+        let high = if s.high { HIGH } else { 0.15 };
+        let up = 0.6 + (high - 0.6) * s.flown + 0.5 * (s.flown * PI).sin();
+        let at = world(s.at + to * (5.5 * ahead), up);
+        let look = Quat::from_rotation_y(yaw(to)) * Quat::from_rotation_x((0.5 - s.flown) * 1.3);
+        seen.push((s.id, "rocket", Transform::from_translation(at).with_rotation(look)));
+        if !b.paused {
+            let off = fx.any() * 0.02;
+            fx.bit(Bit { at: at + off, life: 0.22, size: (0.09, 0.03), colour: FIRE * 2.2, ..default() });
+            if fx.chance() < 0.5 {
+                fx.bit(Bit {
+                    at: at + off,
+                    life: 0.6,
+                    size: (0.05, 0.15),
+                    colour: LinearRgba::new(0.35, 0.33, 0.38, 0.35),
+                    light: false,
+                    ..default()
+                });
+            }
+        }
+    }
+    for m in &sim.mines {
+        let t = 1.0 - (m.arming / 0.6).clamp(0.0, 1.0);
+        let low = height(sim.setup.map.cell(game3_sim::hex::Hex::at(m.at)));
+        let at = world(m.from.lerp(m.at, t), low + (t * PI).sin() * 0.8 + 0.5 * (1.0 - t));
+        seen.push((m.id, "mine", Transform::from_translation(at).with_rotation(Quat::from_rotation_y(m.id as f32 + (1.0 - t) * 6.0))));
+    }
+    for d in &sim.drones {
+        let at = b.at(d.id, d.at);
+        let up = if d.target.is_some() { 1.1 } else { 0.75 } + (time.elapsed_secs() * 3.0 + d.id as f32).sin() * 0.03;
+        let old = shown.others.get(&d.id).and_then(|e| places.get(*e).ok()).map_or(up, |t| t.translation.y);
+        let up = old + (up - old) * (dt * 4.0).min(1.0);
+        let look = Quat::from_rotation_y(yaw(b.way(d.id, d.way))) * Quat::from_rotation_x(-0.18);
+        seen.push((d.id, "drone", Transform::from_translation(world(at, up)).with_rotation(look)));
+        if d.shot
+            && !b.paused
+            && let Some(c) = d.target.and_then(|id| sim.creatures.iter().find(|c| c.id == id))
+        {
+            let to = world(b.at(c.id, c.at), if c.spec().flies { HIGH } else { 0.15 });
+            fx.beam(vec![world(at, up), to], 0.035, CYAN * 3.0, 0.07);
+            sounds.play("drone");
+        }
+    }
+    for (id, name, place) in &seen {
+        match shown.others.get(id) {
+            Some(e) => {
+                if let Ok(mut t) = places.get_mut(*e) {
+                    *t = *place;
+                }
+            }
+            None => {
+                let Some(m) = models.get(name) else { continue };
+                let mut e = commands.spawn((OnField, WorldAssetRoot(m.scene.clone()), *place));
+                if *name == "drone" {
+                    e.insert((Turning(38.0), Parts::default())).observe(find_parts);
+                }
+                let e = e.id();
+                shown.others.insert(*id, e);
+            }
+        }
+    }
+    shown.others.retain(|id, e| {
+        let there = seen.iter().any(|s| s.0 == *id);
+        if !there {
+            commands.entity(*e).try_despawn();
+        }
+        there
+    });
+}
+
+/// What happened, as light and sound.
+fn events(
+    battle: Option<ResMut<Battle>>,
+    shown: Res<Shown>,
+    mut views: Query<(&mut TowerView, &Parts)>,
+    spots: Query<&GlobalTransform>,
+    mut fx: ResMut<Effects>,
+    mut sounds: ResMut<Sounds>,
+) {
+    let Some(mut b) = battle else { return };
+    let quiet = b.demo.is_some();
+    let mut play = |name| {
+        if !quiet {
+            sounds.play(name);
+        }
+    };
+    for event in b.events.clone() {
+        let mut muzzle = |tower: u32| {
+            let t = b.sim.tower(tower)?;
+            let from = shown.towers.get(&tower).and_then(|e| views.get_mut(*e).ok()).and_then(|(mut v, p)| {
+                v.kick = 1.0;
+                v.muzzle += 1;
+                let m = p.muzzles.get(v.muzzle % p.muzzles.len().max(1))?;
+                spots.get(*m).ok().map(|g| g.translation())
+            });
+            Some((t.kind, t.level, t.form, from.unwrap_or(world(t.at, 0.6))))
+        };
+        // where a hit lands: flyers are up there
+        let aim = |at: Pos| {
+            let up = b.sim.creatures.iter().find(|c| c.at.distance(at) < 0.12).is_some_and(|c| c.spec().flies);
+            world(at, if up { HIGH } else { 0.12 })
+        };
+        match event {
+            Event::Fired { tower, at } => {
+                let Some((kind, level, form, from)) = muzzle(tower) else { continue };
+                match kind {
+                    Tower::Pulse => {
+                        let colour = if level == TOP && form == 1 { FIRE } else { CYAN };
+                        let to = aim(at);
+                        fx.beam(vec![from, to], 0.05, colour * 3.0, 0.08);
+                        fx.bit(Bit { at: from, life: 0.07, size: (0.16, 0.05), colour: colour * 3.0, ..default() });
+                        fx.sparks(to, 2, 1.0, colour);
+                        play("pulse");
+                    }
+                    Tower::Flak => {
+                        let to = world(at, HIGH);
+                        fx.beam(vec![from, to], 0.04, FIRE * 2.0, 0.07);
+                        fx.bit(Bit { at: from, life: 0.07, size: (0.15, 0.05), colour: FIRE * 3.0, ..default() });
+                        play("flak");
+                    }
+                    Tower::Mortar => {
+                        fx.bit(Bit { at: from, life: 0.12, size: (0.34, 0.1), colour: FIRE * 3.0, ..default() });
+                        for _ in 0..5 {
+                            let way = fx.any() * 0.4;
+                            fx.bit(Bit {
+                                at: from,
+                                speed: way + Vec3::Y * 1.2,
+                                life: 0.6,
+                                size: (0.08, 0.24),
+                                colour: LinearRgba::new(0.2, 0.19, 0.22, 0.45),
+                                light: false,
+                                ..default()
+                            });
+                        }
+                        play("mortar");
+                    }
+                    Tower::Rockets => {
+                        fx.bit(Bit { at: from, life: 0.15, size: (0.3, 0.1), colour: FIRE * 2.5, ..default() });
+                        play("rocket");
+                    }
+                    Tower::Toxin => {
+                        fx.sparks(from, 6, 0.9, POISON);
+                        play("glob");
+                    }
+                    Tower::Minelayer => play("lay"),
+                    _ => {}
+                }
+            }
+            Event::Ray { tower, to } => {
+                let Some((_, _, _, from)) = muzzle(tower) else { continue };
+                let to = world(to, 0.3);
+                fx.beam(vec![from, to], 0.12, CYAN * 3.5, 0.32);
+                fx.bit(Bit { at: from, life: 0.15, size: (0.45, 0.1), colour: CYAN * 3.0, ..default() });
+                let length = from.distance(to);
+                for n in 0..(length * 3.0) as u32 {
+                    let at = from.lerp(to, n as f32 / (length * 3.0));
+                    let speed = fx.any() * 0.3;
+                    let life = 0.3 + 0.3 * fx.chance();
+                    fx.bit(Bit { at, speed, life, size: (0.05, 0.0), colour: CYAN * 2.0, ..default() });
+                }
+                fx.shake = fx.shake.max(0.12);
+                play("rail");
+            }
+            Event::Arc { tower, points } => {
+                let Some((_, _, _, from)) = muzzle(tower) else { continue };
+                let mut last = from;
+                for p in &points[1..] {
+                    let to = aim(*p);
+                    let n = ((to - last).length() * 5.0) as u32 + 2;
+                    let bolt: Vec<Vec3> = (0..=n)
+                        .map(|i| last.lerp(to, i as f32 / n as f32) + if i == 0 || i == n { Vec3::ZERO } else { fx.any() * 0.09 })
+                        .collect();
+                    fx.beam(bolt, 0.06, VIOLET * 3.5, 0.16);
+                    fx.sparks(to, 3, 1.2, VIOLET);
+                    last = to;
+                }
+                play("tesla");
+            }
+            Event::Burst { at, high, radius, harm } => {
+                let at = world(at, if high { HIGH } else { 0.05 });
+                fx.explosion(at, radius.max(0.35), if harm == Harm::Toxin { POISON } else { FIRE });
+                if radius > 1.05 {
+                    fx.shake = fx.shake.max(0.25);
+                    play("burst_big");
+                } else if !high {
+                    play("burst");
+                }
+            }
+            Event::Frozen { at, radius } => {
+                fx.wave(world(at, 0.05), 0.2, radius, FROST * 3.0, 0.5);
+                for _ in 0..26 {
+                    let way = fx.any();
+                    let at = world(at, 0.2) + Vec3::new(way.x, 0.0, way.z) * radius * 0.7;
+                    fx.bit(Bit { at, speed: Vec3::Y * 0.5, life: 0.8, size: (0.09, 0.0), colour: FROST * 1.6, ..default() });
+                }
+                play("freeze");
+            }
+            Event::Healed { at } => {
+                fx.wave(world(at, 0.1), 0.1, 1.2, HEAL * 1.2, 0.6);
+            }
+            Event::Died { enemy, .. } => play(if enemy.spec().boss { "die_big" } else { "die" }),
+            Event::Leaked { bite, .. } => {
+                let at = world(b.sim.setup.map.reactor.centre(), 0.4);
+                fx.explosion(at, 0.7, LinearRgba::rgb(1.0, 0.08, 0.05));
+                fx.shake = fx.shake.max(0.3 + 0.04 * bite as f32);
+                b.hurt = 0.6;
+                play("leak");
+            }
+            Event::Stamp { at, radius } => {
+                fx.wave(world(at, 0.05), 0.2, radius, EMBER * 3.0, 0.5);
+                fx.shake = 0.7;
+                play("stamp");
+            }
+            Event::WaveStarted(_) => play("horn"),
+            Event::Boss(kind) => {
+                b.boss = Some((kind, 3.2));
+                play("boss");
+            }
+            Event::WaveCleared { .. } | Event::Won => {}
+            Event::Lost => {
+                let at = world(b.sim.setup.map.reactor.centre(), 0.3);
+                fx.explosion(at, 2.2, CYAN);
+                fx.wave(at, 0.3, 7.0, CYAN * 3.0, 1.2);
+                fx.shake = 1.3;
+                play("burst_big");
+            }
+        }
+    }
+}
+
+/// What goes on all the time: beams, flames, clouds, health.
+fn draw(
+    battle: Option<Res<Battle>>,
+    shown: Res<Shown>,
+    views: Query<&Parts, With<TowerView>>,
+    spots: Query<&GlobalTransform>,
+    mut canvas: ResMut<Canvas>,
+    mut fx: ResMut<Effects>,
+    mut sounds: ResMut<Sounds>,
+    progress: Res<Progress>,
+    time: Res<Time>,
+) {
+    let Some(b) = battle else { return };
+    let (sim, now, dt) = (&b.sim, time.elapsed_secs(), time.delta_secs());
+    let going = !b.paused && sim.phase == Phase::Fighting;
+    let map = &sim.setup.map;
+    let shadow = |size: f32| (size, LinearRgba::new(0.0, 0.0, 0.0, if progress.settings.shadows { 0.25 } else { 0.5 }));
+
+    // the reactor's light, and the entrances'
+    let heart = world(map.reactor.centre(), 0.03);
+    let hurt = b.hurt / 0.6;
+    let beat = 0.75 + 0.25 * (now * 2.0).sin();
+    let mix = CYAN * (0.35 * beat * (1.0 - hurt)) + LinearRgba::rgb(1.0, 0.05, 0.03) * hurt;
+    canvas.pool(true, heart, 1.5, mix.with_alpha(1.0));
+    for e in &map.entrances {
+        let t = (now * 0.5).fract();
+        canvas.ring(true, world(e.centre(), -0.1), 0.5 * t + 0.1, 0.08, EMBER * (1.0 - t));
+        canvas.pool(true, world(e.centre(), -0.1), 0.8, EMBER * 0.35);
+    }
+    let crystal = BIOMES[b.sector()].crystal;
+    for (i, cell) in map.cells.iter().enumerate() {
+        if *cell == Cell::Crystal {
+            canvas.pool(true, world(game3_sim::map::hex_of(i).centre(), 0.18), 1.0, crystal * (0.28 + 0.06 * (now * 1.3 + i as f32).sin()));
+        }
+    }
+
+    for t in &sim.towers {
+        let at = world(t.at, height(map.cell(t.hex)) + 0.01);
+        let (size, dark) = shadow(0.62);
+        canvas.pool(false, at, size, dark);
+        let muzzle = shown
+            .towers
+            .get(&t.id)
+            .and_then(|e| views.get(*e).ok())
+            .and_then(|p| p.muzzles.first())
+            .and_then(|m| spots.get(*m).ok())
+            .map_or(at + Vec3::Y * 0.6, |g| g.translation());
+        if t.out > 0.0 {
+            continue;
+        }
+        match t.kind {
+            Tower::Laser => {
+                for id in &t.on {
+                    let Some(c) = sim.creatures.iter().find(|c| c.id == *id) else { continue };
+                    let to = world(b.at(c.id, c.at), if c.spec().flies { HIGH } else { 0.14 });
+                    let hot = CYAN * (1.0 - t.heat) + LinearRgba::rgb(1.0, 0.35, 0.75) * t.heat;
+                    let flicker = 0.9 + 0.1 * (now * 40.0).sin();
+                    canvas.line(true, muzzle, to, 0.05 + 0.11 * t.heat, hot * 1.4 * flicker, hot * 1.4 * flicker);
+                    canvas.line(true, muzzle, to, 0.025 + 0.02 * t.heat, LinearRgba::WHITE * 2.5, LinearRgba::WHITE * 2.5);
+                    canvas.spot(true, to, 0.12 + 0.18 * t.heat, hot * 2.0);
+                    canvas.spot(true, muzzle, 0.12, hot * 2.0);
+                    if going && fx.chance() < dt * 25.0 {
+                        fx.sparks(to, 1, 1.1, hot);
+                    }
+                }
+                if !t.on.is_empty() && going && b.demo.is_none() {
+                    sounds.play("beam");
+                }
+            }
+            Tower::Flamer if !t.on.is_empty() && going => {
+                if b.demo.is_none() {
+                    sounds.play("flame");
+                }
+                let n = (dt * 85.0 + fx.chance()) as u32;
+                for _ in 0..n.min(6) {
+                    let side = (fx.chance() - 0.5) * t.stats.radius * 1.1;
+                    let way = Vec3::new(t.way.x, -0.1, t.way.y) + Vec3::new(t.way.across().x, 0.0, t.way.across().y) * side;
+                    let life = 0.32 + 0.14 * fx.chance();
+                    let speed = way * t.stats.range / life * 1.35;
+                    let colour = if fx.chance() < 0.3 { rgb(1.0, 0.75, 0.3) } else { FIRE };
+                    fx.bit(Bit { at: muzzle, speed, life, size: (0.07, 0.34), colour: colour * 1.5, ..default() });
+                }
+            }
+            Tower::Cryo => {
+                let cold = if t.on.is_empty() { 0.10 } else { 0.24 };
+                let t1 = (now * 0.6 + t.id as f32 * 0.3).fract();
+                canvas.ring(true, at + Vec3::Y * 0.02, t.stats.range * t1, 0.12, FROST * cold * 2.5 * (1.0 - t1));
+                canvas.pool(true, at + Vec3::Y * 0.02, t.stats.range * 1.15, FROST * cold * 0.5);
+                if !t.on.is_empty() && going && fx.chance() < dt * 14.0 {
+                    let way = fx.any();
+                    let at = at + Vec3::new(way.x, 0.1, way.z) * t.stats.range * 0.7;
+                    fx.bit(Bit { at, speed: Vec3::Y * 0.3, life: 0.9, size: (0.06, 0.0), colour: FROST * 1.4, ..default() });
+                }
+            }
+            Tower::Relay => {
+                for n in t.hex.neighbours() {
+                    if let Some(o) = sim.tower_at(n).filter(|o| o.kind != Tower::Relay) {
+                        let to = world(o.at, height(map.cell(o.hex)) + 0.03);
+                        let from = at + Vec3::Y * 0.03;
+                        let part = (now * 1.2 + t.id as f32 * 0.37).fract();
+                        canvas.strip(true, from, to, 0.05, rgb(0.5, 0.33, 0.05), rgb(0.5, 0.33, 0.05));
+                        canvas.pool(true, from.lerp(to, part), 0.12, rgb(1.6, 1.0, 0.2));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    for z in &sim.zones {
+        let at = world(z.at, height(map.cell(game3_sim::hex::Hex::at(z.at))) + 0.03);
+        let part = (z.left / z.whole).clamp(0.0, 1.0);
+        let strong = (part * 4.0).min(1.0) * ((1.0 - part) * 8.0).min(1.0);
+        let fire = z.harm == Harm::Fire;
+        let colour = if fire { FIRE } else { POISON };
+        canvas.pool(true, at, z.radius * 1.2, colour * 0.35 * strong);
+        if going && fx.chance() < dt * 26.0 * z.radius {
+            let way = fx.any();
+            let at = at + Vec3::new(way.x, 0.0, way.z) * z.radius * 0.75;
+            if fire {
+                fx.bit(Bit { at, speed: Vec3::Y * 0.9, life: 0.4, size: (0.17, 0.03), colour: FIRE * 1.6, ..default() });
+            } else {
+                fx.bit(Bit {
+                    at,
+                    speed: Vec3::Y * 0.25 + way * 0.1,
+                    life: 1.0,
+                    size: (0.18, 0.38),
+                    colour: LinearRgba::new(0.12, 0.36, 0.05, 0.34),
+                    light: false,
+                    ..default()
+                });
+            }
+        }
+    }
+
+    for s in sim.shots.iter().filter(|s| s.kind != ShotKind::Rocket) {
+        let far = s.from.distance(s.goal);
+        let up = 0.6 * (1.0 - s.flown) + (s.flown * PI).sin() * (0.7 + far * 0.32);
+        let at = world(s.at, up);
+        match s.kind {
+            ShotKind::Glob => {
+                canvas.spot(false, at, 0.15, LinearRgba::new(0.14, 0.5, 0.04, 1.0));
+                canvas.spot(true, at, 0.26, POISON * 0.9);
+            }
+            _ => {
+                let size = if s.kind == ShotKind::Shell { 0.13 } else { 0.08 };
+                canvas.spot(true, at, size * 2.0, FIRE * 1.3);
+                canvas.spot(false, at, size, LinearRgba::new(0.02, 0.02, 0.03, 1.0));
+                if going && fx.chance() < dt * 40.0 {
+                    fx.bit(Bit { at, life: 0.35, size: (0.07, 0.02), colour: FIRE * 1.2, ..default() });
+                }
+            }
+        }
+        canvas.pool(false, world(s.at, 0.02), 0.13, LinearRgba::new(0.0, 0.0, 0.0, 0.4));
+    }
+    for m in sim.mines.iter().filter(|m| m.arming <= 0.0) {
+        let blink = ((now * 1.4 + m.id as f32 * 0.3).fract() < 0.25) as u8 as f32;
+        canvas.spot(true, world(m.at, 0.06), 0.1, LinearRgba::rgb(1.0, 0.1, 0.05) * (0.3 + 1.4 * blink));
+    }
+
+    for c in sim.creatures.iter().filter(|c| !c.under) {
+        let spec = c.spec();
+        let ground = height(map.cell(c.here));
+        let at = b.at(c.id, c.at);
+        let (size, dark) = shadow(spec.size * 1.25 + 0.08);
+        let low = if spec.flies { 0.14 } else { ground + 0.02 };
+        canvas.pool(false, world(at, low), size, dark);
+        let body = if spec.flies { HIGH } else { 0.16 };
+        // what ails it
+        if c.slow > 0.02 {
+            canvas.pool(true, world(at, low + 0.01), spec.size + 0.22, FROST * 0.5 * c.slow.min(1.0));
+        }
+        if going {
+            if c.burn_time > 0.0 && fx.chance() < dt * 12.0 {
+                let at = world(at, body) + fx.any() * spec.size * 0.6;
+                fx.bit(Bit { at, speed: Vec3::Y * 0.8, life: 0.35, size: (0.12, 0.02), colour: FIRE * 1.6, ..default() });
+            }
+            if c.poison_time > 0.0 && fx.chance() < dt * 9.0 {
+                let at = world(at, body) + fx.any() * spec.size * 0.6;
+                fx.bit(Bit { at, speed: Vec3::Y * 0.5, life: 0.5, size: (0.08, 0.02), colour: POISON * 0.9, ..default() });
+            }
+            if c.stun > 0.0 && fx.chance() < dt * 10.0 {
+                let at = world(at, body + 0.15) + fx.any() * spec.size * 0.7;
+                fx.bit(Bit { at, life: 0.15, size: (0.07, 0.02), colour: VIOLET * 3.0, ..default() });
+            }
+        }
+        if c.kind == Enemy::Mender {
+            canvas.pool(true, world(at, low + 0.01), 1.0, HEAL * 0.16);
+        }
+        if c.health < c.most || spec.boss {
+            let part = (c.health / c.most).clamp(0.0, 1.0);
+            let wide = if spec.boss { 1.3 } else { 0.3 + spec.size * 0.55 };
+            let tall = if spec.boss { 0.13 } else { 0.075 };
+            let over = world(at, body + 0.32 + spec.size * 0.7);
+            let colour = if part > 0.5 { rgb(1.0, 0.5, 0.08) } else { rgb(1.0, 0.12, 0.05) };
+            canvas.bar(over, wide + 0.05, tall + 0.05, 0.0, 1.0, LinearRgba::new(0.01, 0.01, 0.02, 0.85));
+            canvas.bar(over, wide, tall, 0.0, part, colour);
+        }
+    }
+}
+
+pub fn plugin(app: &mut App) {
+    app.init_resource::<Shown>()
+        .add_systems(Update, forget.before(Advance))
+        .add_systems(Update, (furnish, towers, turning, creatures, others, events, draw).chain().after(Advance));
+}

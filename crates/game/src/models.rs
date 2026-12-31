@@ -1,0 +1,102 @@
+//! The models, loaded once at the start.
+
+use std::collections::HashMap;
+
+use bevy::asset::LoadState;
+use bevy::gltf::Gltf;
+use bevy::prelude::*;
+use bevy::world_serialization::WorldAsset;
+use game3_sim::kinds::{ENEMIES, Enemy, TOWERS};
+
+const OTHERS: [&str; 5] = ["drone", "mine", "rocket", "reactor", "nest"];
+
+#[derive(Clone)]
+pub struct Moves {
+    pub graph: Handle<AnimationGraph>,
+    pub walk: AnimationNodeIndex,
+    pub death: AnimationNodeIndex,
+    pub walk_time: f32,
+}
+
+pub struct Model {
+    pub scene: Handle<WorldAsset>,
+    pub moves: Option<Moves>,
+}
+
+#[derive(Resource, Default)]
+pub struct Models {
+    loading: HashMap<&'static str, Handle<Gltf>>,
+    ready: HashMap<&'static str, Model>,
+    pub done: bool,
+    pub part: f32,
+}
+
+impl Models {
+    pub fn get(&self, id: &str) -> Option<&Model> {
+        self.ready.get(id)
+    }
+}
+
+/// How far one cycle of its walk carries a creature, in hexes (see docs/models.md).
+pub fn stride(enemy: Enemy) -> f32 {
+    match enemy {
+        Enemy::Crawler => 0.34,
+        Enemy::Skitterer => 0.5,
+        Enemy::Swarmling => 0.2,
+        Enemy::Shellback => 0.3,
+        Enemy::Spore => 0.6,
+        Enemy::Manta => 1.0,
+        Enemy::Mender => 0.34,
+        Enemy::Brood => 0.36,
+        Enemy::Wraith => 0.6,
+        Enemy::Magmite => 0.4,
+        Enemy::Burrower => 0.6,
+        Enemy::Queen => 0.6,
+        Enemy::Titan => 0.8,
+    }
+}
+
+fn start(mut models: ResMut<Models>, assets: Res<AssetServer>) {
+    let ids = TOWERS.iter().map(|t| t.spec().id).chain(ENEMIES.iter().map(|e| e.spec().id)).chain(OTHERS);
+    models.loading = ids.map(|id| (id, assets.load(format!("models/{id}.glb")))).collect();
+}
+
+fn finish(
+    mut models: ResMut<Models>,
+    assets: Res<AssetServer>,
+    gltfs: Res<Assets<Gltf>>,
+    clips: Res<Assets<AnimationClip>>,
+    mut graphs: ResMut<Assets<AnimationGraph>>,
+) {
+    if models.done {
+        return;
+    }
+    let count = |id: &Handle<Gltf>| assets.is_loaded_with_dependencies(id) || matches!(assets.load_state(id), LoadState::Failed(_));
+    let there = models.loading.values().filter(|h| count(h)).count();
+    models.part = there as f32 / models.loading.len() as f32;
+    if there < models.loading.len() {
+        return;
+    }
+    let loading = std::mem::take(&mut models.loading);
+    for (id, handle) in &loading {
+        let Some(gltf) = gltfs.get(handle) else {
+            warn!("no model for {id}");
+            continue;
+        };
+        let clip = |name: &str| gltf.named_animations.get(name).cloned();
+        let moves = clip("walk").zip(clip("death")).map(|(walk, death)| {
+            let walk_time = clips.get(&walk).map_or(1.0, |c| c.duration());
+            let (graph, nodes) = AnimationGraph::from_clips([walk, death]);
+            Moves { graph: graphs.add(graph), walk: nodes[0], death: nodes[1], walk_time }
+        });
+        let Some(scene) = gltf.default_scene.clone().or_else(|| gltf.scenes.first().cloned()) else { continue };
+        models.ready.insert(id, Model { scene, moves });
+    }
+    // the handles are kept: what isn't held is thrown away
+    models.loading = loading;
+    models.done = true;
+}
+
+pub fn plugin(app: &mut App) {
+    app.init_resource::<Models>().add_systems(Startup, start).add_systems(PreUpdate, finish);
+}

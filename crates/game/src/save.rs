@@ -1,0 +1,122 @@
+//! What is kept between plays: stars, research, the towers last taken along, settings.
+
+use std::path::PathBuf;
+
+use bevy::prelude::*;
+use game3_sim::kinds::{TOWERS, Tower};
+use game3_sim::levels::{LEVELS, unlocked};
+use game3_sim::perks::Perks;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub music: u8,
+    pub sound: u8,
+    pub glow: bool,
+    pub shadows: bool,
+    pub smooth: bool,
+    pub shake: bool,
+    /// Set while a change to the picture is being tried out: if the game dies, it starts plain.
+    pub trying: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            music: 6,
+            sound: 8,
+            glow: true,
+            shadows: cfg!(not(target_os = "android")),
+            smooth: cfg!(not(target_os = "android")),
+            shake: true,
+            trying: false,
+        }
+    }
+}
+
+#[derive(Resource, Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Progress {
+    /// The best stars for each level, as far as they were won.
+    pub stars: Vec<u8>,
+    pub perks: Perks,
+    pub loadout: Vec<Tower>,
+    pub settings: Settings,
+    /// How to build and better towers was shown.
+    pub taught: u8,
+}
+
+fn path() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("GAME3_SAVE") {
+        return Some(p.into());
+    }
+    #[cfg(target_os = "android")]
+    {
+        bevy::android::ANDROID_APP.get()?.internal_data_path().map(|p| p.join("progress.json"))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let base = std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")))?;
+        Some(base.join("game3/progress.json"))
+    }
+}
+
+impl Progress {
+    pub fn load() -> Self {
+        let read = path().and_then(|p| std::fs::read_to_string(p).ok());
+        let mut found: Self = read.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        found.stars.truncate(LEVELS.len());
+        if found.settings.trying {
+            // the last change to the picture made the game fall over
+            let s = &mut found.settings;
+            (s.glow, s.shadows, s.smooth, s.trying) = (false, false, false, false);
+            found.save();
+        }
+        found
+    }
+
+    /// First beside the old file and then in its place, so that a crash can't lose everything.
+    pub fn save(&self) {
+        let Some(path) = path() else { return };
+        let write = || -> std::io::Result<()> {
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            let new = path.with_extension("new");
+            std::fs::write(&new, serde_json::to_string_pretty(self)?)?;
+            std::fs::rename(new, &path)
+        };
+        if let Err(e) = write() {
+            warn!("could not save: {e}");
+        }
+    }
+
+    /// How many levels are won, one after the other.
+    pub fn won(&self) -> usize {
+        self.stars.iter().take_while(|s| **s > 0).count()
+    }
+    pub fn open(&self, level: usize) -> bool {
+        level <= self.won() && level < LEVELS.len()
+    }
+    pub fn stars(&self, level: usize) -> u8 {
+        self.stars.get(level).copied().unwrap_or(0)
+    }
+    pub fn all_stars(&self) -> u32 {
+        self.stars.iter().map(|s| u32::from(*s)).sum()
+    }
+    pub fn free_stars(&self) -> u32 {
+        self.all_stars().saturating_sub(self.perks.spent())
+    }
+    pub fn towers(&self) -> Vec<Tower> {
+        TOWERS.into_iter().filter(|t| unlocked(*t, self.won())).collect()
+    }
+    pub fn win(&mut self, level: usize, stars: u8) {
+        if self.stars.len() <= level {
+            self.stars.resize(level + 1, 0);
+        }
+        self.stars[level] = self.stars[level].max(stars);
+    }
+}
