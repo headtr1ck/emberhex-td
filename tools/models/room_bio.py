@@ -281,7 +281,7 @@ def shining(name, colour, strength=1.0, picture=None, rising=None, edge=None):
         links.new(n.outputs[2], show.inputs[0])
     if edge is not None:
         face = node("ShaderNodeLayerWeight", 0.5).outputs["Facing"]
-        links.new(node("ShaderNodeMapRange", face, 0.10, 0.75, strength, strength * edge).outputs[0], show.inputs[1])
+        links.new(node("ShaderNodeMapRange", face, 0.0, 0.50, strength, strength * edge).outputs[0], show.inputs[1])
     links.new(show.outputs[0], nodes["Material Output"].inputs[0])
     return m
 
@@ -384,7 +384,7 @@ def dusk():
                 if far < 1:  # steep at the top, a skirt of rubble at the foot
                     fall = min(1, far * (1.0 + 0.5 * hills(Vector((dx * 0.35, dy * 0.35, x)))))
                     column(x + dx, y + dy, -13 + (h + 13) * (1 - fall) ** 1.55 + luck.uniform(-0.9, 0.9), size, luck.choice(stone[:2]), 0.95)
-    for x, y, z, size, way in ((5.0, 57, -5.6, 8.0, 20), (15.0, 72, -4.6, 9.0, 130), (-7.5, 62, -8.0, 9.0, 250)):  # nests of the Hive, each on a hill
+    for x, y, z, size, way in ((5.0, 57, -4.2, 8.5, 20), (15.4, 72, -3.4, 10.0, 130), (-7.5, 62, -8.0, 9.0, 250)):  # nests of the Hive, each on a hill
         for j in range(-9, 10):
             for i in range(-9, 10):
                 dx, dy = (i + (j % 2) / 2) * 1.38, j * 1.2
@@ -402,10 +402,10 @@ def dusk():
                 o.matrix_world = Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.radians(way), 4, "Z") @ Matrix.Scale(size, 4)
                 lit.insert(0, (x, y - 0.8 * size, z + 0.3 * size))
                 for m in o.data.materials:  # the haze lies over them too
-                    m.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 1.0
+                    m.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 2.2
                     last = m.node_tree.nodes["Material Output"].inputs[0]
                     haze, mix = m.node_tree.nodes.new("ShaderNodeEmission"), m.node_tree.nodes.new("ShaderNodeMixShader")
-                    haze.inputs[0].default_value, haze.inputs[1].default_value, mix.inputs[0].default_value = (0.34, 0.12, 0.40, 1), 0.75, 0.24
+                    haze.inputs[0].default_value, haze.inputs[1].default_value, mix.inputs[0].default_value = (0.34, 0.12, 0.40, 1), 0.75, 0.14
                     m.node_tree.links.new(last.links[0].from_socket, mix.inputs[1])
                     m.node_tree.links.new(haze.outputs[0], mix.inputs[2])
                     m.node_tree.links.new(mix.outputs[0], last)
@@ -520,18 +520,18 @@ def materials():
     shining("amber", (1.0, 0.34, 0.05), 2.4)
     shining("red", (1.0, 0.06, 0.03), 2.0)
     shining("beam", (0.60, 0.95, 1.0), 6.0)
-    shining("outside", (1, 1, 1), 0.42, dusk())
+    shining("outside", (1, 1, 1), 0.50, dusk())
     for name, kind, words in SCREENS:
         shining(name, (1, 1, 1), 1.5, paint_anatomy(kind, *words).image(name))
     for name, (low, high) in LIQUIDS.items():
-        shining(name, high, 1.0, rising=(low, 0.7, 2.3), edge=0.25)
+        shining(name, high, 1.0, rising=(low, 0.75, 1.95), edge=0.12)
         shining("flask " + name, tuple(1.4 * x for x in low), 1.0, edge=0.45)
     glowing_ember()
     flesh()
     slab()
 
 
-LIQUIDS = {"green": ((0.060, 0.340, 0.050), (0.004, 0.075, 0.022)), "violet": ((0.170, 0.045, 0.420), (0.030, 0.008, 0.110)), "honey": ((0.460, 0.135, 0.010), (0.100, 0.022, 0.002))}
+LIQUIDS = {"green": ((0.040, 0.270, 0.040), (0.002, 0.026, 0.014)), "violet": ((0.150, 0.036, 0.400), (0.016, 0.004, 0.066)), "honey": ((0.440, 0.120, 0.008), (0.060, 0.012, 0.001))}
 SCREENS = [("screen_a", "magmite", ("one heart", "it beats when they sing")), ("screen_b", "manta", ("wings", "folded for 800 years")), ("screen_c", "burrower", ("40 rings", "one for each winter"))]
 
 
@@ -584,7 +584,7 @@ def slab():
     pool = np.clip((f - 0.42) / 0.05, 0, 1)
     rim = np.clip((f - 0.36) / 0.05, 0, 1) - pool
     heat = np.clip((f - 0.42) / 0.75, 0, 1)
-    colour = np.stack([0.62 + 0.38 * heat, 0.17 + 0.42 * heat**1.4, 0.005 + 0.06 * heat**2], 2)
+    colour = np.stack([0.52 + 0.48 * heat, 0.115 + 0.38 * heat**1.4, 0.005 + 0.06 * heat**2], 2)
     shine = np.clip((np.roll(f, 5, 0) - f) * 5 - 0.10, 0, 1) * pool
     s.a *= 1 - 0.55 * np.clip(rim, 0, 1)[..., None]
     s.a = s.a * (1 - pool[..., None]) + pool[..., None] * colour + shine[..., None] * np.array((0.5, 0.45, 0.3))
@@ -880,7 +880,7 @@ def hung(name, mesh, where, top, ropes=(), thick=0.014):
         line = [drop, *under, drop]
         for a, b in zip(line, line[1:]):
             put("rope", between(a, b, thick, thick, 6), part=p, smooth="round")
-    hook(drop, p, 1.0)
+    hook(drop, p, 0.5 if thick < 0.01 else 1.0)
     for s in (-1, 1):
         put("iron", between((drop.x + s * 0.05, drop.y, drop.z + 0.38), (s * 0.05, 0, 0), 0.008, 0.008, 5), part=p)
     return p
@@ -1143,6 +1143,9 @@ def tanks():
                 put("steel", between((x + q.x, y + q.y, z0), (x + q.x, y + q.y, z1), 0.012, 0.012, 6), smooth="round")
         for a in (0.9, 2.3):
             c, s = math.cos(a), math.sin(a)
+            if name == "geode":  # (they would run through what is written at the top of the screen)
+                dark([(x + r * 0.5 * c, y + r * 0.5 * s, z1 + 0.2 * k), (x + r * 0.6 * c, y + r * 0.9 * s, z1 + 0.46), (x + r * c, y + 1.2, z1 + 0.42), (x + r * 1.4 * c, y + 3.0, z1 + 0.30)], 0.026 * k, 8, "dark" if a < 2 else "copper")
+                continue
             dark([(x + r * 0.5 * c, y + r * 0.5 * s, z1 + 0.2 * k), (x + r * 0.7 * c, y + r * 0.7 * s, z1 + 0.42), (x + r * 1.5 * c, y + r * 1.6 * s + 0.2, z1 + 0.34), (x + r * 2.2 * c, y + 0.9, HIGH - 0.1)], 0.026 * k, 8, "dark" if a < 2 else "copper")
         # the back half, seen from inside
         bm = bmesh.new()
@@ -1387,10 +1390,10 @@ def cut():
     """Where she has opened one of them: soft folds, and the ember that still glows between them. It is a thing of its
     own that lies on a back, made for a creature 1 long whose head is at +y: `CUTS` says where on whose."""
     inside("fold amber", (1.0, 0.40, 0.035), (0.30, 0.040, 0.004), 0.80)
-    inside("fold rose", (0.80, 0.130, 0.170), (0.200, 0.012, 0.050), 0.62)
+    inside("fold rose", (0.72, 0.150, 0.230), (0.160, 0.012, 0.070), 0.55)
     inside("fold violet", (0.36, 0.130, 0.66), (0.070, 0.010, 0.140), 0.62)
     inside("fold deep", (0.30, 0.030, 0.020), (0.060, 0.004, 0.030), 0.6)
-    surface("hide", (0.095, 0.055, 0.105), (0.050, 0.028, 0.060), (0.46, 0.34, 0.36), 0.1, 0.36, 30, 0.3)
+    surface("hide", (0.060, 0.034, 0.066), (0.034, 0.019, 0.040), None, 0.1, 0.40, 30, 0.3)
     p = moves("cut", (0, 0, 0))
     long, wide = 0.170, 0.088  # half of it
     n = 40
@@ -1455,7 +1458,6 @@ def cut():
 
 # On whose back it lies, and how: turned, where, how large, as in `LIES`. It doesn't suit what is flat or made of stones.
 CUTS = {
-    "swarmling": ((0.996, -0.037, -0.086, 0.0), (-0.05, 0, 0.209), 0.75),
     "skitterer": ((0.947, -0.03, -0.321, 0.0), (-0.03, -0.1, 0.083), 0.62),
     "spore": ((0.998, 0.049, -0.04, 0.0), (-0.05, 0, 0.093), 1),
     "mender": ((0.992, -0.098, -0.077, 0.0), (-0.06, -0.1, 0.173), 0.85),
@@ -1551,7 +1553,7 @@ def lights():
     light("AREA", (-2.1, 10.2, 0.6), 70, (1.0, 0.36, 0.40), 3.4, (-1.5, 5.0, 1.2), 170, 0.7)
     # warm lamps: on what hangs, on the table, on the turret, on the wall
     a = moving["alpha"].location
-    light("SPOT", (a.x + 1.7, 1.8, 4.1), 210, warm, 0.10, (a.x, CRANE, 2.45), 50)
+    light("SPOT", (a.x + 1.7, 1.8, 4.1), 165, warm, 0.10, (a.x, CRANE, 2.45), 50)
     light("SPOT", (a.x - 1.5, 2.6, 1.2), 24, (1.0, 0.50, 0.25), 0.2, (a.x, CRANE, 2.3), 60)
     light("SPOT", (1.5, 1.6, 4.1), 120, warm, 0.10, (0.95, CRANE, 2.9), 46)
     light("AREA", (-0.25, -1.55, 3.0), 34, (1.0, 0.92, 0.80), 0.5, TABLE, 100)
@@ -1850,6 +1852,20 @@ class Veil:
         return o
 
 
+def shade():
+    """The shade of whatever lies on the table: dark as far as a body reaches, and a soft edge that is seen around it."""
+    v = Veil("shade")
+    rows = ((0.0, 0.88), (0.62, 0.86), (0.76, 0.62), (0.88, 0.24), (1.0, 0.0))  # how far out, how dark
+    n = 20
+    for (r0, dark0), (r1, dark1) in zip(rows, rows[1:]):
+        for i in range(n):
+            a, b = (2 * math.pi * k / n for k in (i, i + 1))
+            corners = [(0.40 * r * math.cos(t), 0.60 * r * math.sin(t), 0.0) for r, t in ((r0, a), (r1, a), (r1, b), (r0, b))]
+            colours = [(0.012, 0.007, 0.014, d) for d in (dark0, dark1, dark1, dark0)]
+            v.face(corners[1:] if r0 == 0 else corners, [(0, 0)] * (3 if r0 == 0 else 4), colours[1:] if r0 == 0 else colours, ON_TABLE)
+    return v.done()
+
+
 def glass(v, place, r, z0, z1, colour, n=10):
     """The half of a glass that is towards us."""
     a = [math.radians(-172 + 164 * i / n) for i in range(n + 1)]
@@ -1872,7 +1888,7 @@ def effects():
         v = Veil(f"glass_{name}")
         glass(v, at(x, y, 0, towards_us(x, y)), r, z0, z1, tints[liquid], 14)
         # light that hangs in the air before it
-        v.card(r * 4.2, (z1 - z0) * 1.5, at(x, y - r - 0.04, (z0 + z1) / 2, towards_us(x, y)), (*glows[liquid], 0.09))
+        v.card(r * 4.2, (z1 - z0) * 1.5, at(x, y - r - 0.04, (z0 + z1) / 2, towards_us(x, y)), (*glows[liquid], 0.045))
         v.done()
     v = Veil("glass_small")
     for place, r, h, neck in flasks:
@@ -1914,12 +1930,7 @@ def effects():
             v.face([(-wide / 2, 0, -0.90), (wide / 2, 0, -0.90), (wide / 2, 0, 0), (-wide / 2, 0, 0)], [(0, 0)] * 4, [(*colour, thick * 0.9)] * 2 + [(*colour, thick * 0.6)] * 2, q)
     v.card(0.22, 0.22, Matrix.Translation(t + Vector((0, -0.03, 0))), (0.45, 0.95, 1.0, 0.80))
     v.done()
-    # the shade of whatever lies on the table
-    v = Veil("shade")
-    lie = ON_TABLE @ Matrix.Rotation(math.radians(90), 4, "Z") @ Matrix.Rotation(math.radians(-90), 4, "X")
-    for n, (wide, deep, thick) in enumerate(((1.62, 1.00, 0.85), (1.40, 0.80, 0.90), (1.15, 0.58, 1.0))):
-        v.card(wide, deep, lie @ Matrix.Translation((0, -0.001 * n, 0)), (0.014, 0.008, 0.016, thick))
-    v.done()
+    shade()
     # the light that comes out of the cut
     v = Veil("cut_light", "cut")
     v.card(0.42, 0.56, Matrix.Translation((0, 0, 0.055)) @ Matrix.Rotation(math.radians(-90), 4, "X"), (1.0, 0.42, 0.10, 0.34))

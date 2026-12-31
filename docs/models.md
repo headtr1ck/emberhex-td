@@ -177,8 +177,8 @@ table `LIES` in the script says for each how to turn it, where to put it and how
 the steel. What is folded under it then goes down into the table, where nobody sees it.
 
 `cut` is a thing of its own, not a part of `room`: an opening with soft folds that glows, to be laid on the back of what
-lies there. `CUTS` says how. It lies on the crawler as the file is; for those that are not in the table (manta,
-magmite) it has to be hidden.
+lies there. `CUTS` says how. It lies on the crawler as the file is; for those that are not in the table (such as manta,
+magmite and swarmling) it has to be hidden.
 
 `-- look` makes a picture of the scene without baking, `-- show` some of the finished file (with Dr. Nwosu, if
 `nwosu.glb` is there, and six of the dead), `-- draft` bakes quickly. They are in `target/scratch`. The view through
