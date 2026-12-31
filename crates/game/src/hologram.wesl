@@ -20,7 +20,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let normal = normalize(in.world_normal);
     let rim = pow(1.0 - saturate(abs(dot(normal, eye))), 2.5);
     // a face is nothing without its shadows: as if light fell on it from above and one side
-    let form = 0.35 + 0.65 * saturate(dot(normal, normalize(vec3<f32>(0.5, 0.6, 0.65))) * 0.8 + 0.2);
+    let form = 0.25 + 0.75 * saturate(dot(normal, normalize(vec3<f32>(0.6, 0.7, 0.5))) * 0.85 + 0.15);
 
     // lines so many to the height of the picture, whatever its size, that go up slowly
     let high = in.position.y / view.viewport.w;
@@ -29,8 +29,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let band = 0.22 * smoothstep(0.93, 1.0, sin((in.world_position.y * 0.9 - globals.time * 0.16) * 6.2832));
     let burn = 0.97 + 0.02 * sin(globals.time * 7.3) + 0.01 * sin(globals.time * 23.0);
 
-    let light = (tone * (0.7 * form + band) + rim * (0.2 + 0.6 * tone)) * line * burn * colour.a;
+    let light = (tone * (1.15 * form + band) + rim * (0.2 + 0.6 * tone)) * line * burn * colour.a;
     // where it is brightest it turns to white
     let white = saturate(light - 0.55) * 0.75;
-    return vec4<f32>(mix(colour.rgb, vec3<f32>(1.0), white) * light * 1.5, 0.45 * saturate(0.3 + tone) * colour.a);
+    return vec4<f32>(mix(colour.rgb, vec3<f32>(1.0), white) * light * 1.5, 0.9 * saturate(tone * 2.4) * colour.a);
 }
