@@ -11,7 +11,7 @@ def ramp(parent, at, long, wide=0.17):
     """Two rails and a sled with a mine on it."""
     for x in (-1, 1):
         add(box((0.024, long, 0.050), (x * wide / 2, long / 2, 0)), "hull", parent, bevel=0.006, matrix=at)
-        add(box((0.010, long * 0.9, 0.010), (x * wide / 2, long / 2, 0.027)), "cyan", parent, matrix=at)
+        add(box((0.010, long * 0.9, 0.010), (x * wide / 2, long / 2, 0.027)), "steel", parent, matrix=at)
     for k in range(3):
         add(box((wide, 0.026, 0.020), (0, long * (0.12 + 0.38 * k), -0.018)), "dark", parent, matrix=at)
 
@@ -55,12 +55,10 @@ def build():
     sled(barrels, move(0, 0.36, 0.010), 1.05)
     pivot("muzzle_0", (0, 0.36, 0.08), barrels)
 
-    # ── level 2: mines ready in the front corners of the foot ──
+    # ── level 2: caps of armour on the four feet (mines or lamps there were only noise) ──
     more = grown(2)
-    for x in (-1, 1):
-        for y in (-0.255, 0.255):
-            add(rings([(0.055, 0.100), (0.075, 0.095)], 12), "hull", more, smooth="round", matrix=move(x * 0.255, y))
-            mine(more, move(x * 0.255, y, 0.075), 0.95)
+    for turn in around(4, 45):
+        add(profile([(0.335, 0.090), (0.470, 0.050), (0.485, 0.075), (0.470, 0.098), (0.350, 0.138), (0.330, 0.128)], 0.135), "pale", more, bevel=0.008, matrix=turn)
     # ── level 3: a ramp on each side ──
     more = grown(3, head)
     for x in (-1, 1):
@@ -76,9 +74,6 @@ def build():
         turn = move(0, -0.165) @ spin_z(a)
         add(profile([(0.232, 0.03), (0.258, 0.03), (0.275, 0.12), (0.262, 0.155), (0.245, 0.155), (0.240, 0.09)], 0.165), "pale", more, bevel=0.006, matrix=turn)
         add(box((0.10, 0.008, 0.018), (0, 0.270, 0.090)), "cyan", more, matrix=turn)
-    more = grown(4, turning)
-    add(rings([(0.10, 0.060), (0.150, 0.075), (0.165, 0.075)], 12), "pale", more, smooth="round")
-    mine(more, move(0, 0, 0.165), 1.55)
 
 
 if __name__ == "__main__":

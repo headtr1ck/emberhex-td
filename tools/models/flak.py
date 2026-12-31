@@ -67,11 +67,12 @@ def build():
 
     # ── level 2: a small dish that looks for flyers ──
     more = grown(2, head)
-    add(between((0, -0.18, 0.09), (0, -0.285, 0.21), 0.017, 0.012, 10), "dark", more, smooth="round")
-    turning = pivot("spin", (0, -0.285, 0.225), head)
+    add(between((0, -0.18, 0.09), (0, -0.285, 0.31), 0.019, 0.013, 10), "dark", more, smooth="round")
+    turning = pivot("spin", (0, -0.285, 0.325), head)
     more = grown(2, turning)
-    at = tilt(-38) @ Matrix.Scale(1.10, 4)
+    at = tilt(-38) @ Matrix.Scale(1.45, 4)
     add(rings([(0.0, 0.020), (0.010, 0.060), (0.032, 0.098), (0.038, 0.098), (0.018, 0.056), (0.010, 0.012)], 22), "pale", more, smooth="round", matrix=at)
+    add(torus(0.098, 0.006, 22, 6), "cyan", more, smooth=True, matrix=at @ move(0, 0, 0.037))
     add(rings([(0.010, 0.006), (0.055, 0.005)], 8), "steel", more, matrix=at)
     add(ball(0.015, (0, 0, 0.060), (10, 6)), "cyan", more, smooth=True, matrix=at)
     # ── level 3: boxes of shells on the ring, and heavier drums ──
