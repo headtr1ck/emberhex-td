@@ -51,21 +51,27 @@ fn cost(g: &mut Game, fire: impl FnOnce(&mut Effects, &Battle)) -> (usize, usize
     most
 }
 
+/// How many are out of their tunnel.
+fn field(g: &Game) -> usize {
+    g.get::<Battle>().sim.creatures.iter().filter(|c| c.inside <= 0.0).count()
+}
+
 #[test]
 fn a_shot_of_the_railgun_is_not_dear() {
     for look in LOOKS {
         let mut g = alone(Tower::Railgun, look);
         send(&mut g, &[(Enemy::Crawler, 12)]);
-        g.seconds(1.0);
+        g.until("them to come", |g| field(g) > 9);
         g.change::<Battle>().paused = true;
         let (bits, shows) = cost(&mut g, |fx, b| {
             // through all who are there
             let (t, c) = (&b.sim.towers[0], &b.sim.creatures[0]);
             let to = c.at + (c.at - t.at).unit() * 2.0;
-            fire::railgun::fires(fx, b, t, world(t.at, 0.5) + Vec3::X * 0.3, world(to, 0.3));
+            let guns = [-0.3, 0.3].map(|x| world(t.at, 0.5) + Vec3::X * x);
+            fire::railgun::fires(fx, b, t, guns[1], &guns, world(to, 0.3));
         });
         println!("railgun {look:?}: {bits} bits, {shows} shows");
-        assert!((8..=60).contains(&bits) && shows == 1, "{look:?}: {bits} bits, {shows} shows");
+        assert!((20..=60).contains(&bits) && shows == 1, "{look:?}: {bits} bits, {shows} shows");
     }
 }
 

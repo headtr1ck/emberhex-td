@@ -89,11 +89,10 @@ pub fn burns(s: &mut Stage, beams: &mut Beams) {
     let step = if going { b.passes(dt) } else { 0.0 };
     let whose = share(mine, &t.on);
     for (n, beam) in mine.iter_mut().enumerate() {
-        // a prism has a face for each beam
-        let muzzle = muzzles.get(n).copied().unwrap_or(first);
         let target = whose[n].and_then(|id| sim.creatures.iter().find(|c| c.id == id));
-        beam.from = muzzle;
         if let Some(c) = target {
+            // (each leaves the muzzle that points at its own; one that goes out stays where it was)
+            beam.from = t.on.iter().position(|id| *id == c.id).and_then(|i| muzzles.get(i).copied()).unwrap_or(first);
             if beam.on != Some(c.id) {
                 (beam.on, beam.out, beam.last) = (Some(c.id), 0.0, None);
             }
@@ -114,6 +113,9 @@ pub fn burns(s: &mut Stage, beams: &mut Beams) {
         shine(canvas, beam, style, tint, now + n as f32 * 0.37);
         if target.is_some() {
             boil(canvas, beam, style, tint, now);
+            if style == Style::Prism {
+                canvas.spot(true, beam.from, 0.11 * (1.0 + 0.4 * beam.heat), tint * (0.8 + beam.heat));
+            }
             if style == Style::Reclaimer {
                 gathers(canvas, beam, now);
             }
@@ -127,12 +129,14 @@ pub fn burns(s: &mut Stage, beams: &mut Beams) {
     let wide = if style == Style::Focus { 0.16 } else { 0.13 };
     if t.on.is_empty() {
         canvas.spot(true, first, wide, lens * t.heat);
-    } else {
+        return;
+    }
+    if style != Style::Prism {
         canvas.spot(true, first, wide * (1.0 + 0.4 * t.heat), lens + colour(style, 0, t.heat) * 0.6);
         canvas.stamp(true, Look::Star, first, wide * (1.3 + 0.8 * t.heat), now * 0.7, colour(style, 0, t.heat) * (0.5 + 1.2 * t.heat));
-        if going && b.demo.is_none() {
-            sounds.play("beam");
-        }
+    }
+    if going && b.demo.is_none() {
+        sounds.play("beam");
     }
 }
 

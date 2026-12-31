@@ -39,6 +39,8 @@ pub struct Stage<'a> {
     pub at: Vec3,
     /// Those it uses now, in their order.
     pub muzzles: Vec<Vec3>,
+    /// Where its barrels point, tilted as they are.
+    pub ahead: Vec3,
     pub now: f32,
     pub dt: f32,
     /// Whether time goes on.

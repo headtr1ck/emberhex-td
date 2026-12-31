@@ -15,8 +15,8 @@ use crate::effects::*;
 const MINT: LinearRgba = LinearRgba::rgb(0.22, 1.0, 0.62);
 const PALE: LinearRgba = LinearRgba::rgb(0.75, 1.0, 0.88);
 
-/// Where its guns end, as its model has them.
-const GUNS: [Vec3; 2] = [Vec3::new(-0.021, 0.026, -0.192), Vec3::new(0.021, 0.026, -0.192)];
+/// How far beside its muzzle each of its guns ends, as its model has them.
+const GUNS: [Vec3; 2] = [Vec3::new(-0.021, 0.0, 0.0), Vec3::new(0.021, 0.0, 0.0)];
 /// How fast darts fly.
 const FAST: f32 = 12.0;
 /// So long a bomb falls, in seconds, and so close its victim must be, as in the rules.
@@ -46,19 +46,19 @@ fn fallen(waits: f32) -> f32 {
 }
 
 /// What is seen of a drone just before it fires.
-pub fn readies(canvas: &mut Canvas, b: &Battle, d: &Drone, place: &Transform) {
+pub fn readies(canvas: &mut Canvas, b: &Battle, d: &Drone, place: &Transform, gun: &Transform) {
     let Some(c) = d.target.and_then(|id| b.sim.creatures.iter().find(|c| c.id == id)) else { return };
     let waits = (d.waits() - b.part * DT).max(0.0);
     match style(&b.sim, d) {
         Style::Hunters => {
             // light gathers before its nose
             let full = 1.0 - (waits / 0.38).clamp(0.0, 1.0);
-            let at = *place * Vec3::new(0.0, 0.01, -0.21);
+            let at = *gun * Vec3::new(0.0, 0.0, -0.03);
             canvas.spot(true, at, 0.03 + 0.07 * full, MINT * (2.0 * full));
             canvas.spot(true, at, 0.05 * full, PALE * (2.0 * full));
             for k in 0..4 {
                 let a = k as f32 / 4.0 * TAU + full * 3.0;
-                let off = place.rotation * Vec3::new(a.cos(), a.sin(), -0.3) * 0.20 * (1.0 - full);
+                let off = gun.rotation * Vec3::new(a.cos(), a.sin(), -0.3) * 0.20 * (1.0 - full);
                 canvas.taper(at + off * 1.5, at + off * 0.6, (0.0, 0.03), MINT * 0.2, PALE * (1.8 * full * (1.0 - full) * 4.0));
             }
         }
@@ -92,9 +92,9 @@ fn bomb(canvas: &mut Canvas, from: Vec3, to: Vec3, part: f32, big: f32) {
     canvas.spot(true, at, 0.03 * big, PALE * 2.4);
 }
 
-/// `place` is that of the drone.
-pub fn fires(fx: &mut Effects, sim: &Sim, d: &Drone, place: Transform, to: Vec3) {
-    let [left, right] = GUNS.map(|g| place * g);
+/// `gun` is where the middle of its two guns ends, and points where they do.
+pub fn fires(fx: &mut Effects, sim: &Sim, d: &Drone, gun: Transform, to: Vec3) {
+    let [left, right] = GUNS.map(|g| gun * g);
     match style(sim, d) {
         Style::Plain(level) => {
             // both guns, and once more right after

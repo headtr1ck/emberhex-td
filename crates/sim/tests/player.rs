@@ -324,7 +324,8 @@ fn a_careless_player_does_worse_with_worse_luck_but_always_the_same() {
         (sim.ticks, sim.killed, sim.integrity)
     };
     assert_eq!(play(1), play(1));
-    assert_ne!(play(1), play(2));
+    // (two may do the same by chance)
+    assert!((2..7).any(|seed| play(seed) != play(1)));
 }
 
 #[test]

@@ -285,7 +285,7 @@ fn breathes(s: &mut Stage, mouth: Vec3, ahead: Vec3, power: f32) {
     // where the stream is at so much of its way, that long after it came out
     let at = |part: f32| {
         let lash = (now * 7.0 - part * 5.0).sin() * 0.17 * part;
-        mouth + (ahead + side * lash) * far * part - Vec3::Y * down * part * part
+        mouth + (ahead + side * lash) * far * part - Vec3::Y * down * part
     };
     // first it draws breath
     if power < 0.5 {
@@ -306,7 +306,7 @@ fn breathes(s: &mut Stage, mouth: Vec3, ahead: Vec3, power: f32) {
         let (life, size) = (s.fx.between(0.26, 0.38), s.fx.between(0.16, 0.26));
         puff(s.fx, mouth, (at(0.5) - mouth) * 0.9, life, size, rgb(4.5, 4.2, 4.4).with_alpha(0.8));
     }
-    jet(s.canvas, mouth, ahead * 0.42, 0.26, flicker, false);
+    jet(s.canvas, mouth, (at(0.1) - mouth).normalize() * 0.42, 0.26, flicker, false);
     let light = at(0.75).with_y(s.at.y + 0.04);
     s.canvas.pool(true, light, far * 0.55, FIRE * 0.5 * power * flicker);
     if power > 0.7 && s.fx.chance() < s.dt * 11.0 {

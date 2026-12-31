@@ -50,10 +50,8 @@ fn loaded(waits: f32, every: f32) -> f32 {
 pub fn charges(s: &mut Stage) {
     let (waits, every, style) = (s.waits(), 1.0 / s.t.stats.rate, style(s.t));
     let muzzles = if s.muzzles.is_empty() { vec![s.muzzle()] } else { s.muzzles.clone() };
-    let Stage { b, t, at, now, canvas, .. } = s;
-    let (at, now) = (*at, *now);
-    let middle = muzzles.iter().sum::<Vec3>() / muzzles.len() as f32;
-    let ahead = (middle - at).with_y(0.0).normalize_or(Vec3::NEG_Z);
+    let Stage { b, t, ahead, now, canvas, .. } = s;
+    let (ahead, now) = (*ahead, *now);
     let (side, up) = round(ahead);
     // with nobody there it stays loaded, and only glimmers
     let (full, strong) = if b.sim.sees(t) { (loaded(waits, every), 1.0) } else { (loaded(waits, every), 0.32 + 0.08 * (now * 2.2).sin()) };
@@ -142,13 +140,17 @@ fn struck(b: &Battle, t: &Built, from: Vec3, to: Vec3) -> Vec<Vec3> {
     all
 }
 
-pub fn fires(fx: &mut Effects, b: &Battle, t: &Built, from: Vec3, to: Vec3) {
+/// It leaves the muzzle at `from`; `guns` are all it has.
+pub fn fires(fx: &mut Effects, b: &Battle, t: &Built, from: Vec3, guns: &[Vec3], to: Vec3) {
     let style = style(t);
     let foot = world(t.at, from.y);
     let way = (to - from).normalize_or(Vec3::NEG_Z);
     let (side, up) = round(way);
     match style {
-        Style::Twin => twins(fx, foot, from, to),
+        Style::Twin => {
+            let far = |a: &&Vec3, b: &&Vec3| a.distance(from).total_cmp(&b.distance(from));
+            twins(fx, from, guns.iter().max_by(far).copied().unwrap_or(from), to);
+        }
         Style::Breaker => cracks(fx, from, to),
         Style::Plain(level) => lance(fx, from, to, 0.10 + 0.02 * f32::from(level), f32::from(level) * 0.12 + 0.45, usize::from(level)),
         Style::Lance => lance(fx, from, to, 0.26, 1.15, 5),
@@ -211,7 +213,7 @@ pub fn fires(fx: &mut Effects, b: &Battle, t: &Built, from: Vec3, to: Vec3) {
             fx.shards(at, 3, 2.2, 0.07, rgb(1.5, 1.1, 0.55).with_alpha(0.95));
         }
     }
-    fx.shake = fx.shake.max(if style == Style::Lance { 0.14 } else { 0.08 });
+    fx.shake = fx.shake.max(if style == Style::Lance { 0.12 } else { 0.08 });
 }
 
 /// The lance itself, and the air it has torn: strands that unwind and rings that widen, both drifting off.
@@ -284,13 +286,11 @@ fn lance(fx: &mut Effects, from: Vec3, to: Vec3, wide: f32, life: f32, rich: usi
 }
 
 /// Twin Rails: a strand from each of its guns, gold and copper, which find each other and wind on together.
-fn twins(fx: &mut Effects, foot: Vec3, from: Vec3, to: Vec3) {
-    let way = (to - foot).with_y(0.0).normalize_or(Vec3::NEG_Z);
-    let beside = (from - foot).dot(way.cross(Vec3::Y));
-    let start = from - way.cross(Vec3::Y) * beside;
+fn twins(fx: &mut Effects, from: Vec3, other: Vec3, to: Vec3) {
+    let start = from.midpoint(other);
     let (long, way) = (start.distance(to), (to - start).normalize_or(Vec3::NEG_Z));
     let (side, up) = round(way);
-    let other = from - side * beside * 2.0;
+    let beside = (from - start).dot(side);
     fx.bit(Bit { at: other, life: 0.12, size: (0.28, 0.08), colour: COPPER * 3.0, look: Look::Star, ..default() });
     let (life, apart) = (0.55, beside.abs());
     let phase = if beside > 0.0 { 0.0 } else { PI };
@@ -299,11 +299,13 @@ fn twins(fx: &mut Effects, foot: Vec3, from: Vec3, to: Vec3) {
         let steps = (long * 14.0) as usize + 4;
         for (k, tint) in [GOLD, COPPER].into_iter().enumerate() {
             let strand = Strand { from: start, way, side, up, phase: phase + k as f32 * PI, turns: 0.75 };
+            // (its guns are not quite across the way: so far beside it each strand begins)
+            let off = [from, other][k] - strand.at(0.0, apart);
             let point = |i: usize| {
                 let on = long * i as f32 / steps as f32;
                 // from its gun to the other one, and later apart again
-                let close = 0.085 + (apart - 0.085) * (1.0 - (on / 0.9).min(1.0)).powi(2);
-                strand.at(on, close + 0.16 * part * (on / 0.6).min(1.0))
+                let gun = (1.0 - (on / 0.9).min(1.0)).powi(2);
+                strand.at(on, 0.085 + (apart - 0.085) * gun + 0.16 * part * (on / 0.6).min(1.0)) + off * gun
             };
             let light = |i: usize| {
                 let x = i as f32 / steps as f32;

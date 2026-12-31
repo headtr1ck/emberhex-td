@@ -259,7 +259,7 @@ def ring_of_fire():
         add(lathe([(0.440, 0.068), (0.453, 0.068)], 18), "heat", turning, smooth="round", matrix=turn)
         flame(burning, turn @ move(0, 0.43, 0), 1.1)
     for i in range(8):
-        pivot(f"form_0_muzzle_{i}", (0.42 * math.sin(math.radians(45 * i)), 0.42 * math.cos(math.radians(45 * i)), 0), turning)
+        muzzle(f"form_0_muzzle_{i}", spin_z(-45 * i) @ move(0, 0.465), turning)
 
 
 def furnace():
@@ -294,7 +294,7 @@ def furnace():
     for k, turn in enumerate(around(5, 20)):
         tongue(burning, turn @ move(0, 0.13, 0) @ tilt(-10), (0.24, 0.19, 0.26, 0.20, 0.22)[k], 0.055)
     for i, turn in enumerate(around(8)):
-        pivot(f"end_0_0_muzzle_{i}", turn @ Vector((0, 0.40, 0.36)), body)
+        muzzle(f"end_0_0_muzzle_{i}", turn @ move(0, 0.40, 0.36), body)
 
 
 def wildfire():
@@ -323,7 +323,7 @@ def wildfire():
         for k in range(3):
             add(cable([(0, 0.050, 0.098), (0, 0.125, 0.118), (0, 0.200, 0.085), (0, 0.235, 0.045)], [0.022, 0.021, 0.015, 0.003], 8, 4), "dark", turning, smooth=True, matrix=mouth @ roll(60 + 120 * k))
         tongue(burning, mouth @ move(0, 0.10, 0) @ tilt(-90), 0.30, 0.100)
-        pivot(f"end_0_1_muzzle_{i}", mouth @ Vector((0, 0.17, 0)), turning)
+        muzzle(f"end_0_1_muzzle_{i}", mouth @ move(0, 0.17), turning)
 
 
 def burner(parent, burning, at, wide):

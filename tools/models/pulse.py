@@ -135,13 +135,16 @@ def second(barrels):
     add(box((0.36, 0.075, 0.060), (0, -0.16, 0.010)), "dark", barrels, bevel=0.006)
     add(profile([(0, -0.05), (0.03, -0.03), (0.03, 0.02), (0, 0.035)], 0.13), "dark", barrels, bevel=0.005)
     add(box((0.075, 0.010, 0.018), (0, 0.030, -0.004)), "cyan", barrels)
-    for x in (-1, 1):
-        at = move(x * 0.245, -0.06, 0.012)
-        add(profile([(-0.20, -0.065), (0.03, -0.065), (0.065, -0.03), (0.065, 0.03), (0.03, 0.070), (-0.17, 0.070), (-0.22, 0.03), (-0.22, -0.04)], 0.165), "hull", barrels, bevel=0.009, matrix=at)
-        add(box((0.030, 0.150, 0.012), (0, -0.075, 0.072)), "cyan", barrels, matrix=at)
+    for x in (-1, 1):  # (they turn inwards, to where both aim)
+        pod = arm(f"level_2_arm_{(x + 1) // 2}", move(x * 0.245, -0.16, 0.012), barrels)
+        at = move(0, 0.10)
+        add(profile([(-0.20, -0.065), (0.03, -0.065), (0.065, -0.03), (0.065, 0.03), (0.03, 0.070), (-0.17, 0.070), (-0.22, 0.03), (-0.22, -0.04)], 0.165), "hull", pod, bevel=0.009, matrix=at)
+        add(box((0.030, 0.150, 0.012), (0, -0.075, 0.072)), "cyan", pod, matrix=at)
         for k in (-1, 1):
-            gun(barrels, at @ move(k * 0.042, 0.03), 1.05, 0.38)
-            pivot(f"level_2_muzzle_{(x + 1) + (k + 1) // 2}", (x * 0.245 + k * 0.042, 0.35, 0.012), barrels)
+            gun(pod, at @ move(k * 0.042, 0.03), 1.05, 0.38)
+            pivot(f"level_2_muzzle_{(x + 1) + (k + 1) // 2}", (k * 0.042, 0.51, 0), pod)
+            pivot(f"level_3_muzzle_{3 + x + (k + 1) // 2}", (k * 0.042, 0.51, 0), pod)  # (they go on firing then)
+    hinges("level_2_", barrels, rear=0.07)
 
 
 def third(head, barrels):
@@ -153,13 +156,12 @@ def third(head, barrels):
     for x in (-1, 1):
         gun(barrels, at @ move(x * 0.068, 0.08), 1.65, 0.55)
         pivot(f"level_3_muzzle_{(x + 1) // 2}", (x * 0.068, 0.54, 0.225), barrels)
-        for k in (0, 1):  # the pods below go on firing
-            pivot(f"level_3_muzzle_{3 + x + k}", (x * (0.203 + k * 0.084), 0.35, 0.012), barrels)
         wing = move(x * 0.225, -0.285, 0.185) @ roll(-x * 22) @ tilt(12)
         add(plate([(-x * 0.075, 0.06), (x * 0.115, 0.02), (x * 0.150, -0.13), (x * 0.060, -0.13), (-x * 0.075, -0.05)][::x], 0.024), "dark", head, bevel=0.005, matrix=wing)
         for k in range(3):
             add(box((0.022, 0.095, 0.012), (x * (-0.030 + k * 0.052), -0.020 - k * 0.022, 0.028)), "cyan", head, matrix=wing)
         add(between((x * 0.09, -0.19, 0.15), (x * 0.20, -0.275, 0.18), 0.018, 0.018, 8), "steel", head, smooth="round")
+    hinges("level_3_", barrels, rear=0.25)
 
 
 # ── the paths ──
@@ -186,7 +188,8 @@ def bundle(barrels, at, name, spin, long=0.54, k=1.0):
 def gatling(head, barrels):
     """One thick bundle of six barrels that turns, fed from two round drums."""
     bundle(barrels, move(0, -0.06, 0.115), "form_0_axis", "form_0_spin")
-    pivot("form_0_muzzle_0", (0, 0.52, 0.17), barrels)
+    pivot("form_0_muzzle_0", (0, 0.52, 0.203), barrels)  # (whichever of them is on top)
+    hinges("form_0_", barrels, rear=0.26)
     for x in (-1, 1):
         at = move(x * 0.270, -0.150, 0.055)
         add(rings([(0, 0.120), (0.015, 0.135), (0.125, 0.135), (0.140, 0.120)], 24), "hull", head, smooth="round", matrix=at)
@@ -211,7 +214,8 @@ def ember_rounds(head, barrels):
         add(lathe([(y - 0.018, 0.092), (y - 0.012, 0.108), (y + 0.012, 0.108), (y + 0.018, 0.092)], 16), "hull", barrels, smooth="round", matrix=at)
     add(lathe([(0.40, 0.095), (0.43, 0.130), (0.52, 0.142), (0.545, 0.128), (0.545, 0.088), (0.46, 0.075)], 20), "hull", barrels, smooth="round", matrix=at)
     add(lathe([(0.47, 0.079), (0.50, 0.079)], 16), "amber", barrels, matrix=at)
-    pivot("form_1_muzzle_0", (0, 0.50, 0.115), barrels)
+    pivot("form_1_muzzle_0", (0, 0.485, 0.115), barrels)
+    hinges("form_1_", barrels, rear=0.27)
     for x in (-1, 1):
         add(box((0.125, 0.42, 0.075), (x * 0.235, -0.06, 0.085)), "dark", head, bevel=0.010)
         for k in range(3):
@@ -220,28 +224,31 @@ def ember_rounds(head, barrels):
             add(rings([(0.095, 0.045), (0.135, 0.036), (0.165, 0.012)], 12), "amber", head, smooth=True, matrix=shell)
 
 
-def trident(barrels, guns):
+def trident(barrels, fork):
     """Three guns spread out like a fork, each with an eye of its own."""
     middle = Vector((0, -0.215, 0.115))
     add(rings([(-0.09, 0.150), (0.035, 0.165), (0.065, 0.140)], 12), "hull", barrels, bevel=0.006, matrix=move(*middle))
     add(rings([(0.060, 0.080), (0.085, 0.066)], 12), "cyan", barrels, matrix=move(*middle))
     for n, (turn, up, far) in enumerate(((44, 0, 0.0), (0, 0.045, 0.06), (-44, 0, 0.0))):
-        at = move(*middle) @ spin_z(turn) @ move(0, far, up)
+        # each turns where it leaves the hub
+        guns = arm(f"form_2_arm_{n}", move(*middle) @ spin_z(turn) @ move(0, far + 0.24, up), fork)
+        at = move(0, -0.24)
         add(profile([(0.10, -0.050), (0.36, -0.055), (0.41, -0.02), (0.40, 0.040), (0.30, 0.075), (0.12, 0.075), (0.06, 0.02)], 0.145, lambda y, z: 1 - 0.35 * max(0, z) / 0.075), "pale", guns, bevel=0.010, matrix=at)
         add(box((0.032, 0.150, 0.014), (0, 0.215, 0.076)), "cyan", guns, matrix=at)
         gun(guns, at @ move(0, 0.36), 1.45, 0.36)
         for x in (-1, 1):  # the barbs that make it a fork
             add(plate([(x * 0.040, 0.60), (x * 0.085, 0.545), (x * 0.085, 0.63), (x * 0.048, 0.70)][::x], 0.030), "pale", guns, bevel=0.004, matrix=at @ move(0, 0, -0.015))
-        far_end = at @ Vector((0, 0.72, 0))
-        pivot(f"form_2_muzzle_{n}", far_end, guns)
+        pivot(f"form_2_muzzle_{n}", at @ Vector((0, 0.72, 0)), guns)
+
 
 # ── the endings ──
 def bullet_storm(head, barrels):
     """Two gatlings side by side, and behind them the great flywheel that speeds them up."""
     for i, x in enumerate((-0.170, 0.170)):
-        at = move(x, -0.02, 0.085)
-        bundle(barrels, at, f"end_0_0_axis_{i}", f"end_0_0_spin_{i}", 0.50, 1.06)
-        pivot(f"end_0_0_muzzle_{i}", (x, 0.52, 0.12), barrels)
+        side = arm(f"end_0_0_arm_{i}", move(x, -0.12, 0.085), barrels)
+        bundle(side, move(0, 0.10), f"end_0_0_axis_{i}", f"end_0_0_spin_{i}", 0.50, 1.06)
+        pivot(f"end_0_0_muzzle_{i}", (0, 0.64, 0.093), side)
+    hinges("end_0_0_", barrels, rear=0.16)
     add(box((0.20, 0.16, 0.10), (0, -0.12, 0.060)), "dark", barrels, bevel=0.010)
     # the wheel lies flat, where it is seen best
     at = move(0, -0.215, 0.285)
@@ -277,6 +284,7 @@ def ricochet(head, barrels):
     add(lathe([(0.02, 0.012), (0.14, 0.120), (0.18, 0.120), (0.345, 0.008)], 6), "cyan", barrels, matrix=at)
     add(lathe([(-0.045, 0.145), (-0.035, 0.160), (-0.005, 0.160), (0.005, 0.145)], 20), "dark", barrels, smooth="round", matrix=at)
     pivot("end_0_1_muzzle_0", at @ Vector((0, 0.345, 0)), barrels)
+    hinges("end_0_1_", barrels, rear=0.27)
     for x in (-1, 1):
         spots = ((0.225, 0.040, -36), (0.345, -0.085, 36), (0.465, 0.030, -36))
         add(between((0, -0.10, 0.12), (x * 0.215, -0.02, 0.215), 0.034, 0.028, 8), "dark", head)
@@ -307,6 +315,7 @@ def white_heat(head, barrels):
         for y in (-0.045, 0.0, 0.045):
             add(lathe([(y - 0.010, 0.084), (y + 0.010, 0.084)], 16), "dark", head, smooth="round", matrix=cell)
     pivot("end_1_0_muzzle_0", at @ Vector((0, 0.62, 0)), barrels)
+    hinges("end_1_0_", barrels, rear=0.19)
 
 
 def keg(parent, at, k=1.0):
@@ -330,6 +339,7 @@ def powder_keg(head, barrels):
     for y, r in ((0.10, 0.122), (0.21, 0.138)):
         add(lathe([(y - 0.014, r), (y + 0.014, r)], 20), "flame" if y > 0.2 else "dark", barrels, smooth="round", matrix=at)
     pivot("end_1_1_muzzle_0", at @ Vector((0, 0.45, 0)), barrels)
+    hinges("end_1_1_", barrels, rear=0.14)
     for x in (-1, 1):
         add(box((0.20, 0.26, 0.040), (x * 0.255, -0.06, 0.055)), "dark", head, bevel=0.008)
         keg(head, move(x * 0.285, -0.06, 0.205))
@@ -352,15 +362,16 @@ def hydra(barrels):
         for i, (a, b) in enumerate(zip(spine, spine[1:])):  # scales, with the light between them
             r = 0.074 - 0.0035 * i
             add(between(a, a.lerp(b, 0.72), r, r * 0.84, 10), "hull" if i % 2 else "pale", barrels, smooth="round", matrix=at)
-        jaw = at @ move(0, 0.36 + far, 0.05 + high)
+        # the head turns on its neck
+        jaw = arm(f"end_2_0_arm_{n}", at @ move(0, 0.36 + far, 0.05 + high), barrels)
         snake = lambda y, z: 0.62 if y < -0.02 else 1.0 if y < 0.09 else 0.52
-        add(profile([(-0.07, 0.015), (-0.07, 0.055), (0.0, 0.088), (0.08, 0.084), (0.24, 0.030), (0.24, 0.005), (0.05, -0.008)], 0.200, snake), "pale", barrels, bevel=0.007, matrix=jaw)
-        add(profile([(-0.03, -0.055), (0.18, -0.062), (0.20, -0.042), (0.05, -0.022), (-0.03, -0.010)], 0.150, snake), "hull", barrels, bevel=0.005, matrix=jaw)
-        add(lathe([(0.0, 0.030), (0.25, 0.030), (0.262, 0.020)], 8), "cyan", barrels, smooth="round", matrix=jaw @ move(0, 0, -0.020))
+        add(profile([(-0.07, 0.015), (-0.07, 0.055), (0.0, 0.088), (0.08, 0.084), (0.24, 0.030), (0.24, 0.005), (0.05, -0.008)], 0.200, snake), "pale", jaw, bevel=0.007)
+        add(profile([(-0.03, -0.055), (0.18, -0.062), (0.20, -0.042), (0.05, -0.022), (-0.03, -0.010)], 0.150, snake), "hull", jaw, bevel=0.005)
+        add(lathe([(0.0, 0.030), (0.25, 0.030), (0.262, 0.020)], 8), "cyan", jaw, smooth="round", matrix=move(0, 0, -0.020))
         for x in (-1, 1):  # eyes, and horns that point back
-            add(plate([(x * 0.018, 0.085), (x * 0.040, 0.105), (x * 0.074, 0.020), (x * 0.062, -0.012)][::x], 0.016), "cyan", barrels, matrix=jaw @ move(0, 0.080, 0.080) @ tilt(-18.6))
-            add(between((x * 0.060, 0.0, 0.055), (x * 0.115, -0.135, 0.120), 0.028, 0.004, 6), "dark", barrels, matrix=jaw)
-        pivot(f"end_2_0_muzzle_{n}", jaw @ Vector((0, 0.27, -0.014)), barrels)
+            add(plate([(x * 0.018, 0.085), (x * 0.040, 0.105), (x * 0.074, 0.020), (x * 0.062, -0.012)][::x], 0.016), "cyan", jaw, matrix=move(0, 0.080, 0.080) @ tilt(-18.6))
+            add(between((x * 0.060, 0.0, 0.055), (x * 0.115, -0.135, 0.120), 0.028, 0.004, 6), "dark", jaw)
+        pivot(f"end_2_0_muzzle_{n}", (0, 0.262, -0.020), jaw)
 
 
 make("pulse", build, height=0.36, distance=2.8, pose={"head": (0, 0, 0, 50), "barrels": (0, -0.05, 0, 0), "form_0_spin": (0, 0, 0, 25)})

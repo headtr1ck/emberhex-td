@@ -74,7 +74,7 @@ pub fn fires(s: &mut Fired) {
     let kept = s.fx.kept.entry(s.t.id).or_default();
     kept[SINCE] = 0.0;
     kept[SHOTS] += 1.0;
-    let out = (world(s.to, s.from.y) - s.from).normalize_or_zero();
+    let out = (arc(s.from, world(s.to, 0.0), 0.05) - s.from).normalize_or_zero();
     if brew == Brew::Nerve {
         for _ in 0..4 {
             let speed = out * s.fx.between(0.6, 1.6) + s.fx.any() * 0.3;
@@ -155,9 +155,19 @@ fn spore(canvas: &mut Canvas, at: Vec3, size: f32, turn: f32, thick: f32) {
     blob(canvas, at, size, Vec3::ZERO, turn * 2.0, Brew::Plague.tones(), thick);
 }
 
+/// Where a glob left its nozzle.
+pub fn left(kept: &[f32; 6]) -> Vec3 {
+    noted(kept).0
+}
+
+/// How high a glob goes above the straight line, over so many hexes. (The nozzle points up just as far.)
+pub fn loft(far: f32) -> f32 {
+    0.20 + 0.13 * far
+}
+
 /// The way of a glob from the nozzle to where it lands.
 pub fn arc(from: Vec3, to: Vec3, part: f32) -> Vec3 {
-    from.lerp(to, part) + Vec3::Y * (part * PI).sin() * (0.35 + from.distance(to) * 0.22)
+    from.lerp(to, part) + Vec3::Y * (part * PI).sin() * loft(from.distance(to))
 }
 
 /// A glob in the air, and how much of its way it has flown.

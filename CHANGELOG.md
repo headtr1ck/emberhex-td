@@ -31,10 +31,18 @@ that of its release.
 
 ### Changed
 
+- **Towers take aim.** Their barrels follow the next target up and down too while they load, and every
+  shot, beam, bomb and mine leaves the right barrel along it. Guns side by side, the three of the Trident, the
+  five of the Hydra and the three rays of the Prism each turn to a target of their own, and drones look at theirs.
+- **The next wave waits for you.** It comes 15 seconds after hardly anybody is left of the last one, and never
+  while an alpha or a boss is still there. Whoever wants it sooner can call it as soon as all are out.
 - Creatures really walk out of their caves and hives, onto the first hex and not over it. Nothing hits
   them while they still are inside.
 - One sees more of the battle behind the menu.
 - The archive says that armour grows with the waves.
+- Choices between paths are closer: Gatling, Ricochet, Hornets, Ring of Fire, Storm, Far Sight, Long Winter and
+  Plague are stronger, Hellfire, Eruption, Wall of Fire and Nerve Gas weaker.
+- Siphons, mantas, geodes and brood mothers are less harsh, plated alphas a little faster. All levels are tuned anew.
 
 ## 0.2.0 - 2026-12-31
 
