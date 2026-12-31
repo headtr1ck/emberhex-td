@@ -1,14 +1,15 @@
-"""The tech lab: the room in which Reyes works on the turrets, lit by Cycles and baked.
+"""The tech lab: the hangar in which Reyes works on the turrets, lit by Cycles and baked.
 
     flatpak run org.blender.Blender --background --python tools/models/room_tech.py -- [draft] [quick] [look]
 
-Without a word it builds the room, bakes it into two pictures, writes `assets/models/room_tech.glb` and takes
+Without a word it builds the room, bakes it into three pictures, writes `assets/models/room_tech.glb` and takes
 pictures of that file as the game shows it. `draft` only renders the room as it is built, to try something out;
-`quick` bakes with few samples; `look` only takes the pictures of the file that is there.
+`quick` bakes smaller and with few samples; `look` only takes the pictures of the file that is there.
 
-The room is in metres. Reyes stands at the origin and looks to -y, over the bench, at the camera. What hangs on the
-walls comes out of the towers' own files, so those have to be there. The light is worked out with a dummy where he
-stands and another on the turntable, so that both have their shade; neither gets into the file.
+The room is in metres. Reyes stands at the origin and looks to -y, at the camera; behind him, to the right in the
+picture, is the round platform with the tower that was chosen. The towers that stand and hang about come out of their
+own files, so those have to be there. The light is worked out with a dummy where he stands and another on the
+platform, so that both have their shade; neither gets into the file.
 
 Which faces are seen from where the camera can be is found by rays. Only those get a place in the pictures, the
 nearer the larger, and only those are written.
@@ -16,6 +17,7 @@ nearer the larger, and only those are written.
 import json
 import math
 import random
+import re
 import struct
 import sys
 from pathlib import Path
@@ -35,11 +37,11 @@ WORK = ROOT / "target/scratch/tech"
 SIZE = 2048
 LOOP = 12  # seconds of the animation
 FPS = 24
-TOP = 0.97  # of the bench
-TABLE = Vector((0.0, -0.61, TOP + 0.135))  # the middle of the turntable
-SCALE = 0.39  # of a tower on it
-CAMERA = (Vector((0.42, -3.27, 1.82)), Vector((0.0, -0.02, 0.905)))
-NEAR = (Vector((0.30, -1.62, 1.70)), Vector((0.0, 0.0, 1.335)))
+PLACE = Vector((0.80, 6.30, 0.97))  # the middle of the platform
+SCALE = 2.2  # of the tower on it
+CAMERA = (Vector((0.20, -2.70, 1.25)), Vector((0.20, 0.0, 1.099)))
+NEAR = (Vector((0.13, -1.12, 1.52)), Vector((0.10, 0.0, 1.385)))
+FACING = 18  # degrees: how far he is turned from the camera towards the tower
 chance = random.Random(7)
 
 
@@ -51,17 +53,17 @@ def asked(what):
 
 STUFF = {
     # name: colour, its other tone, worn edges, metallic, roughness, grain, relief
-    "wall": ((0.075, 0.085, 0.105), (0.045, 0.052, 0.068), (0.30, 0.30, 0.30), 0.35, 0.50, 5, 0.12),
-    "rib": ((0.040, 0.045, 0.058), (0.022, 0.026, 0.035), (0.26, 0.25, 0.24), 0.5, 0.45, 9, 0.12),
-    "orange": ((0.62, 0.17, 0.025), (0.42, 0.10, 0.016), (0.34, 0.30, 0.27), 0.1, 0.42, 8, 0.10),
+    "wall": ((0.105, 0.120, 0.155), (0.062, 0.074, 0.100), (0.30, 0.30, 0.30), 0.35, 0.50, 5, 0.12),
+    "rib": ((0.060, 0.070, 0.095), (0.034, 0.041, 0.058), (0.26, 0.25, 0.24), 0.5, 0.45, 9, 0.12),
+    "orange": ((0.80, 0.22, 0.022), (0.55, 0.13, 0.014), (0.34, 0.30, 0.27), 0.1, 0.42, 8, 0.10),
     "cream": ((0.55, 0.50, 0.40), (0.42, 0.37, 0.28), (0.20, 0.17, 0.14), 0.0, 0.38, 9, 0.05),
-    "steel": ((0.42, 0.42, 0.43), (0.27, 0.27, 0.29), (0.72, 0.71, 0.68), 0.95, 0.34, 16, 0.05),
+    "steel": ((0.42, 0.42, 0.43), (0.33, 0.33, 0.35), (0.72, 0.71, 0.68), 0.95, 0.34, 16, 0.05),
     "iron": ((0.085, 0.085, 0.090), (0.045, 0.045, 0.050), (0.42, 0.41, 0.39), 0.85, 0.42, 16, 0.12),
     "brass": ((0.74, 0.47, 0.16), (0.50, 0.28, 0.08), (0.95, 0.75, 0.40), 1.0, 0.28, 14, 0.05),
     "copper": ((0.78, 0.33, 0.14), (0.45, 0.17, 0.08), None, 1.0, 0.32, 20, 0.05),
     "rubber": ((0.018, 0.018, 0.020), (0.030, 0.029, 0.030), None, 0.0, 0.62, 20, 0.10),
     "wood": ((0.270, 0.135, 0.058), (0.120, 0.055, 0.024), (0.40, 0.23, 0.11), 0.0, 0.48, 3, 0.25),
-    "floor": ((0.050, 0.052, 0.060), (0.028, 0.029, 0.035), (0.20, 0.20, 0.20), 0.6, 0.42, 4, 0.20),
+    "floor": ((0.085, 0.090, 0.105), (0.050, 0.053, 0.064), (0.20, 0.20, 0.20), 0.6, 0.42, 4, 0.20),
     "red": ((0.42, 0.030, 0.018), (0.28, 0.018, 0.012), (0.25, 0.22, 0.2), 0.0, 0.34, 9, 0.05),
     "blue": ((0.025, 0.11, 0.24), (0.018, 0.07, 0.16), (0.25, 0.25, 0.25), 0.0, 0.4, 9, 0.05),
     "yellow": ((0.66, 0.36, 0.03), (0.42, 0.21, 0.02), (0.15, 0.14, 0.13), 0.0, 0.42, 9, 0.05),
@@ -69,10 +71,12 @@ STUFF = {
     "soil": ((0.030, 0.018, 0.010), (0.015, 0.009, 0.006), None, 0.0, 0.9, 60, 0.8),
     "paper": ((0.60, 0.55, 0.44), (0.50, 0.44, 0.33), None, 0.0, 0.8, 9, 0.05),
     "coffee": ((0.030, 0.012, 0.005), (0.030, 0.012, 0.005), None, 0.0, 0.08, 9, 0),
+    "line": ((0.80, 0.42, 0.03), (0.45, 0.22, 0.03), None, 0.0, 0.6, 3, 0.05),
+    "wooden": ((0.33, 0.19, 0.085), (0.20, 0.105, 0.045), (0.45, 0.30, 0.16), 0.0, 0.65, 3, 0.25),
     "skin": ((0.30, 0.30, 0.31), (0.28, 0.28, 0.29), None, 0.0, 0.7, 3, 0),
 }
 GLOWS = {  # colour and strength
-    "bulb": ((1.0, 0.66, 0.34), 26),
+    "lampy": ((1.0, 0.62, 0.16), 5),
     "tube": ((1.0, 0.72, 0.42), 9),
     "cyan": ((0.10, 0.75, 1.0), 2.6),
     "pale": ((0.45, 0.80, 1.0), 5),
@@ -80,6 +84,7 @@ GLOWS = {  # colour and strength
     "hot": ((1.0, 0.38, 0.06), 3),
     "amber": ((1.0, 0.42, 0.05), 4),
     "green": ((0.12, 1.0, 0.30), 2.5),
+    "sky": ((0.62, 0.82, 1.0), 5),
     "alarm": ((1.0, 0.06, 0.02), 3),
 }
 
@@ -126,7 +131,7 @@ def stuff(name):
         return t.outputs[2]
 
     fine = where
-    if name == "wood":  # planks along x: the grain is drawn out, and each has its own tone
+    if name in ("wood", "wooden"):  # planks along x: the grain is drawn out, and each has its own tone
         fine = new("ShaderNodeVectorMath", where, (1.0, 16.0, 16.0), operation="MULTIPLY")
     elif name == "steel":
         fine = new("ShaderNodeVectorMath", where, (1.0, 5.0, 1.0), operation="MULTIPLY")
@@ -261,11 +266,11 @@ def put(bm, material, where=None, smooth=False, part=None):
     return o
 
 
-def crate(size, where, material, part=None, **more):
+def crate(size, where, material, part=None, piece=0.62, **more):
     bm = box(size, **more)
     # what is large is cut up, as only parts of it are seen, and it has to find room in the pictures
     for axis in range(3):
-        n = math.ceil(size[axis] / 0.62)
+        n = math.ceil(size[axis] / piece - 1e-6)
         for i in range(1, n):
             across = [0.0, 0.0, 0.0]
             across[axis] = 1.0
@@ -328,7 +333,13 @@ def model(name):
         bpy.ops.import_scene.gltf(filepath=str(ROOT / "assets/models" / f"{name}.glb"))
         new = [o for o in bpy.data.objects if o not in before]
         bpy.context.view_layer.update()
-        stock[name] = {o.name.split(".")[0].removesuffix("_mesh"): (o.data, o.matrix_world.copy()) for o in new if o.type == "MESH"}
+        stock[name] = {}
+        for o in new:
+            if o.type == "MESH":
+                over, up = "", o
+                while up:
+                    over, up = over + " " + up.name.split(".")[0], up.parent
+                stock[name][o.name.split(".")[0].removesuffix("_mesh")] = (o.data, o.matrix_world.copy(), over)
         for o in new:
             bpy.data.objects.remove(o)
     return stock[name]
@@ -338,7 +349,7 @@ def piece(name, which, where, scale=1.0, middle="centre", part=None, turned=None
     """Parts of a tower, as one: put with their middle (or the middle of their foot) on the origin, then moved."""
     found = []
     for each in which:
-        mesh, world = model(name)[each]
+        mesh, world, _ = model(name)[each]
         for m in mesh.materials:  # (they were made to shine on a sunlit field)
             m.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 0.85
         mesh = mesh.copy()
@@ -366,6 +377,19 @@ def piece(name, which, where, scale=1.0, middle="centre", part=None, turned=None
     return objects
 
 
+def built(name, level=1, path=0, ending=0):
+    """The parts of a tower that the game shows at a level, by their names (see docs/models.md)."""
+    out = []
+    for each, (_, _, over) in model(name).items():
+        wants = [level >= int(n) for n in re.findall(r"(?<!un)level_(\d)", over)] + [level < int(n) for n in re.findall(r"until_(\d)", over)]
+        wants += [level >= 4 and path == int(n) for n in re.findall(r"form_(\d)", over)]
+        wants += [level == 4 and path == int(n) for n in re.findall(r"path_(\d)", over)]
+        wants += [level == 5 and (path, ending) == (int(a), int(b)) for a, b in re.findall(r"end_(\d)_(\d)", over)]
+        if all(wants) and "fire" not in over:
+            out.append(each)
+    return out
+
+
 # ── drawings: sheets of the towers, and what is on the screens ──
 
 
@@ -373,7 +397,7 @@ def edges(name, which, view, longest=0.035):
     """The edges of a tower's parts, seen from one side: pairs of points in the plane."""
     out = []
     for each in which:
-        mesh, world = model(name)[each]
+        mesh, world, _ = model(name)[each]
         bm = bmesh.new()
         bm.from_mesh(mesh)
         bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0008)
@@ -513,199 +537,597 @@ def drawings():
     return sheets
 
 
+# ── the moon outside ──
+
+
+def outside():
+    """What is seen through the gate: a canyon of hexagons at dusk. A picture, made in a scene of its own."""
+    file = WORK / "outside.png"
+    scene = bpy.data.scenes.new("outside")
+    luck = random.Random(11)
+
+    def ground(name, colour, shine=None):
+        """Rock that sinks into the violet haze the further away it is."""
+        m = bpy.data.materials.new(name)
+        m.use_nodes = True
+        nodes, links = m.node_tree.nodes, m.node_tree.links
+        shader = nodes["Principled BSDF"]
+        shader.inputs["Base Color"].default_value = (*colour, 1)
+        shader.inputs["Roughness"].default_value = 0.85
+        far = nodes.new("ShaderNodeCameraData")
+        fog = nodes.new("ShaderNodeMapRange")
+        fog.interpolation_type = "SMOOTHSTEP"
+        for i, v in enumerate((12, 150, 0.0, 0.88)):
+            fog.inputs[i + 1].default_value = v
+        links.new(far.outputs["View Distance"], fog.inputs[0])
+        haze = nodes.new("ShaderNodeEmission")
+        haze.inputs[0].default_value, haze.inputs[1].default_value = (0.34, 0.12, 0.40, 1), 0.75
+        mix = nodes.new("ShaderNodeMixShader")
+        links.new(fog.outputs[0], mix.inputs[0])
+        links.new(shader.outputs[0], mix.inputs[1])
+        links.new(haze.outputs[0], mix.inputs[2])
+        links.new(mix.outputs[0], nodes["Material Output"].inputs[0])
+        if shine:
+            shader.inputs["Emission Color"].default_value = (*shine, 1)
+            shader.inputs["Emission Strength"].default_value = 5
+        return m
+
+    stone = [ground("stone", (0.105, 0.070, 0.135)), ground("stone", (0.075, 0.048, 0.100)), ground("ember", (0.02, 0.01, 0.01), (1.0, 0.22, 0.02))]
+    lit = []
+
+    def column(x, y, top, size, material, taper=0.97):
+        bm = rings([(-30, size), (top - 0.12 * size, size * taper), (top, size * taper * 0.90)], 6, math.pi / 6)
+        for f in bm.faces:
+            f.smooth = False
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        mesh = bpy.data.meshes.new("column")
+        bm.to_mesh(mesh)
+        bm.free()
+        mesh.materials.append(material)
+        o = bpy.data.objects.new("column", mesh)
+        o.location = (x, y, 0)
+        scene.collection.objects.link(o)
+
+    hills = kit.noise.noise
+    for j in range(0, 86):
+        for i in range(-46, 47):
+            x, y = (i + (j % 2) / 2) * 2.0, 8 + j * 1.74
+            if abs(x) > 8 + y * 0.62:
+                continue
+            path = math.sin(y * 0.055) * 9 - 3
+            off = abs(x - path)
+            high = min(1, max(0, (off - 5) / 9))
+            h = -15.5 + high * (6.5 + 5.0 * hills(Vector((x * 0.05, y * 0.05, 3)))) + 1.6 * hills(Vector((x * 0.21, y * 0.21, 0))) + luck.random() * 0.9
+            if high > 0.9 and hills(Vector((x * 0.09, y * 0.09, 9))) > 0.30:
+                h += 4 + 9 * (hills(Vector((x * 0.09, y * 0.09, 9))) - 0.30) * 3
+            glows = high < 0.75 and luck.random() < 0.055
+            column(x, y, h - (0.5 if glows else 0), 1.13, stone[2] if glows else luck.choice(stone[:2]))
+            if glows and y < 90:
+                lit.append((x, y, h + 1.2))
+    for x, y, h, r_ in ((-19, 62, 15, 5.2), (-30, 78, 10, 7), (5.4, 60, 14.5, 4.4), (10.5, 66, 6, 4.0), (22, 72, 13, 5.5), (-3.5, 105, 9, 6), (31, 95, 17, 8), (-7, 120, 7, 8), (-52, 110, 18, 9), (-10.5, 44, 1.5, 3.0), (22, 45, 3, 4.0)):  # towers of rock
+        for k in range(14):
+            a, far = luck.random() * math.tau, r_ * math.sqrt(luck.random())
+            column(x + far * math.cos(a), y + far * math.sin(a), h * (1 - 0.75 * (far / r_) ** 1.3) - 6 * (far / r_) + luck.random() * 1.6, 1.4 + 0.05 * r_, luck.choice(stone[:2]), 0.86)
+    for p in lit[:90]:
+        data = bpy.data.lights.new("ember", "POINT")
+        data.energy, data.color, data.shadow_soft_size = 260, (1.0, 0.25, 0.04), 0.5
+        o = bpy.data.objects.new("ember", data)
+        o.location = p
+        scene.collection.objects.link(o)
+    for colour, power, size, way in (((1.0, 0.36, 0.42), 3.4, 4, (0.75, 0.55, -0.22)), ((0.42, 0.40, 1.0), 0.8, 30, (-0.5, 0.35, -0.8))):
+        data = bpy.data.lights.new("sun", "SUN")
+        data.energy, data.color, data.angle = power, colour, math.radians(size)
+        o = bpy.data.objects.new("sun", data)
+        o.rotation_euler = Vector(way).to_track_quat("-Z", "Y").to_euler()
+        scene.collection.objects.link(o)
+    # the sky: a band of rose at the horizon, violet above it, streaks of cloud, a few stars
+    scene.world = bpy.data.worlds.new("dusk")
+    scene.world.use_nodes = True
+    nodes, links = scene.world.node_tree.nodes, scene.world.node_tree.links
+    way = nodes.new("ShaderNodeTexCoord").outputs["Generated"]
+    split = nodes.new("ShaderNodeSeparateXYZ")
+    links.new(way, split.inputs[0])
+    flat = nodes.new("ShaderNodeVectorMath")
+    flat.operation = "MULTIPLY"
+    flat.inputs[1].default_value = (1.6, 1.6, 9)
+    links.new(way, flat.inputs[0])
+    cloud = nodes.new("ShaderNodeTexNoise")
+    cloud.inputs["Scale"].default_value, cloud.inputs["Detail"].default_value, cloud.inputs["Distortion"].default_value = 1.9, 8, 0.5
+    links.new(flat.outputs[0], cloud.inputs["Vector"])
+    bend = nodes.new("ShaderNodeMath")
+    bend.operation = "MULTIPLY_ADD"
+    bend.inputs[1].default_value = -0.38
+    links.new(cloud.outputs["Fac"], bend.inputs[0])
+    links.new(split.outputs[2], bend.inputs[2])
+    ramp = nodes.new("ShaderNodeValToRGB")
+    links.new(bend.outputs[0], ramp.inputs[0])
+    span = ramp.color_ramp.elements
+    span[0].position, span[0].color = 0.0, (0.80, 0.27, 0.42, 1)
+    span[1].position, span[1].color = 0.42, (0.030, 0.018, 0.095, 1)
+    for at_, colour in ((0.045, (0.52, 0.15, 0.46, 1)), (0.13, (0.24, 0.075, 0.38, 1)), (0.25, (0.095, 0.038, 0.22, 1))):
+        span.new(at_).color = colour
+    lift = nodes.new("ShaderNodeMath")
+    lift.operation = "ADD"
+    lift.inputs[1].default_value = 0.17
+    links.new(bend.outputs[0], lift.inputs[0])
+    links.new(lift.outputs[0], ramp.inputs[0])
+    links.new(ramp.outputs[0], nodes["Background"].inputs[0])
+    nodes["Background"].inputs[1].default_value = 0.85
+    camera = bpy.data.objects.new("c", bpy.data.cameras.new("c"))
+    camera.data.sensor_fit, camera.data.angle = "HORIZONTAL", math.radians(52)
+    camera.rotation_euler = (math.radians(90 + 3.5), 0, 0)
+    scene.collection.objects.link(camera)
+    scene.camera = camera
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "GPU"
+    scene.cycles.samples, scene.cycles.use_denoising = 96, True
+    scene.view_settings.view_transform = "Standard"
+    scene.render.resolution_x, scene.render.resolution_y = 1300, 1200
+    scene.render.filepath = str(file)
+    kit.use_graphics_card()
+    bpy.ops.render.render(write_still=True, scene=scene.name)
+    for o in list(scene.collection.objects):
+        bpy.data.objects.remove(o)
+    bpy.data.scenes.remove(scene)
+    return bpy.data.images.load(str(file))
+
+
 # ── the room ──
 
+ROOF = 5.4
+LEFT, RIGHT, BACK, FRONT = -7.4, 4.6, 13.3, -4.0
+GATE = (-5.7, -0.25, 4.55)  # its sides and its upper edge
 
-def plates(x0, x1, z0, z1, y, across, up, material="wall", out=-1, gap=0.012, hole=None):
-    """A wall of fitted plates, whose visible side is at `y`."""
-    n, k = max(1, round((x1 - x0) / across)), max(1, round((z1 - z0) / up))
-    w, h = (x1 - x0) / n, (z1 - z0) / k
+
+def beam_(a, b, size, material, deep=None, up=(0, 0, 1)):
+    """A straight bar with square corners from a to b."""
+    a, b = Vector(a), Vector(b)
+    q = (b - a).to_track_quat("Y", "Z").to_matrix().to_4x4()
+    return crate((size, (b - a).length, deep or size), Matrix.Translation((a + b) / 2) @ q, material, piece=2.5)
+
+
+def truss(a, b, high, wide, material, bar=0.07, bay=0.62):
+    """A girder of bars: four long ones and what holds them together."""
+    a, b = Vector(a), Vector(b)
+    along = (b - a).normalized()
+    side = along.cross(Vector((0, 0, 1))).normalized() * wide / 2
+    up = Vector((0, 0, high))
+    for s in (-1, 1):
+        for h in (0, 1):
+            beam_(a + side * s + up * h, b + side * s + up * h, bar * 1.5, material)
+    n = max(2, round((b - a).length / bay))
     for i in range(n):
-        for j in range(k):
-            x, z = x0 + (i + 0.5) * w, z0 + (j + 0.5) * h
-            deep = 0.03 + 0.012 * ((i * 7 + j * 3) % 3 == 0)
-            crate((w - gap, deep, h - gap), (x, y + deep / 2 - 0.0 - (0.012 if deep > 0.03 else 0), z), material)
-            for a in (-1, 1):
-                for b in (-1, 1):
-                    if x > -0.7 and abs(y - 1.9) < 0.1:
-                        put(bolt((x + a * (w / 2 - 0.035), y - (0.012 if deep > 0.03 else 0), z + b * (h / 2 - 0.035)), (0, -1, 0), 0.010, 0.006), "steel")
+        p, q = a.lerp(b, i / n), a.lerp(b, (i + 1) / n)
+        for s in (-1, 1):
+            beam_(p + side * s + up * (i % 2), q + side * s + up * ((i + 1) % 2), bar, material)
+        beam_(p - side, p + side, bar * 0.8, material)
 
 
-def shell():
-    """Walls, floor, ceiling, the door and the hall behind it."""
-    # behind the plates everything is closed
-    for size, where in (
-        ((3.2, 0.1, 3.4), (1.1, 2.03, 1.6)), ((3.2, 0.1, 3.4), (-3.1, 2.03, 1.6)), ((1.4, 0.1, 1.2), (-0.98, 2.03, 2.85)),
-        ((0.1, 6.6, 3.4), (2.45, -1.2, 1.6)), ((0.1, 6.6, 3.4), (-2.45, -1.2, 1.6)), ((5.0, 0.1, 3.4), (0, -4.4, 1.6)),
-    ):
-        crate(size, where, "rib")
-    plates(-0.46, 2.40, 0.0, 3.05, 1.92, 0.58, 0.62)
-    plates(-2.40, -1.50, 0.0, 3.05, 1.92, 0.45, 0.62)
-    plates(-1.50, -0.46, 2.32, 3.05, 1.92, 0.52, 0.62)
-    for x in (-2.38, 2.38):
-        for i in range(8):
-            for j in range(4):
-                crate((0.04, 0.74, 0.74), (x, -3.9 + i * 0.76, 0.40 + j * 0.76), "wall")
-    # the floor: a grid of plates; the ceiling with beams and pipes
-    for i in range(8):
-        for j in range(10):
-            crate((0.60, 0.60, 0.04), (-2.13 + i * 0.61, -4.0 + j * 0.61, -0.02), "floor")
-    crate((5.0, 6.6, 0.1), (0, -1.2, 3.12), "rib")
-    for y in (-2.6, -1.2, 0.2, 1.3):
-        crate((4.9, 0.16, 0.20), (0, y, 2.97), "rib")
-    for x, r, m in ((-0.25, 0.05, "copper"), (-0.12, 0.035, "iron"), (0.85, 0.07, "rib"), (1.05, 0.04, "orange")):
-        rod((x, -4.2, 2.80), (x, 1.95, 2.80), r, m, 12)
-    # the door: a heavy frame with cut corners, light in its edge
-    x0, x1, z1 = -1.46, -0.50, 2.26
-    for outer, inner, y0, y1, material in ((0.10, 0.0, 1.80, 2.16, "rib"), (0.135, 0.075, 1.77, 1.86, "orange")):
-        bm = bmesh.new()
-
-        def outline(grow):
-            c = 0.20
-            return [(x0 - grow, 0), (x0 - grow, z1 - c + grow * 0.4), (x0 + c - grow * 0.4, z1 + grow), (x1 - c + grow * 0.4, z1 + grow), (x1 + grow, z1 - c + grow * 0.4), (x1 + grow, 0)]
-
-        big, small = outline(outer), outline(inner)
-        rows = [[bm.verts.new((x, y, z)) for x, z in line] for line, y in ((big, y0), (small, y0), (small, y1), (big, y1))]
-        for a, b in zip(rows, rows[1:] + rows[:1]):
-            for i in range(5):
-                bm.faces.new((a[i], a[i + 1], b[i + 1], b[i]))
-        put(bm, material)
-    for x in (x0 - 0.02, x1 + 0.02):
-        crate((0.012, 0.016, 1.50), (x + (0.045 if x > -1 else -0.045), 1.795, 1.10), "cyan")
-    for i in range(9):  # yellow and black at the sides of the way through
-        for x in (x0 + 0.004, x1 - 0.004):
-            bm = box((0.008, 0.16, 0.055))
-            bm.transform(turn(x=35))
-            put(bm, "yellow", at(x, 1.98, 0.2 + i * 0.16))
-    hall()
+def frame(points, y0, y1, wide, material, inner=None):
+    """A strip along a line of (x, z) points, `wide` outwards from it, from y0 (front) to y1."""
+    line = [Vector(p) for p in points]
+    grown = []
+    for i, p in enumerate(line):
+        d = [(line[k + 1] - line[k]).normalized() for k in (i - 1, i) if 0 <= k < len(line) - 1]
+        n = [Vector((-v.y, v.x)) for v in d]
+        m = sum(n, Vector((0, 0))).normalized()
+        grown.append(p + m * wide / m.dot(n[0]))
+    bm = bmesh.new()
+    rows = [[bm.verts.new((p.x, y, p.y)) for p in l] for l, y in ((grown, y0), (line, y0), (line, y1), (grown, y1))]
+    for a, b in zip(rows, rows[1:] + rows[:1]):
+        for i in range(len(line) - 1):
+            bm.faces.new((a[i], a[i + 1], b[i + 1], b[i]))
+    return put(bm, material)
 
 
 def hall():
-    """What is seen through the door: a hangar with a tower at its true size, and the furnace with its fan."""
-    crate((9.0, 10.0, 0.1), (-3.2, 7.0, -0.05), "floor")
-    crate((9.0, 10.0, 0.1), (-3.2, 7.0, 4.05), "rib")
-    crate((0.1, 10.0, 4.2), (0.35, 7.0, 2.0), "rib")
-    crate((0.1, 10.0, 4.2), (-7.2, 7.0, 2.0), "rib")
-    # the far wall has a round hole with fire behind it
-    for size, where in (((3.6, 0.2, 4.2), (-5.55, 11.0, 2.0)), ((2.6, 0.2, 4.2), (-0.75, 11.0, 2.0)), ((1.7, 0.2, 0.75), (-2.9, 11.0, 0.32)), ((1.7, 0.2, 1.7), (-2.9, 11.0, 3.2))):
-        crate(size, where, "wall")
-    middle = at(-2.9, 10.88, 1.50) @ turn(x=90)
-    ring(middle, 0.86, 0.13, "iron", 28, 8)
-    ring(middle @ at(0, 0, 0.12), 0.80, 0.03, "orange", 28, 6)
-    put(rings([(0, 0.95), (0.02, 0.95)], 28), "flames", at(-2.9, 11.5, 1.50) @ turn(x=90))
-    for i in range(-3, 4):  # a grating before it
-        z = i * 0.23
-        half = math.sqrt(0.86**2 - z * z)
-        rod((-2.9 - half, 11.32, 1.5 + z), (-2.9 + half, 11.32, 1.5 + z), 0.014, "iron", 6)
-    hub = at(-2.9, 11.0, 1.50) @ turn(x=90)
-    put(rings([(-0.06, 0.17), (0.10, 0.15), (0.14, 0.08)], 14), "iron", hub.copy(), smooth=True, part="fan")
+    """Floor, walls and roof, and the gate."""
+    for i in range(12):
+        for j in range(17):
+            x, y = LEFT + (i + 0.5), FRONT + 0.5 + j * 1.02
+            crate((0.985, 1.005, 0.04), (x, y, -0.02), "floor", piece=2)
+    # painted lines: round the platform and along the way through
+    ring_ = [(2.55 * math.cos(a), 2.55 * math.sin(a)) for a in (i / 40 * math.tau for i in range(40))]
+    for i in range(40):
+        a, b = Vector(ring_[i]), Vector(ring_[(i + 1) % 40])
+        beam_((PLACE.x + a.x, PLACE.y + a.y, 0.001), (PLACE.x + b.x, PLACE.y + b.y, 0.001), 0.09, "line", 0.006)
+    for x in (-2.35, -4.9):
+        beam_((x, -2, 0.001), (x, 13, 0.001), 0.10, "line", 0.006)
+    for i in range(18):
+        beam_((-2.2 + 0.3 * i, 12.4, 0.001), (-2.0 + 0.3 * i, 12.75, 0.001), 0.10, "line", 0.006)
+    # the side walls: plates between columns
+    for x, s in ((LEFT, 1), (RIGHT, -1)):
+        crate((0.1, 17.6, ROOF + 0.4), (x - s * 0.15, 4.7, ROOF / 2), "rib", piece=2.5)
+        for i in range(12):
+            for j in range(4):
+                crate((0.07, 1.36, 1.24), (x - s * (0.03 if (i + j) % 3 else 0.06), FRONT + 0.7 + i * 1.44, 0.66 + j * 1.30), "wall", piece=1.5)
+    # the wall behind: solid beside the gate and over it
+    g0, g1, top = GATE
+    y = BACK
+    for x0, x1, z0, z1 in ((LEFT, g0 - 0.4, 0, ROOF), (g1 + 0.4, RIGHT, 0, ROOF), (g0 - 0.4, g1 + 0.4, top + 0.3, ROOF)):
+        crate((x1 - x0, 0.2, z1 - z0), ((x0 + x1) / 2, y + 0.45, (z0 + z1) / 2), "rib", piece=2.5)
+        n, k = max(1, round((x1 - x0) / 0.78)), max(1, round((z1 - z0) / 0.95))
+        for i in range(n):
+            for j in range(k):
+                w, h = (x1 - x0) / n, (z1 - z0) / k
+                deep = 0.05 * ((i * 5 + j * 3) % 4 == 0)
+                crate((w - 0.03, 0.10, h - 0.03), (x0 + (i + 0.5) * w, y + 0.28 - deep, z0 + (j + 0.5) * h), "wall", piece=2)
+    c = 0.95
+    line = [(g0, 0), (g0, top - c), (g0 + c, top), (g1 - c, top), (g1, top - c), (g1, 0)]
+    frame(line, y - 0.10, y + 0.75, 0.46, "rib")
+    frame(line, y - 0.20, y - 0.02, 0.17, "wall")
+    outer = [(p[0] + s * 0.30, p[1] + h * 0.30) for p, s, h in zip(line, (-1, -1, -0.45, 0.45, 1, 1), (0, 0.45, 1, 1, 0.45, 0))]
+    frame(outer, y - 0.26, y, 0.16, "orange")
+    for (xa, za), (xb, zb) in zip(line, line[1:]):  # bright lines in the frame, bolts and yellow lamps on it
+        a, b = Vector((xa, y - 0.215, za)), Vector((xb, y - 0.215, zb))
+        n = Vector((-(b - a).z, 0, (b - a).x)).normalized() * 0.085
+        beam_(a.lerp(b, 0.12) + n, a.lerp(b, 0.88) + n, 0.035, "tube", 0.03)
+    for x, z in ((g0 + 1.6, top + 0.44), ((g0 + g1) / 2, top + 0.44), (g1 - 1.3, top + 0.44)):
+        crate((0.95, 0.16, 0.17), (x, y - 0.16, z), "iron")
+        crate((0.85, 0.05, 0.09), (x, y - 0.25, z), "lampy")
+    # the sill, with stripes, and a low wall outside
+    crate((g1 - g0 + 0.8, 0.8, 0.12), ((g0 + g1) / 2, y + 0.35, 0.02), "iron", piece=2)
+    for i in range(18):
+        bm = box((0.16, 0.012, 0.11))
+        put(bm, "yellow", at(g0 + 0.15 + i * 0.31, y - 0.055, 0.02))
+    rail((g0, y + 0.6, 0.08), (g1, y + 0.6, 0.08), 0.85, 6)
+    sheet(14.5, 13.4, at(-6.2, 31.0, 3.9), "outside", (6, 6))
+    # the steel frames that carry the roof
+    for y in (0.6, 4.4, 8.2, 12.0):
+        for x, s in ((LEFT + 0.35, 1), (RIGHT - 0.35, -1)):
+            crate((0.42, 0.50, ROOF), (x, y, ROOF / 2), "rib", piece=1.4)
+            crate((0.12, 0.62, ROOF - 0.2), (x + s * 0.20, y, ROOF / 2), "wall", piece=1.4)
+            beam_((x, y, ROOF - 1.7), (x + s * 1.7, y, ROOF - 0.25), 0.30, "rib")
+            crate((0.05, 0.05, 0.60), (x + s * 0.27, y - 0.26, 2.2), "tube")
+        crate((RIGHT - LEFT, 0.42, 0.10), ((LEFT + RIGHT) / 2, y, ROOF - 0.42), "wall", piece=1.5)
+        crate((RIGHT - LEFT, 0.12, 0.40), ((LEFT + RIGHT) / 2, y, ROOF - 0.20), "rib", piece=1.5)
+    # the roof: closed bays with skylights between the frames
+    for y0, y1 in ((-4.0, 0.6), (0.6, 4.4), (4.4, 8.2), (8.2, 12.0), (12.0, 13.6)):
+        n = 6
+        w = (RIGHT - LEFT) / n
+        for i in range(n):
+            x = LEFT + (i + 0.5) * w
+            middle = (y0 + y1) / 2
+            if i in (2, 4) and y1 - y0 > 3:  # glass, deep in its frame
+                for dx in (-1, 1):
+                    crate((0.10, y1 - y0 - 0.5, 0.55), (x + dx * (w / 2 - 0.10), middle, ROOF + 0.25), "rib", piece=2)
+                    crate((0.05, y1 - y0 - 0.5, 0.05), (x, middle, ROOF + 0.30) if dx > 0 else (x - w / 4, middle, ROOF + 0.30), "rib", piece=2)
+                for dy in (-1, 1):
+                    crate((w - 0.1, 0.12, 0.55), (x, middle + dy * ((y1 - y0) / 2 - 0.27), ROOF + 0.25), "rib", piece=2)
+                for k in range(1, 4):
+                    crate((w - 0.2, 0.05, 0.06), (x, y0 + 0.3 + k * (y1 - y0 - 0.6) / 4, ROOF + 0.32), "rib", piece=2)
+                crate((w - 0.1, y1 - y0 - 0.4, 0.04), (x, middle, ROOF + 0.50), "sky", piece=2)
+            else:
+                crate((w - 0.04, y1 - y0 - 0.1, 0.10), (x, middle, ROOF + 0.10), "wall", piece=2)
+                crate((0.14, y1 - y0 - 0.1, 0.14), (x + w * 0.22, middle, ROOF), "rib", piece=2)
+    crate((RIGHT - LEFT + 1, 18, 0.1), ((LEFT + RIGHT) / 2, 4.8, ROOF + 0.62), "rib", piece=5)
+    for x, z, r_, m in ((-3.35, ROOF - 0.62, 0.13, "copper"), (-3.05, ROOF - 0.60, 0.08, "iron"), (2.05, ROOF - 0.60, 0.11, "wall"), (2.30, ROOF - 0.58, 0.06, "orange")):
+        for y in (-4.0, -0.4, 3.2, 6.8, 10.4):
+            rod((x, y, z), (x, min(y + 3.6, 13.3), z), r_, m, 12)
+            round_([(0, r_ * 1.35), (0.10, r_ * 1.35)], at(x, y, z) @ turn(x=-90), "iron", 12)
+
+
+def rail(a, b, high, posts, material="yellow"):
+    a, b = Vector(a), Vector(b)
+    up = Vector((0, 0, high))
+    for k in (0.55, 1.0):
+        rod(a + up * k, b + up * k, 0.024, material, 6)
+    for i in range(posts + 1):
+        p = a.lerp(b, i / posts)
+        rod(p, p + up, 0.020, material, 6)
+
+
+def back_wall():
+    """The right half of the wall behind, which is what the tower is seen before."""
+    y = BACK + 0.12
+    for x in (0.55, 2.55, 4.1):  # deep ribs with a lamp
+        crate((0.34, 0.50, ROOF), (x, y - 0.12, ROOF / 2), "rib", piece=1.2)
+        crate((0.16, 0.56, ROOF - 0.8), (x, y - 0.14, ROOF / 2 - 0.2), "wall", piece=1.2)
+        crate((0.06, 0.05, 0.70), (x, y - 0.44, 3.55), "tube")
+    # the furnace with its fan, high up
+    middle = at(1.55, y - 0.02, 3.62) @ turn(x=90)
+    ring(middle, 0.66, 0.11, "iron", 28, 8)
+    ring(middle @ at(0, 0, 0.10), 0.62, 0.03, "orange", 28, 6)
+    put(rings([(0, 0.64), (0.01, 0.64)], 28), "flames", at(1.55, y + 0.05, 3.62) @ turn(x=90))
+    hub = at(1.55, y - 0.10, 3.62) @ turn(x=90)
+    put(rings([(-0.05, 0.13), (0.07, 0.12), (0.10, 0.06)], 12), "iron", hub.copy(), smooth=True, part="fan")
     for i in range(5):
         bm = bmesh.new()
-        a = [bm.verts.new(v) for v in ((-0.07, 0.12, 0.03), (0.07, 0.12, -0.03), (0.27, 0.77, -0.06), (-0.10, 0.80, 0.06))]
-        bm.faces.new(a)
+        bm.faces.new([bm.verts.new(v) for v in ((-0.05, 0.09, 0.02), (0.05, 0.09, -0.02), (0.20, 0.59, -0.045), (-0.08, 0.61, 0.045))])
         bmesh.ops.solidify(bm, geom=bm.faces[:], thickness=0.012)
         put(bm, "iron", hub @ turn(z=72 * i), part="fan")
     hinges["fan"] = (hub.translation.copy(), None)
-    # columns, a gallery, lamps in the ceiling
-    for y in (4.2, 6.6, 9.0):
-        for x in (-4.6, -0.55):
-            crate((0.22, 0.26, 4.0), (x, y, 2.0), "rib")
-            crate((0.05, 0.02, 1.7), (x + (0.0), y - 0.14, 1.5), "cyan" if y != 6.6 else "amber")
-        crate((8.6, 0.22, 0.26), (-3.2, y, 3.55), "rib")
-        for x in (-3.4, -1.7):
-            crate((0.9, 0.10, 0.05), (x, y - 0.3, 3.38), "pale")
-    for z in (2.62, 2.42, 2.22):
-        rod((-6.9, 9.6, z), (0.2, 9.6, z), 0.022, "yellow" if z > 2.6 else "iron", 6)
-    crate((7.4, 1.1, 0.10), (-3.3, 10.2, 2.12), "iron")
-    # the tower on a low stand, and what it takes to build one
-    round_([(0, 0.95), (0.16, 0.95), (0.20, 0.88)], (-1.72, 5.2, 0), "iron", 24)
-    ring((-1.72, 5.2, 0.17), 0.93, 0.02, "yellow", 24, 4)
-    piece("railgun", ["railgun", "head", "level_2", "level_3", "barrels_until_4_level_3"], at(-1.72, 5.2, 0.20) @ turn(z=-140), 1.45, "foot")
-    for x, y, z, s in ((-2.9, 6.6, 0.3, 0.6), (-3.05, 6.5, 0.75, 0.32), (-2.55, 7.4, 0.25, 0.5), (-1.0, 6.9, 0.35, 0.7)):
-        crate((s, s, s if z > 0.6 else z * 2), at(x, y, z) @ turn(z=12 * x), "orange" if s < 0.55 else "rib")
+    # a gallery along the wall
+    crate((4.6, 1.0, 0.10), (2.35, y - 0.75, 2.45), "iron", piece=1.6)
+    crate((4.6, 0.05, 0.16), (2.35, y - 1.26, 2.45), "orange", piece=1.6)
+    rail((0.1, y - 1.24, 2.5), (4.5, y - 1.24, 2.5), 0.85, 6)
+    for x in (0.55, 2.55, 4.1):
+        beam_((x, y - 0.2, 1.7), (x, y - 1.15, 2.40), 0.10, "rib")
+    for i in range(4):  # what stands on it
+        round_([(0, 0.16), (0.02, 0.18), (0.66, 0.18), (0.72, 0.10), (0.78, 0.06)], (2.95 + 0.42 * i, y - 0.55, 2.5), ("red", "cream", "blue", "red")[i], 14)
+    crate((0.9, 0.05, 0.62), (3.35, y - 0.03, 4.1), "rib")
+    sheet(0.84, 0.56, (3.35, y - 0.06, 4.1), "screen_a")
 
 
-def wall():
-    """The wall behind him: guns on rails, a shelf, drawings, the fuse box."""
-    y = 1.90
-    # rails with hooks
-    for z in (2.54, 2.24, 1.96):
-        crate((2.24, 0.035, 0.045), (1.27, y - 0.02, z), "steel")
-        crate((2.20, 0.02, 0.018), (1.27, y - 0.036, z), "rubber")
+def crates():
+    """What stands about: boxes, barrels, spools, cables on the floor."""
+    def chest(x, y, z, size, angle, m, trim):
+        w = at(x, y, z) @ turn(z=angle)
+        a, b, c = size
+        crate((a, b, c), w @ at(0, 0, c / 2), m, piece=2)
+        for s in (-1, 1):
+            crate((0.07, b + 0.03, c + 0.02), w @ at(s * (a / 2 - 0.09), 0, c / 2), trim, piece=2)
+            for h in (0.05, c - 0.05):
+                crate((a + 0.02, b + 0.025, 0.06), w @ at(0, 0, h), trim, piece=2)
+        if m == "wooden":
+            beam_(w @ Vector((-a / 2 + 0.12, -b / 2 - 0.008, 0.10)), w @ Vector((a / 2 - 0.12, -b / 2 - 0.008, c - 0.10)), 0.02, trim, 0.07)
 
-    def hook(x, z):
-        rod((x, y - 0.02, z), (x, y - 0.13, z - 0.005), 0.008, "orange", 6)
-        rod((x, y - 0.13, z - 0.005), (x, y - 0.14, z + 0.03), 0.008, "orange", 6)
+    for each in (
+        (-1.05, 10.9, 0, (1.0, 0.8, 0.8), 12, "wooden", "wood"), (-0.95, 10.95, 0.82, (0.7, 0.6, 0.55), -8, "orange", "iron"), (-1.95, 11.3, 0, (0.9, 0.9, 0.9), -5, "blue", "iron"),
+        (-4.7, 9.4, 0, (1.3, 1.0, 1.0), 20, "wooden", "wood"), (-4.6, 9.4, 1.02, (0.9, 0.8, 0.7), 5, "wooden", "wood"), (-5.7, 8.2, 0, (1.1, 1.0, 1.1), -10, "rib", "orange"),
+        (3.3, 4.4, 0, (1.0, 0.9, 0.9), 15, "wooden", "wood"), (3.35, 4.45, 0.92, (0.75, 0.7, 0.6), -12, "wooden", "wood"), (2.75, 3.2, 0, (0.8, 0.7, 0.7), -20, "orange", "iron"), (3.7, 6.4, 0, (1.1, 1.0, 1.5), 4, "rib", "yellow"),
+        (-1.75, 5.2, 0, (0.95, 0.75, 0.75), 24, "wooden", "wood"), (-1.70, 5.2, 0.77, (0.62, 0.55, 0.45), 8, "rib", "orange"), (-2.7, 6.2, 0, (0.8, 0.8, 1.2), -14, "orange", "iron"),
+    ):
+        chest(*each)
+    for x, y, m in ((-3.35, 10.7, "red"), (-3.0, 11.2, "yellow"), (-1.05, 5.9, "blue"), (2.2, 3.5, "red")):
+        round_([(0, 0.27), (0.03, 0.29), (0.30, 0.285), (0.32, 0.295), (0.56, 0.285), (0.58, 0.295), (0.84, 0.285), (0.88, 0.27), (0.87, 0.24)], (x, y, 0), m, 20)
+    hose([(-0.6, 5.0, 0.03), (-1.2, 4.2, 0.03), (-0.9, 3.0, 0.03), (0.1, 2.6, 0.03), (1.6, 2.7, 0.03), (2.6, 2.2, 0.03)], 0.035, "rubber")
+    hose([(-0.9, 5.4, 0.03), (-1.6, 4.4, 0.03), (-1.5, 2.8, 0.03), (-0.3, 2.1, 0.03), (1.4, 2.2, 0.03), (2.4, 1.8, 0.03)], 0.028, "orange")
 
-    flat, back = turn(z=-90), turn(z=90)  # what points along +y now points to +x, or to -x
-    piece("railgun", ["barrels_until_4_level_3"], at(0.42, y - 0.13, 2.17) @ back, 1.0)
-    piece("railgun", ["barrels_until_2"], at(0.62, y - 0.12, 2.47) @ back, 0.80)
-    piece("pulse", ["form_0_spin"], at(0.50, y - 0.13, 1.89) @ flat, 0.86)
-    piece("laser", ["barrels_form_2"], at(1.10, y - 0.16, 1.90) @ flat @ turn(y=20), 0.55)
-    for x, z in ((0.40, 2.42), (0.84, 2.42), (0.22, 2.10), (0.74, 2.10), (0.38, 1.82), (0.63, 1.82)):
-        hook(x, z)
-    # the shelf with the coil's head, a radio and a plant in a shell case
-    s = 1.30
-    crate((1.75, 0.30, 0.03), (1.08, y - 0.15, s), "iron")
-    crate((1.75, 0.012, 0.05), (1.08, y - 0.305, s + 0.005), "orange")
-    for x in (0.24, 0.98, 1.86):
-        put(profile([(0, 0), (-0.26, 0), (0, -0.2)], 0.02), "iron", at(x, y, s - 0.015))
-    piece("tesla", ["until_2"], at(0.42, y - 0.17, s + 0.015), 0.62, "foot")
-    plant((0.66, y - 0.16, s + 0.015))
-    radio((0.93, y - 0.16, s + 0.015))
-    piece("cryo", ["spin_until_2"], at(1.22, y - 0.14, s + 0.12) @ turn(x=70), 0.6)
+
+def scaffold(x0, y0, x1, y1, floors, high, ladder=True, planks="wooden", bars="yellow"):
+    """A scaffold of tubes with floors of planks."""
+    top = floors * high
+    for x in (x0, x1):
+        for y in (y0, y1):
+            rod((x, y, 0), (x, y, top + 0.95), 0.030, bars, 8)
+            round_([(0, 0.08), (0.02, 0.08), (0.03, 0.04)], (x, y, 0), "iron", 10)
+    for k in range(1, floors + 1):
+        z = k * high
+        n = max(2, round((y1 - y0) / 0.24))
+        for i in range(n):
+            crate((x1 - x0 + 0.12, (y1 - y0) / n - 0.015, 0.045), ((x0 + x1) / 2, y0 + (i + 0.5) * (y1 - y0) / n, z), planks, piece=3)
+        for y in (y0, y1):
+            rod((x0, y, z - 0.05), (x1, y, z - 0.05), 0.025, bars, 6)
+            for h in (0.5, 0.95):
+                rod((x0, y, z + h), (x1, y, z + h), 0.020, bars, 6)
+        for a, b in (((x0, y0), (x1, y0)), ((x0, y0), (x0, y1)), ((x1, y0), (x1, y1))):
+            if k % 2:
+                a, b = b, a
+            rod((*a, z - high + 0.05), (*b, z - 0.05), 0.018, bars, 6)
+        for x in (x0, x1):
+            rod((x, y0, z + 0.95), (x, y1, z + 0.95), 0.020, bars, 6)
+            rod((x, y0, z - 0.05), (x, y1, z - 0.05), 0.025, bars, 6)
+    if ladder:
+        x = x0 + 0.16
+        for s in (-1, 1):
+            rod((x + s * 0.15, y0 - 0.05, 0), (x + s * 0.15, y0 - 0.05, top + 0.8), 0.016, "steel", 6)
+        for i in range(int(top / 0.28)):
+            rod((x - 0.15, y0 - 0.05, 0.2 + i * 0.28), (x + 0.15, y0 - 0.05, 0.2 + i * 0.28), 0.011, "steel", 5)
+
+
+def platform():
+    """Where the chosen tower stands: a round stand with steps, light in it, and a ring that could turn."""
+    x, y, z = PLACE
+    w = at(x, y, 0)
+    round_([(0, 2.05), (0.16, 2.05), (0.24, 1.96), (0.28, 1.86)], w, "iron", 48, bare=True)
+    round_([(0.28, 1.86), (0.62, 1.78)], w, "wall", 48, bare=True)
+    round_([(0.62, 1.80), (0.68, 1.80)], w, "cyan", 48, bare=True)
+    round_([(0.68, 1.78), (0.70, 1.86), (0.88, 1.86), (0.93, 1.80), (0.93, 1.42)], w, "rib", 48, bare=True)
+    round_([(0.93, 1.48), (0.96, 1.46), (z, 1.40), (z, 1.24)], w, "brass", 48, bare=True)
+    round_([(z - 0.03, 1.26), (z - 0.004, 1.24)], w, "steel", 48)
+    for i in range(48):
+        long = 0.10 if i % 4 == 0 else 0.055
+        crate((0.016, long, 0.006), w @ turn(z=i * 7.5) @ at(0, 1.39 - long / 2, z), "rubber")
+    for i in range(12):
+        a = w @ turn(z=30 * i + 15)
+        crate((0.34, 0.10, 0.24), a @ at(0, 1.84, 0.43), "orange" if i % 2 else "rib")
+        crate((0.20, 0.03, 0.08), a @ at(0, 1.90, 0.45), "cyan" if i % 2 else "iron")
+        for s in (-1, 1):
+            put(bolt(a @ Vector((s * 0.13, 1.60, 0.93)), (0, 0, 1), 0.030, 0.022), "steel")
+    for i in range(36):  # yellow and black round its edge
+        crate((0.155, 0.012, 0.10), w @ turn(z=i * 10) @ at(0, 1.862, 0.80), "yellow" if i % 2 else "rubber")
+    for angle in (-28, 150):  # the steps
+        a = w @ turn(z=angle)
+        for k in range(4):
+            crate((0.95, 0.26, 0.05), a @ at(0, -2.66 + 0.235 * k, 0.19 + 0.20 * k), "iron")
+            crate((0.95, 0.03, 0.055), a @ at(0, -2.79 + 0.235 * k, 0.19 + 0.20 * k), "yellow")
+        for s in (-1, 1):
+            put(profile([(-2.86, 0), (-2.60, 0), (-1.80, 0.75), (-1.80, 0.95), (-1.95, 0.95), (-2.86, 0.20)], 0.07), "orange", a @ at(s * 0.51, 0, 0))
+    for i in range(3):  # clamps
+        c = w @ turn(z=30 + 120 * i)
+        crate((0.30, 0.34, 0.09), c @ at(0, 1.42, z + 0.03), "iron")
+        put(profile([(0.16, 0), (-0.09, 0), (-0.14, 0.18), (-0.05, 0.24), (0.06, 0.15), (0.16, 0.06)], 0.18), "orange", c @ at(0, 1.44, z + 0.07))
+    # thick cables that feed it
+    for i, m in enumerate(("rubber", "red", "rubber")):
+        hose([(x + 1.6, y - 1.0 - 0.14 * i, 0.55), (x + 2.0, y - 1.3 - 0.14 * i, 0.40), (x + 2.3, y - 1.7 - 0.1 * i, 0.05), (x + 3.0, y - 1.7 - 0.12 * i, 0.05)], 0.045, m)
+
+
+def arm(name, foot, shoulder, elbow, wrist, tip, k, hanging=False):
+    """A robot arm: its foot, two limbs and a hand with a welding tip, each turning on the one before."""
+    foot, shoulder, elbow, wrist, tip = (Vector(p) for p in (foot, shoulder, elbow, wrist, tip))
+    one, two, three = (f"{name}_{i}" for i in (1, 2, 3))
+    s = -1 if hanging else 1
+    w = at(*foot) @ (turn(x=180) if hanging else Matrix.Identity(4))
+    round_([(0, 0.095 * k), (0.014 * k, 0.095 * k), (0.020 * k, 0.080 * k), (0.055 * k, 0.074 * k), (0.060 * k, 0.080 * k), (0.070 * k, 0.080 * k)], w, "iron", 24)
+    round_([(0.055 * k, 0.0755 * k), (0.059 * k, 0.0755 * k)], w, "amber", 24)
+    across = ((elbow - shoulder).normalized().cross((wrist - elbow).normalized())).normalized()
+
+    def joint(p, r_, wide, part):
+        r_, wide = r_ * k, wide * k
+        rod(p - across * wide, p + across * wide, r_, "iron", 18, part)
+        rod(p - across * (wide + 0.007 * k), p + across * (wide + 0.007 * k), r_ * 0.68, "orange", 14, part)
+        rod(p - across * (wide + 0.012 * k), p + across * (wide + 0.012 * k), r_ * 0.30, "steel", 8, part)
+
+    def limb(a, b, r1, r2, part, material):
+        d = (b - a).normalized()
+        n = d.cross(across)
+        bm = bmesh.new()
+        rows = []
+        for p, r_ in ((a + d * 0.01, r1), (a + d * 0.07 * k, r1 * 1.05), (b - d * 0.09 * k, r2), (b - d * 0.01, r2 * 1.05)):
+            rows.append([bm.verts.new(p + n * r_ * k * u + across * r_ * k * 0.62 * v) for u, v in ((-1, -0.55), (-0.55, -1), (0.55, -1), (1, -0.55), (1, 0.55), (0.55, 1), (-0.55, 1), (-1, 0.55))])
+        for p, q in zip(rows, rows[1:]):
+            for i in range(8):
+                bm.faces.new((p[i], p[(i + 1) % 8], q[(i + 1) % 8], q[i]))
+        bm.faces.new(rows[0])
+        bm.faces.new(rows[-1])
+        put(bm, material, part=part)
+
+    rod(foot + Vector((0, 0, s * 0.07 * k)), shoulder - Vector((0, 0, s * 0.01 * k)), 0.058 * k, "yellow", 18, one, 0.050 * k)
+    joint(shoulder, 0.054, 0.050, one)
+    limb(shoulder, elbow, 0.048, 0.036, one, "yellow")
+    d = (elbow - shoulder).normalized()
+    n = d.cross(across)
+    long = (elbow - shoulder).length
+    rod(shoulder + d * long * 0.15 - n * 0.056 * k, shoulder + d * long * 0.5 - n * 0.048 * k, 0.014 * k, "iron", 10, one)
+    rod(shoulder + d * long * 0.5 - n * 0.048 * k, shoulder + d * long * 0.82 - n * 0.040 * k, 0.007 * k, "steel", 8, one)
+    joint(elbow, 0.044, 0.038, two)
+    limb(elbow, wrist, 0.036, 0.024, two, "yellow")
+    joint(wrist, 0.030, 0.027, three)
+    d3 = (tip - wrist).normalized()
+    reach = (tip - wrist).length
+
+    def along(v):
+        return wrist + d3 * v * reach
+
+    rod(along(0.0), along(0.38), 0.022 * k, "iron", 14, three)
+    rod(along(0.38), along(0.52), 0.027 * k, "brass", 14, three, 0.023 * k)
+    rod(along(0.52), along(0.78), 0.014 * k, "copper", 12, three, 0.010 * k)
+    rod(along(0.78), along(1.0), 0.008 * k, "steel", 10, three, 0.0035 * k)
+    rod(along(0.985), along(1.02), 0.0055 * k, "hot", 8, three)
+    ring(at(*along(0.50)) @ d3.to_track_quat("Z", "Y").to_matrix().to_4x4(), 0.0255 * k, 0.0035 * k, "cyan", 16, 4, three)
+    put(cable([shoulder + (across * 0.055 - n * 0.02) * k, shoulder.lerp(elbow, 0.45) + (across * 0.06 - n * 0.075) * k, elbow + (across * 0.045 - n * 0.035) * k], 0.008 * k, 6, 5), "rubber", smooth=True, part=one)
+    put(cable([elbow + n * 0.04 * k, elbow.lerp(wrist, 0.5) + Vector((0, 0, 0.075 * k)), wrist + Vector((0, 0, 0.040 * k)), along(0.35) + Vector((0.0, 0, 0.026 * k))], 0.006 * k, 6, 5), "red", smooth=True, part=two)
+    hinges[one] = (shoulder - Vector((0, 0, s * 0.10 * k)), None)
+    hinges[two] = (elbow, one)
+    hinges[three] = (wrist, two)
+    return tip
+
+
+ARMS = {
+    # foot, shoulder, elbow, wrist, tip, size, whether it hangs
+    "left": ((-0.12, 8.05, 1.25), (-0.12, 8.05, 1.62), (-0.36, 7.85, 2.62), (0.02, 7.38, 3.02), (0.14, 7.05, 2.74), 2.2, False),
+    "right": ((1.25, 7.35, 4.52), (1.25, 7.35, 4.16), (1.78, 7.18, 3.80), (1.62, 6.98, 3.42), (1.40, 6.86, 3.18), 2.3, True),
+}
+
+
+def cranes():
+    """Two orange girders under the roof: from one hangs a tower, from the other a robot arm."""
+    y, z = 9.9, 4.42
+    truss((LEFT + 0.5, y, z), (RIGHT - 0.5, y, z), 0.42, 0.42, "orange", 0.055, 0.55)
+    y2 = 7.35
+    truss((LEFT + 0.5, y2, 4.72), (RIGHT - 0.5, y2, 4.72), 0.40, 0.40, "orange", 0.055, 0.60)
+    crate((0.62, 0.62, 0.22), (1.25, y2, 4.62), "iron")
+    crate((0.70, 0.30, 0.10), (1.25, y2, 4.74), "yellow")
+    # the trolley with its hook, and slings to the tower
+    x = HANG.x
+    crate((0.80, 0.60, 0.24), (x, y, z - 0.10), "iron")
+    crate((0.62, 0.64, 0.12), (x, y, z - 0.08), "yellow")
+    for s in (-1, 1):
+        rod((x + s * 0.3, y - 0.31, z - 0.02), (x + s * 0.3, y + 0.31, z - 0.02), 0.09, "steel", 12)
+        rod((x + s * 0.06, y, z - 0.2), (x + s * 0.05, y, z - 0.42), 0.010, "iron", 5, "hang")
+    crate((0.26, 0.12, 0.20), (x, y, z - 0.46), "yellow", "hang")
+    rod((x, y, z - 0.55), (x, y, z - 0.64), 0.035, "iron", 8, "hang")
+    top = Vector((x, y, z - 0.66))
+    for s, t in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+        rod(top, HANG + Vector((s * 0.50, t * 0.40, 0.42)), 0.012, "rubber", 5, "hang")
+    piece("flak", built("flak", 4, 0), at(*HANG) @ turn(z=-68), 1.42, "foot", part="hang")
+    hinges["hang"] = (Vector((x, y, z - 0.2)), None)
+    # cables that sag under the roof
+    for a, b, low in (((-6, 11, 5.0), (4, 11.2, 5.0), 0.55), ((-5, 8.8, 5.0), (3.8, 9.2, 4.95), 0.35)):
+        a, b = Vector(a), Vector(b)
+        hose([a, a.lerp(b, 0.3) - Vector((0, 0, low * 0.8)), a.lerp(b, 0.55) - Vector((0, 0, low)), a.lerp(b, 0.8) - Vector((0, 0, low * 0.6)), b], 0.022, "rubber")
+
+
+HANG = Vector((-1.56, 9.9, 2.66))  # the foot of the tower that hangs
+
+
+def others():
+    """The towers that stand further back."""
+    def stand(x, y, z, r_):
+        round_([(0, r_ * 1.12), (z * 0.45, r_ * 1.12), (z * 0.6, r_), (z, r_), (z, r_ * 0.9)], (x, y, 0), "rib", 28)
+        round_([(z * 0.60, r_ * 1.01), (z * 0.72, r_ * 1.01)], (x, y, 0), "amber", 28, bare=True)
+
+    stand(-2.05, 11.5, 0.75, 1.15)
+    piece("tesla", built("tesla", 5, 1), at(-2.05, 11.5, 0.75), 2.15, "foot")
+    stand(-4.6, 12.0, 0.4, 1.1)
+    piece("cryo", built("cryo", 5, 0), at(-4.6, 12.0, 0.4), 2.2, "foot")
+    # the rockets stand on a lift of steel beside the gate
+    x, y, z = -0.02, 11.4, 2.02
+    crate((1.75, 1.6, 0.14), (x, y, z - 0.07), "iron", piece=1)
+    crate((1.79, 0.05, 0.18), (x, y - 0.82, z - 0.07), "yellow", piece=1)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            beam_((x + sx * 0.75, y + sy * 0.65, 0), (x + sx * 0.75, y + sy * 0.65, z - 0.14), 0.13, "orange")
+        beam_((x + sx * 0.75, y - 0.65, 0.1), (x - sx * 0.75, y - 0.65, z - 0.2), 0.07, "orange")
+    piece("rockets", built("rockets", 5, 0, 1), at(x, y, z) @ turn(z=125), 1.55, "foot")
+
+
+def workbench():
+    """In front at the left: a bench with a board of tools, a laptop, and what belongs to him."""
+    y = 1.35
+    x1 = -0.52
+    x0 = x1 - 2.1
+    xm = (x0 + x1) / 2
     for i in range(3):
-        piece("mortar", ["barrels_until_2"], at(1.42 + 0.14 * i, y - 0.15, s + 0.015) @ turn(x=90), 0.4, "foot")
-    # under it the rockets stand in their rack, and the cable
-    for z in (0.84, 1.02):
-        crate((0.62, 0.17, 0.02), (0.52, y - 0.12, z), "orange")
-    crate((0.62, 0.18, 0.03), (0.52, y - 0.12, 0.68), "iron")
-    for i in range(5):
-        piece("rockets", ["tube_0"], at(0.28 + 0.12 * i, y - 0.12, 0.70) @ turn(x=90), 1.15, "foot")
-    for x, m, z in ((1.05, "orange", 0.98), (1.36, "copper", 0.98), (1.05, "blue", 0.62), (1.36, "rubber", 0.62)):
-        spool((x, y - 0.14, z), m)
-    rod((0.92, y - 0.14, 0.98), (1.52, y - 0.14, 0.98), 0.012, "steel")
-    rod((0.92, y - 0.14, 0.62), (1.52, y - 0.14, 0.62), 0.012, "steel")
-    # drawings: with tape, a little curled
+        crate((2.1, 0.23, 0.06), (xm, y - 0.62 + 0.235 * i, 0.93), "wood")
+    crate((2.12, 0.02, 0.09), (xm, y - 0.75, 0.92), "iron")
+    for i in range(3):
+        crate((0.62, 0.60, 0.72), (x1 - 0.36 - 0.68 * i, y - 0.36, 0.45), "rib")
+        for j in range(3):
+            crate((0.56, 0.02, 0.19), (x1 - 0.36 - 0.68 * i, y - 0.67, 0.22 + 0.22 * j), "blue" if i % 2 else "wall")
+            rod((x1 - 0.46 - 0.68 * i, y - 0.70, 0.25 + 0.22 * j), (x1 - 0.26 - 0.68 * i, y - 0.70, 0.25 + 0.22 * j), 0.009, "steel", 6)
+    # the board
+    crate((2.1, 0.05, 0.62), (xm, y + 0.02, 1.27), "rib")
+    crate((2.0, 0.02, 0.52), (xm, y - 0.012, 1.27), "wall")
+    for x in (x0 + 0.03, x1 - 0.03):
+        crate((0.06, 0.09, 0.70), (x, y + 0.02, 1.27), "orange")
+    f = y - 0.035
+    for i in range(3):
+        wrench(at(x1 - 0.13 - 0.085 * i, f, 1.30 - 0.012 * i) @ turn(y=2 * i - 2), 0.15 + 0.018 * i)
+    hammer(at(x1 - 0.44, f - 0.01, 1.24))
+    for i, m in enumerate(("red", "yellow", "blue", "orange", "red")):
+        driver(at(x1 - 0.13 - 0.065 * i, f, 1.24) @ turn(x=180), 0.07 + 0.015 * i, m)
+    ring(at(x1 - 0.62, f, 1.44) @ turn(x=90), 0.075, 0.014, "orange", 18, 6)
+    ring(at(x1 - 0.80, f, 1.44) @ turn(x=90), 0.070, 0.013, "rubber", 18, 6)
+    piece("pulse", ["form_0_spin"], at(x1 - 0.78, f - 0.10, 1.22) @ turn(z=-90), 0.45)
+    piece("railgun", ["barrels_until_4_level_3"], at(x1 - 1.45, f - 0.08, 1.50) @ turn(z=90), 0.80)
     def curl(u, v):
-        return -0.016 * (2 * v - 1) ** 4 * (1 if v < 0.5 else 0.3) - 0.008 * (2 * u - 1) ** 4
+        return -0.014 * (2 * v - 1) ** 4
+    sheet(0.40, 0.285, at(x1 - 1.40, f + 0.012, 1.25) @ turn(y=2), "sheet_a", (4, 3), curl)
+    sheet(0.22, 0.31, at(x1 - 1.76, f + 0.010, 1.25) @ turn(y=-4), "sheet_b", (3, 4), curl)
+    # a lamp over it
+    crate((1.3, 0.12, 0.05), (xm, y - 0.20, 1.66), "orange")
+    crate((1.2, 0.06, 0.012), (xm, y - 0.20, 1.63), "tube")
+    # the laptop, a mug, a radio, a plant in a shell case
+    w = at(x1 - 0.28, y - 0.42, 0.965) @ turn(z=-16)
+    crate((0.36, 0.25, 0.022), w, "rib")
+    crate((0.31, 0.13, 0.006), w @ at(0, 0.03, 0.013), "rubber")
+    lid = w @ at(0, 0.125, 0.012) @ turn(x=-14)
+    crate((0.36, 0.014, 0.25), lid @ at(0, 0.008, 0.125), "rib")
+    sheet(0.33, 0.22, lid @ at(0, -0.001, 0.127), "screen_b")
+    mug((x1 - 0.60, y - 0.55, 0.96))
+    radio((x1 - 0.86, y - 0.22, 0.96))
+    plant((x1 - 1.16, y - 0.24, 0.96))
+    for i, m in enumerate(("blue", "cream", "red")):
+        crate((0.20, 0.27, 0.026), at(x1 - 1.45, y - 0.40, 0.975 + 0.028 * i) @ turn(z=(8, -5, 14)[i]), m)
 
-    sheet(0.50, 0.355, at(-0.10, y - 0.022, 2.44) @ turn(y=2), "sheet_a", (5, 4), curl)
-    sheet(0.25, 0.35, at(0.115, y - 0.026, 1.80) @ turn(y=-3), "sheet_b", (4, 5), curl)
-    sheet(0.18, 0.225, at(-0.095, y - 0.030, 1.86) @ turn(y=4), "sheet_c", (4, 4), curl)
-    for x, z in ((-0.33, 2.62), (0.13, 2.61), (0.02, 1.965), (0.225, 1.975), (-0.095, 1.970)):
-        crate((0.05, 0.004, 0.022), at(x, y - 0.045, z) @ turn(y=chance.uniform(-20, 20)), "yellow")
-    # the fuse box, open
-    fx, fz = -0.315, 2.02
-    crate((0.26, 0.09, 0.36), (fx, y - 0.045, fz), "rib")
-    crate((0.22, 0.02, 0.32), (fx, y - 0.088, fz), "cream")
-    for j in range(3):
-        crate((0.19, 0.012, 0.012), (fx, y - 0.100, fz + 0.10 - 0.085 * j), "steel")
-        for i in range(5):
-            crate((0.026, 0.03, 0.05), (fx - 0.076 + 0.038 * i, y - 0.110, fz + 0.10 - 0.085 * j), "rubber" if (i * 3 + j) % 4 else "red")
-            crate((0.012, 0.012, 0.012), (fx - 0.076 + 0.038 * i, y - 0.128, fz + 0.112 - 0.085 * j), "green" if (i + 2 * j) % 5 else "amber")
-    crate((0.24, 0.012, 0.35), at(fx - 0.13, y - 0.10, fz) @ turn(z=-112) @ at(-0.12, 0, 0), "orange")
-    for i, m in enumerate(("red", "rubber", "yellow", "blue")):
-        x = fx - 0.07 + 0.045 * i
-        hose([(x, y - 0.11, fz - 0.12), (x + 0.01, y - 0.15, fz - 0.20 - 0.02 * i), (x + 0.05, y - 0.09, fz - 0.32), (x + 0.02 + 0.03 * i, y - 0.03, fz - 0.55), (x + 0.03 * i, y - 0.03, fz - 0.95)], 0.007, m)
-    # pipes and cables along the wall
-    for i, (x, r, m) in enumerate(((-0.455, 0.018, "copper"), (0.262, 0.014, "rib"))):
-        rod((x, y - 0.03, 0.0), (x, y - 0.03, 2.9 if i == 0 else 1.7), r, m, 10)
-        for z in (0.9, 1.85, 2.6):
-            if i == 0 or z < 1.7:
-                crate((r * 3.2, 0.04, 0.03), (x, y - 0.025, z), "steel")
-    # further to the right, for wider screens: tools on their board
-    tools(1.55, 1.98, y)
-    # and to the left of the door
-    crate((0.52, 0.10, 0.42), (-1.92, y - 0.08, 1.62), "rib")
-    sheet(0.46, 0.36, (-1.92, y - 0.135, 1.62), "screen_a")
-    crate((0.50, 0.30, 0.9), (-1.95, y - 0.15, 0.45), "orange")
-    for j in range(4):
-        crate((0.44, 0.02, 0.19), (-1.95, y - 0.31, 0.14 + 0.21 * j), "iron")
-        crate((0.14, 0.03, 0.02), (-1.95, y - 0.33, 0.17 + 0.21 * j), "steel")
-    # the lamp over the rails
-    crate((1.10, 0.10, 0.05), (0.72, y - 0.26, 2.74), "iron")
-    crate((1.02, 0.05, 0.012), (0.72, y - 0.27, 2.712), "tube")
+
+def console():
+    """In front at the right: the edge of a desk of screens and keys."""
+    w = at(0.90, -0.35, 0) @ turn(z=-24)
+    put(profile([(-0.34, 0), (0.30, 0), (0.30, 1.04), (0.20, 1.06), (-0.34, 0.86)], 1.0), "wall", w)
+    put(profile([(-0.36, 0.80), (-0.36, 0.875), (0.20, 1.080), (0.22, 1.00)], 1.04), "rib", w)
+    slope = w @ at(0, -0.075, 0.966) @ turn(x=20.3)
+    crate((0.42, 0.34, 0.016), slope @ at(-0.24, 0, 0.012), "rubber")
+    sheet(0.38, 0.30, slope @ at(-0.24, 0, 0.0215) @ turn(x=-90), "screen_a")
+    for i in range(6):
+        for j in range(4):
+            crate((0.040, 0.036, 0.014), slope @ at(0.09 + 0.055 * i, -0.10 + 0.052 * j, 0.014), ("cream", "orange", "blue", "rib")[(i * 5 + j * 3) % 7 % 4])
+    for i in range(3):
+        round_([(0, 0.016), (0.012, 0.015)], slope @ at(0.10 + 0.07 * i, 0.135, 0.008), ("green", "amber", "alarm")[i], 12)
+    for i, m in enumerate(("red", "rubber", "yellow")):
+        hose([w @ Vector((-0.30 + 0.1 * i, -0.35, 0.50)), w @ Vector((-0.32 + 0.1 * i, -0.50, 0.30)), w @ Vector((-0.45 + 0.1 * i, -0.55, 0.04)), w @ Vector((-0.9 + 0.1 * i, -0.45, 0.02))], 0.013, m)
 
 
 def plant(where):
@@ -740,15 +1162,7 @@ def radio(where):
     crate((0.085, 0.006, 0.028), w @ at(0.055, -0.050, 0.095), "amber")
     for i in (0, 1):
         round_([(0, 0.014), (0.012, 0.012)], w @ at(0.032 + 0.045 * i, -0.049, 0.040) @ turn(x=90), "steel", 10)
-    rod((*(w @ Vector((0.10, 0.02, 0.14))),), (*(w @ Vector((0.17, 0.02, 0.36))),), 0.0022, "steel", 5)
-    ring(w @ at(0, 0, 0.14) @ turn(x=90), 0.075, 0.005, "steel", 16, 5)
-
-
-def spool(where, material):
-    w = at(*where) @ turn(y=90)
-    for z in (-0.065, 0.055):
-        round_([(z, 0.125), (z + 0.010, 0.125)], w, "wood" if material != "blue" else "cream", 20)
-    round_([(-0.056, 0.098), (-0.03, 0.104), (0.0, 0.100), (0.03, 0.105), (0.056, 0.098)], w, material, 20)
+    rod(w @ Vector((0.10, 0.02, 0.14)), w @ Vector((0.17, 0.02, 0.36)), 0.0022, "steel", 5)
 
 
 def wrench(where, long, material="steel"):
@@ -766,187 +1180,12 @@ def hammer(where):
     rod(where @ Vector((-0.05, 0, 0.25)), where @ Vector((0.05, 0, 0.25)), 0.019, "iron", 10)
 
 
-def tools(x, z, y):
-    crate((0.80, 0.025, 0.66), (x + 0.38, y - 0.013, z), "wood")
-    for i in range(4):
-        wrench(at(x + 0.10 + 0.07 * i, y - 0.035, z + 0.02 - 0.012 * i), 0.13 + 0.02 * i)
-    hammer(at(x + 0.46, y - 0.045, z))
-    for i, m in enumerate(("red", "yellow", "blue", "orange")):
-        driver(at(x + 0.56 + 0.05 * i, y - 0.04, z + 0.24) @ turn(x=180), 0.08 + 0.02 * i, m)
-    for i in range(3):
-        ring(at(x + 0.18 + 0.18 * i, y - 0.04, z - 0.18) @ turn(x=90), 0.06, 0.012, ("orange", "rubber", "blue")[i], 18, 6)
-
-
-def bench():
-    w, d = 2.5, 0.78
-    y0 = -0.66
-    for i in range(6):  # the top: planks with an iron edge
-        crate((w, d / 6 - 0.003, 0.055), (0, y0 - d / 2 + (i + 0.5) * d / 6, TOP - 0.0275), "wood")
-    for y in (y0 - d / 2 - 0.006, y0 + d / 2 + 0.006):
-        crate((w + 0.02, 0.012, 0.075), (0, y, TOP - 0.036), "iron")
-    for x in (-1.12, -0.42, 0.42, 1.12):
-        for y in (y0 - 0.30, y0 + 0.30):
-            crate((0.09, 0.09, 0.90), (x, y, 0.45), "rib")
-    crate((2.3, 0.05, 0.10), (0, y0 - 0.30, 0.20), "rib")
-    for x in (-0.77, 0.77):  # drawers
-        crate((0.60, 0.62, 0.52), (x, y0, 0.64), "orange")
-        for j in range(3):
-            crate((0.56, 0.02, 0.15), (x, y0 - 0.315, 0.46 + 0.165 * j), "iron")
-            rod((x - 0.1, y0 - 0.35, 0.48 + 0.165 * j), (x + 0.1, y0 - 0.35, 0.48 + 0.165 * j), 0.008, "steel", 6)
-    crate((0.62, 0.03, 0.34), (0, y0 - 0.28, 0.74), "rib")
-    crate((0.5, 0.02, 0.05), (0, y0 - 0.298, 0.86), "yellow")
-
-    # the turntable: a foot, a drum with holes, brass with marks, a steel plate, light between them
-    x, y, z = TABLE
-    z -= 0.075
-    round_([(-0.060, 0.285), (-0.046, 0.285), (-0.036, 0.215), (0.012, 0.205), (0.022, 0.230), (0.030, 0.230)], (x, y, z), "iron", 40, bare=True)
-    for i in range(12):
-        crate((0.014, 0.030, 0.046), at(x, y, z - 0.012) @ turn(z=30 * i + 15) @ at(0, 0.218, 0), "orange" if i % 3 == 0 else "iron")
-    for i in range(12):
-        put(bolt(Vector((x + 0.268 * math.cos(i * math.tau / 12), y + 0.268 * math.sin(i * math.tau / 12), z - 0.045)), (0, 0, 1), 0.008, 0.007), "steel")
-    round_([(0.030, 0.228), (0.036, 0.228)], (x, y, z), "cyan", 40, bare=True)
-    table = at(x, y, z)
-    round_([(0.036, 0.232), (0.040, 0.262), (0.062, 0.262), (0.068, 0.255), (0.068, 0.222)], table, "brass", 48, "turntable", bare=True)
-    round_([(0.060, 0.226), (0.072, 0.222), (0.075, 0.216)], table, "steel", 48, "turntable")
-    for i in range(48):
-        long = 0.022 if i % 4 == 0 else 0.012
-        crate((0.0028, long, 0.0016), table @ turn(z=i * 7.5) @ at(0, 0.247 - long / 2 + 0.006, 0.0684), "rubber", "turntable")
-    for i in range(24):
-        crate((0.012, 0.004, 0.010), table @ turn(z=i * 15) @ at(0, 0.262, 0.051), "rubber", "turntable")
-    for r in (0.085, 0.150):
-        ring(table @ at(0, 0, 0.0745), r, 0.0022, "rubber", 36, 4, "turntable")
-    for i in range(3):  # clamps: a slide, a jaw with a screw
-        c = table @ turn(z=60 + 120 * i)
-        crate((0.052, 0.085, 0.016), c @ at(0, 0.232, 0.080), "iron", "turntable")
-        put(profile([(0.030, 0), (-0.018, 0), (-0.026, 0.040), (-0.012, 0.050), (0.012, 0.032), (0.030, 0.012)], 0.034), "orange", c @ at(0, 0.232, 0.087), part="turntable")
-        rod(c @ Vector((0, 0.250, 0.105)), c @ Vector((0, 0.300, 0.112)), 0.006, "steel", 8, "turntable")
-        rod(c @ Vector((-0.022, 0.300, 0.112)), c @ Vector((0.022, 0.300, 0.112)), 0.004, "steel", 6, "turntable")
-    hinges["turntable"] = (Vector(TABLE), None)
-
-    # what lies about
-    mug((-0.30, -0.93, TOP))
-    for i, (m, a, s) in enumerate((("blue", 8, (0.20, 0.27)), ("cream", -5, (0.19, 0.26)), ("red", 14, (0.17, 0.24)))):
-        crate((s[0], s[1], 0.022), at(-0.60, -0.50, TOP + 0.012 + 0.024 * i) @ turn(z=a), m)
-        crate((s[0] - 0.008, s[1] - 0.008, 0.017), at(-0.603, -0.503, TOP + 0.012 + 0.024 * i) @ turn(z=a), "paper")
-    wrench(at(0.18, -0.98, TOP + 0.006) @ turn(x=90, z=70) , 0.17)
-    driver(at(-0.10, -0.99, TOP + 0.014) @ turn(x=90, z=105), 0.10, "red")
-    for i in range(3):
-        piece("rockets", ["tube_0"], at(0.66 + 0.09 * i, -0.86, TOP + 0.055) @ turn(z=8 - 6 * i), 0.75)
-    piece("pulse", ["form_0_spin"], at(0.36, -0.86, TOP + 0.075) @ turn(z=125), 0.52)
-    for i in range(9):
-        put(bolt((0.02 + 0.03 * chance.random() * i - 0.2, -0.99 + 0.06 * chance.random(), TOP + 0.006), (0, 0, 1), 0.010, 0.008), "brass")
-    # the holograph: a disc with a ring of light
-    hx, hy = HOLO
-    round_([(0, 0.088), (0.020, 0.088), (0.028, 0.074), (0.030, 0.060)], (hx, hy, TOP), "iron", 28)
-    round_([(0.030, 0.056), (0.033, 0.050)], (hx, hy, TOP), "cyan", 28)
-    round_([(0.030, 0.040), (0.036, 0.030)], (hx, hy, TOP), "rubber", 20)
-    hose([(hx - 0.06, hy + 0.05, TOP + 0.01), (hx - 0.16, hy + 0.12, TOP + 0.008), (hx - 0.20, hy + 0.26, TOP + 0.01), (hx - 0.18, hy + 0.36, TOP - 0.05), (hx - 0.18, hy + 0.37, TOP - 0.4)], 0.006, "rubber")
-
-
-HOLO = (-0.345, -0.50)
-
-
 def mug(where):
     w = at(*where)
     round_([(0, 0.034), (0.004, 0.038), (0.092, 0.040), (0.096, 0.040), (0.096, 0.035), (0.080, 0.035)], w, "cream", 20)
     round_([(0.079, 0.0352), (0.080, 0.0350)], w, "coffee", 16)
     put(cable([(0.038, 0, 0.078), (0.062, 0, 0.076), (0.070, 0, 0.052), (0.058, 0, 0.026), (0.037, 0, 0.022)], 0.006, 6, 4), "cream", w @ turn(z=-160), smooth=True)
     round_([(0.030, 0.0405), (0.050, 0.0408)], w, "orange", 20)
-
-
-def arm():
-    """The robot arm: its foot on the bench, then two limbs and a hand, each turning on the one before."""
-    foot = Vector((0.47, -0.40, TOP))
-    shoulder = foot + Vector((0, 0, 0.17))
-    elbow = Vector((0.52, -0.43, 1.50))
-    wrist = Vector((0.29, -0.55, 1.475))
-    tip = Vector((0.205, -0.60, 1.345))
-    round_([(0, 0.095), (0.014, 0.095), (0.020, 0.080), (0.055, 0.074), (0.060, 0.080), (0.070, 0.080)], foot, "iron", 24)
-    round_([(0.055, 0.0755), (0.059, 0.0755)], foot, "amber", 24)
-    for i in range(6):
-        put(bolt(foot + Vector((0.086 * math.cos(i * 1.05), 0.086 * math.sin(i * 1.05), 0.016)), (0, 0, 1), 0.008, 0.006), "steel")
-    across = ((elbow - shoulder).normalized().cross((wrist - elbow).normalized())).normalized()
-
-    def joint(p, r, wide, part, material="iron"):
-        rod(p - across * wide, p + across * wide, r, material, 18, part)
-        rod(p - across * (wide + 0.007), p + across * (wide + 0.007), r * 0.62, "steel", 14, part)
-
-    def limb(a, b, r1, r2, part, material="orange"):
-        d = (b - a).normalized()
-        n = d.cross(across)
-        bm = bmesh.new()
-        rows = []
-        for p, r in ((a + d * 0.01, r1), (a + d * 0.07, r1 * 1.05), (b - d * 0.09, r2), (b - d * 0.01, r2 * 1.05)):
-            rows.append([bm.verts.new(p + n * r * u + across * r * 0.62 * v) for u, v in ((-1, -0.55), (-0.55, -1), (0.55, -1), (1, -0.55), (1, 0.55), (0.55, 1), (-0.55, 1), (-1, 0.55))])
-        for p, q in zip(rows, rows[1:]):
-            for i in range(8):
-                bm.faces.new((p[i], p[(i + 1) % 8], q[(i + 1) % 8], q[i]))
-        bm.faces.new(rows[0])
-        bm.faces.new(rows[-1])
-        put(bm, material, part=part)
-
-    rod(foot + Vector((0, 0, 0.07)), shoulder + Vector((0, 0, -0.01)), 0.058, "yellow", 18, "arm_1", 0.050)
-    joint(shoulder, 0.052, 0.050, "arm_1")
-    limb(shoulder, elbow, 0.046, 0.034, "arm_1", "yellow")
-    d = (elbow - shoulder).normalized()
-    n = d.cross(across)
-    rod(shoulder + d * 0.05 - n * 0.055, shoulder + d * 0.17 - n * 0.047, 0.013, "iron", 10, "arm_1")
-    rod(shoulder + d * 0.17 - n * 0.047, shoulder + d * 0.27 - n * 0.040, 0.006, "steel", 8, "arm_1")
-    joint(elbow, 0.041, 0.038, "arm_2")
-    limb(elbow, wrist, 0.034, 0.022, "arm_2", "cream")
-    for k in (0.45, 0.52):
-        p = elbow.lerp(wrist, k)
-        d2 = (wrist - elbow).normalized()
-        put(rings([(0, 0.031), (0.012, 0.031)], 12), "rubber", at(*p) @ d2.to_track_quat("Z", "Y").to_matrix().to_4x4(), smooth=True, part="arm_2")
-    joint(wrist, 0.026, 0.026, "arm_3")
-    d3 = (tip - wrist).normalized()
-
-    def along(k):
-        return wrist + d3 * k
-
-    rod(along(0.0), along(0.055), 0.019, "iron", 14, "arm_3")
-    rod(along(0.055), along(0.075), 0.024, "brass", 14, "arm_3", 0.021)
-    rod(along(0.075), along(0.115), 0.013, "copper", 12, "arm_3", 0.010)
-    rod(along(0.115), along((tip - wrist).length), 0.007, "steel", 10, "arm_3", 0.003)
-    rod(along((tip - wrist).length - 0.004), along((tip - wrist).length + 0.003), 0.0032, "hot", 6, "arm_3")
-    ring(at(*along(0.072)) @ d3.to_track_quat("Z", "Y").to_matrix().to_4x4(), 0.0235, 0.003, "cyan", 16, 4, "arm_3")
-    put(cable([shoulder + Vector((0.05, 0.05, 0)), shoulder.lerp(elbow, 0.45) + Vector((0.075, 0.05, 0)), elbow + Vector((0.055, 0.03, 0.0))], 0.007, 6, 5), "rubber", smooth=True, part="arm_1")
-    put(cable([elbow + Vector((0.03, 0.03, 0.03)), elbow.lerp(wrist, 0.5) + Vector((0.0, 0.02, 0.075)), wrist + Vector((-0.01, 0.0, 0.035)), along(0.05) + Vector((-0.018, 0, 0.012))], 0.005, 6, 5), "red", smooth=True, part="arm_2")
-    hinges["arm_1"] = (shoulder - Vector((0, 0, 0.10)), None)
-    hinges["arm_2"] = (elbow, "arm_1")
-    hinges["arm_3"] = (wrist, "arm_2")
-    return tip
-
-
-def drones():
-    """Drone hulls hanging from a rail under the ceiling."""
-    y, z = 0.95, 2.62
-    crate((3.6, 0.05, 0.06), (0.2, y, z), "steel")
-    crate((3.6, 0.09, 0.012), (0.2, y, z - 0.035), "iron")
-    for x in (-1.2, 0.3, 1.6):
-        rod((x, y, z), (x, y, 3.05), 0.012, "iron", 8)
-    whole = ["drone", "barrels", "spin_0", "spin_1", "spin_2", "spin_3"]
-    for i, (x, long, which, tip) in enumerate(((-0.76, 0.46, whole, (58, 0, 22)), (-0.36, 0.36, whole[:2], (68, 8, -20)), (0.98, 0.32, whole, (65, 0, 15)))):
-        name = "hang" if i < 2 else None
-        rod((x, y, z - 0.02), (x, y, z - long), 0.0035, "steel", 5, name)
-        crate((0.05, 0.05, 0.05), (x, y, z - 0.055), "orange", name)
-        piece("drone", which, at(x, y - 0.02, z - long - 0.10) @ turn(*tip), 1.0, part=name)
-    hinges["hang"] = (Vector((-0.6, y, z)), None)
-
-
-def lamp():
-    """The work lamp over the bench."""
-    where = at(*LAMP) @ turn(x=-6, y=10)
-    round_([(0.0, 0.150), (0.012, 0.152), (0.075, 0.090), (0.120, 0.055), (0.165, 0.050), (0.175, 0.030)], where, "orange", 28)
-    round_([(0.004, 0.140), (0.006, 0.05)], where, "cream", 28)
-    put(dome((0.055, 0.055, 0.04), (0, 0, 0), -0.1, (14, 8)), "bulb", where @ at(0, 0, 0.01) @ turn(x=180), smooth=True)
-    ring(where @ at(0, 0, 0.004), 0.150, 0.006, "steel", 28, 5)
-    top = where @ Vector((0, 0, 0.17))
-    rod(top, (top.x - 0.01, top.y, 3.05), 0.010, "iron", 8)
-    hose([top + Vector((0.01, 0, 0)), top + Vector((0.05, 0.02, 0.15)), top + Vector((0.02, 0.01, 0.32)), top + Vector((0.03, 0.02, 0.9))], 0.005, "rubber")
-
-
-LAMP = (0.36, -0.12, 2.12)
 
 
 def light(kind, where, towards, energy, colour, size=0.1, wide=None):
@@ -968,40 +1207,49 @@ def light(kind, where, towards, energy, colour, size=0.1, wide=None):
 
 
 def lights():
-    warm, cool, ember = (1.0, 0.60, 0.29), (0.32, 0.66, 1.0), (1.0, 0.33, 0.07)
-    x, y, z = LAMP
-    light("SPOT", (x, y, z - 0.01), (0.02, -0.62, 1.0), 95, warm, 0.05, 105)
-    light("AREA", (0.72, 1.63, 2.69), (0.62, 1.95, 1.4), 40, (1.0, 0.66, 0.36), 1.0, 0.06)  # along the rails
-    light("SPOT", (-0.05, 1.25, 2.85), (-0.10, 1.95, 1.95), 60, warm, 0.05, 60)  # on the drawings
-    light("AREA", (1.7, -2.4, 2.8), (0.1, 0.4, 1.0), 13, (1.0, 0.78, 0.58), 1.2)  # from the rest of the room
-    light("POINT", (HOLO[0], HOLO[1], TOP + 0.16), (0, 0, 0), 1.6, (0.10, 0.70, 1.0), 0.09)
-    light("AREA", (-0.98, 2.35, 2.2), (-0.6, 0.0, 0.6), 7, cool, 0.7, 0.3)  # comes through the door
-    light("SPOT", (0.75, 0.55, 2.3), (0.50, 1.9, 1.25), 50, warm, 0.06, 62)  # on the shelf
-    light("SPOT", (-0.1, -0.4, 2.75), (-0.62, 0.95, 2.1), 22, (1.0, 0.75, 0.5), 0.06, 34)  # on the drones
-    light("AREA", (0.9, 0.9, 0.9), (0.6, 1.9, 0.9), 3, (0.2, 0.6, 1.0), 0.4)
-    # the hall
-    light("AREA", (-2.9, 10.7, 1.6), (-1.6, 3.0, 0.9), 300, ember, 1.4)
-    for yy in (3.7, 6.2, 8.6):
-        light("AREA", (-2.4, yy, 3.3), (-2.4, yy, 0), 38, cool, 2.6, 0.3)
-    light("SPOT", (-3.2, 3.6, 3.2), (-1.72, 5.2, 0.8), 170, (0.55, 0.80, 1.0), 0.1, 50)
+    warm, cool, dusk, ember = (1.0, 0.58, 0.26), (0.55, 0.78, 1.0), (0.78, 0.30, 0.95), (1.0, 0.36, 0.08)
+    # daylight through the glass
+    for y, k in ((2.5, 0.3), (6.3, 0.7), (10.1, 0.9)):
+        for x in (LEFT + 5.0, LEFT + 9.0):
+            light("AREA", (x, y, ROOF + 0.40), (x, y, 0), 330 * k, cool, 1.7, 2.9)
+    # dusk through the gate
+    light("AREA", (-3.0, 14.4, 2.4), (-1.5, 6.0, 1.2), 420, dusk, 4.6, 3.8)
+    light("AREA", (-3.0, 14.2, 0.6), (-2.5, 9.0, 1.5), 140, (1.0, 0.36, 0.34), 4.6, 0.8)
+    # warm lamps: on the platform, on the wall, on the tower that hangs, on the bench
+    light("SPOT", (3.6, 3.6, 4.9), (PLACE.x, PLACE.y, 1.0), 800, warm, 0.12, 62)
+    light("SPOT", (2.4, 10.2, 5.0), (1.6, 13.2, 3.0), 260, warm, 0.15, 95)
+    light("SPOT", (-3.6, 6.6, 3.9), tuple(HANG + Vector((0, 0, 0.6))), 700, warm, 0.12, 48)
+    light("SPOT", (1.4, 8.6, 4.6), (-0.02, 11.4, 2.6), 420, warm, 0.12, 48)
+    light("AREA", (-1.57, 1.14, 1.62), (-1.57, 1.25, 1.1), 14, warm, 1.2, 0.07)
+    light("AREA", (1.6, -2.6, 3.6), (0.2, 1.2, 0.8), 34, (1.0, 0.80, 0.62), 1.2)
+    light("POINT", (1.55, 12.6, 3.6), (0, 0, 0), 90, ember, 0.4)
+    for x, y, z in ((PLACE.x - 1.7, PLACE.y - 1.7, 0.65), (PLACE.x + 1.9, PLACE.y - 1.3, 0.65)):
+        light("POINT", (x, y, z), (0, 0, 0), 14, (0.1, 0.7, 1.0), 0.25)
+    light("POINT", (-2.05, 10.3, 2.4), (0, 0, 0), 60, (0.75, 0.25, 1.0), 0.4)
+    for name in ARMS:  # where they weld
+        p = Vector(ARMS[name][4])
+        light("POINT", tuple(p), (0, 0, 0), 26, (1.0, 0.62, 0.30), 0.05)
     world = bpy.data.worlds.new("world")
     bpy.context.scene.world = world
     world.use_nodes = True
-    world.node_tree.nodes["Background"].inputs[0].default_value = (0.010, 0.010, 0.022, 1)
+    world.node_tree.nodes["Background"].inputs[0].default_value = (0.012, 0.014, 0.030, 1)
 
 
-def dummy():
+def dummy(where=None):
     """Something of his size where he stands. Returns its objects."""
     out = [
-        put(dome((0.095, 0.115, 0.135), (0, -0.01, 1.61), -1, (20, 14)), "skin", smooth=True),
+        put(dome((0.085, 0.105, 0.125), (0, -0.01, 1.62), -1, (20, 14)), "skin", smooth=True),
         put(dome((0.23, 0.14, 0.33), (0, 0.0, 1.17), -1, (20, 14)), "orange", smooth=True),
         put(dome((0.25, 0.11, 0.09), (0, 0.0, 1.40), -1, (20, 12)), "orange", smooth=True),
         rod((0, 0, 1.40), (0, -0.01, 1.55), 0.06, "skin", 12),
         put(rings([(0, 0.17), (0.5, 0.18), (0.95, 0.19)], 14), "orange", smooth=True),
+        rod((-0.24, 0, 1.40), (-0.31, -0.04, 1.14), 0.055, "orange", 10),
+        rod((-0.31, -0.04, 1.14), (-0.16, -0.24, 1.04), 0.045, "skin", 10),
+        rod((0.24, 0, 1.40), (0.34, -0.08, 1.17), 0.055, "orange", 10),
+        rod((0.34, -0.08, 1.17), (0.46, -0.26, 1.30), 0.045, "skin", 10),
     ]
-    for s in (-1, 1):
-        out.append(rod((s * 0.24, 0, 1.40), (s * 0.29, -0.06, 1.14), 0.055, "orange", 10))
-        out.append(rod((s * 0.29, -0.06, 1.14), (s * 0.20, -0.33, 1.08), 0.045, "skin", 10))
+    for o in out:
+        o.data.transform(where if where is not None else turn(z=FACING))
     return out
 
 
@@ -1010,17 +1258,24 @@ def build():
         stuff(name)
     for name, (colour, strength) in GLOWS.items():
         glow(name, colour, strength)
-    flames("flames", (-2.9, 11.5, 1.38), 0.85)
+    flames("flames", (1.55, BACK + 0.17, 3.52), 0.62)
     for name, image in drawings().items():
         pictured(name, image, 2.2 if name.startswith("screen") else 0)
-    shell()
-    wall()
-    bench()
-    tip = arm()
-    drones()
-    lamp()
+    pictured("outside", outside(), 1.0)
+    hall()
+    back_wall()
+    platform()
+    scaffold(1.95, 7.9, 3.35, 8.8, 2, 1.62)
+    scaffold(-3.75, 7.2, -2.75, 8.0, 1, 1.75, False)
+    cranes()
+    round_([(0, 0.36), (0.10, 0.36), (0.14, 0.26), (1.22, 0.22), (1.25, 0.28)], (ARMS["left"][0][0], ARMS["left"][0][1], 0), "rib", 20)
+    tips = [arm(name, *a) for name, a in ARMS.items()]
+    others()
+    crates()
+    workbench()
+    console()
     lights()
-    return tip
+    return tips
 
 
 # ── the camera ──
@@ -1051,16 +1306,25 @@ def cycles(samples, bounces=8):
 
 def draft():
     dummy()
-    piece("pulse", ["pulse", "head", "head_until_2", "barrels_until_2"], at(*TABLE) @ turn(z=150), SCALE, "foot")
+    piece("pulse", built("pulse", 5, 0, 0), at(*PLACE) @ turn(z=150), SCALE, "foot")
     scene = bpy.context.scene
-    cycles(160)
-    scene.view_settings.view_transform = "AgX"
-    scene.view_settings.look = "AgX - Medium High Contrast"
-    scene.render.resolution_x, scene.render.resolution_y = 618, 1372
-    for name, (a, b) in (("camera", CAMERA), ("near", NEAR)):
+    cycles(24)
+    scene.view_settings.view_transform = "Raw"
+    scene.render.image_settings.file_format = "OPEN_EXR"
+    for name, (a, b), size in (("camera", CAMERA, (618, 1372)), ("near", NEAR, (618, 1372)), ("wide", CAMERA, (915, 1220))):
+        if name != "camera" and asked("one"):
+            continue
+        scene.render.resolution_x, scene.render.resolution_y = size
         scene.camera = looking(name, a, b)
-        scene.render.filepath = str(WORK / f"draft_{name}.png")
+        scene.render.filepath = str(WORK / "draft.exr")
         bpy.ops.render.render(write_still=True)
+        i = bpy.data.images.load(str(WORK / "draft.exr"))
+        values = np.array(i.pixels[:], np.float32).reshape(-1, 4)[:, :3]
+        bpy.data.images.remove(i)
+        shown = bpy.data.images.new("draft", *size)
+        shown.pixels.foreach_set(np.hstack([finished(values), np.ones((len(values), 1), np.float32)]).astype(np.float32).ravel())
+        shown.filepath_raw, shown.file_format = str(WORK / f"draft_{name}.png"), "PNG"
+        shown.save()
 
 
 # ── what is only light: the holograph, haze, and what is out of focus before the camera ──
@@ -1121,42 +1385,11 @@ def beam(top, bottom, wide, wider, colour, strength, facing):
     return points, colours, faces
 
 
-def blurred(points, wide, colour, facing, opacity=0.97, steps=5, rim=None):
-    """Something long and dark, out of focus: soft at both sides. `rim` is the colour of its lit side."""
-    way = [v for v in cable_way(points, steps)]
-    profile_ = [(-1.0, 0), (-0.55, 0.35), (-0.15, 1), (0.15, 1), (0.5, 0.45), (1.0, 0)]
-    out, colours, faces = [], [], []
-    n = len(profile_)
-    for i, p in enumerate(way):
-        along = way[min(i + 1, len(way) - 1)] - way[max(i - 1, 0)]
-        side = along.cross(Vector(facing) - p).normalized()
-        w = wide[0] + (wide[1] - wide[0]) * i / (len(way) - 1)
-        for u, o in profile_:
-            out.append(p + side * u * w)
-            c = rim if rim and u == rim[3] else colour
-            colours.append((*c[:3], o * opacity))
-    for i in range(len(way) - 1):
-        for k in range(n - 1):
-            a = i * n + k
-            faces.append((a, a + 1, a + n + 1, a + n))
-    return out, colours, faces
-
-
-def cable_way(points, steps):
-    p = [Vector(q) for q in points]
-    p = [2 * p[0] - p[1], *p, 2 * p[-1] - p[-2]]
-    for a, b, c, d in zip(p, p[1:], p[2:], p[3:]):
-        for i in range(steps):
-            t = i / steps
-            yield 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t**2 + (3 * b - a - 3 * c + d) * t**3)
-    yield p[-2]
-
-
 def wires(name, which, where, colour, strength, thick=0.0008, longest=0.05, fill=0.05):
     """A part of a tower as a drawing of light: its edges, and a breath of colour on its faces."""
     out = []
     for each in which:
-        mesh, world = model(name)[each]
+        mesh, world, _ = model(name)[each]
         bm = bmesh.new()
         bm.from_mesh(mesh)
         bm.transform(where @ world)
@@ -1176,6 +1409,70 @@ def wires(name, which, where, colour, strength, thick=0.0008, longest=0.05, fill
     return out
 
 
+def spray(at_, count, long, colour, hot):
+    """Sparks that fly from a point: thin, bright, falling."""
+    out = []
+    for i in range(count):
+        a, b = chance.uniform(0, math.tau), chance.uniform(-0.5, 0.9)
+        way = Vector((math.cos(a) * math.cos(b), math.sin(a) * math.cos(b), math.sin(b)))
+        far = long * chance.uniform(0.35, 1.0)
+        p0 = way * far * 0.15
+        p1 = way * far + Vector((0, 0, -0.5 * far * far / long))
+        side = (p1 - p0).cross(CAMERA[0] - Vector(at_)).normalized() * 0.0045
+        middle = (p0 + p1) / 2 + Vector((0, 0, 0.10 * far))
+        out.append(([p0 - side * 0.3, p0 + side * 0.3, middle - side, middle + side, p1], [(*hot, 0.9)] * 2 + [(*hot, 1.0)] * 2 + [(*colour, 0.2)], [(0, 1, 3, 2), (2, 3, 4)]))
+    return out
+
+
+def floating(name, where, wide, high, tower, parts_, view, boxes=3):
+    """A screen of light in the air: a tower drawn in cyan, and notes in orange beside it."""
+    cyan, amber, deep = (0.10, 0.80, 1.0), (1.0, 0.45, 0.06), (0.004, 0.085, 0.115)
+    out = []
+
+    def quad(x0, z0, x1, z1, y, colour, strength):
+        out.append(([Vector((x0, y, z0)), Vector((x1, y, z0)), Vector((x1, y, z1)), Vector((x0, y, z1))], [(*colour, strength)] * 4, [(0, 1, 2, 3)]))
+
+    def line(a, b, t, colour, strength, y=-0.003):
+        a, b = Vector((a[0], y, a[1])), Vector((b[0], y, b[1]))
+        n = (b - a).cross(Vector((0, 1, 0))).normalized() * t / 2
+        out.append(([a - n, b - n, b + n, a + n], [(*colour, strength)] * 4, [(0, 1, 2, 3)]))
+
+    w, h, c = wide / 2, high / 2, 0.012
+    out.append(([Vector(p) for p in ((0, 0, 0), (-w + c, 0, -h), (w - c, 0, -h), (w, 0, -h + c), (w, 0, h - c), (w - c, 0, h), (-w + c, 0, h), (-w, 0, h - c), (-w, 0, -h + c))],
+        [(*deep, 0.62)] + [(0.01, 0.16, 0.21, 0.74)] * 8, [(0, i, i % 8 + 1) for i in range(1, 9)]))
+    rim = [(-w + c, -h), (w - c, -h), (w, -h + c), (w, h - c), (w - c, h), (-w + c, h), (-w, h - c), (-w, -h + c)]
+    for a, b in zip(rim, rim[1:] + rim[:1]):
+        line(a, b, 0.0022, cyan, 0.95)
+    line((-w + 0.012, h - 0.018), (w * 0.2, h - 0.018), 0.0030, cyan, 0.9)
+    line((w * 0.75, h - 0.018), (w - 0.012, h - 0.018), 0.0030, amber, 0.95)
+    for i in range(1, 7):
+        line((-w + 0.004, -h + i * high / 7), (w - 0.004, -h + i * high / 7), 0.0006, cyan, 0.16, -0.001)
+    for i in range(1, 9):
+        line((-w + i * wide / 9, -h + 0.004), (-w + i * wide / 9, h - 0.004), 0.0006, cyan, 0.16, -0.001)
+    k = high * 0.72
+    out.extend(wires(tower, parts_, at(-w * 0.36, -0.004, -h * 0.72) @ Matrix.Diagonal((k, k * 0.004, k, 1)) @ view, cyan, 0.85, 0.00055, 0.065, 0.045))
+    for i in range(boxes):  # notes, each with a line to what it is about
+        z = h * (0.42 - 0.52 * i)
+        x0, x1 = w * 0.40, w * 0.90
+        for a, b in (((x0, z), (x1, z)), ((x0, z - h * 0.36), (x1, z - h * 0.36)), ((x0, z), (x0, z - h * 0.36)), ((x1, z), (x1, z - h * 0.36))):
+            line(a, b, 0.0014, amber, 0.95)
+        for j in range(3):
+            line((x0 + 0.005, z - h * (0.08 + 0.10 * j)), (x0 + (x1 - x0) * (0.85 - 0.22 * ((i + j) % 3)), z - h * (0.08 + 0.10 * j)), 0.0020, amber, 0.75)
+        line((x0, z - h * 0.18), (-w * (0.10 + 0.08 * i), h * (0.25 - 0.32 * i)), 0.0011, amber, 0.7)
+    o = painted(name, out)
+    o.matrix_world = Matrix.Translation(where) @ (Vector(where) - CAMERA[0]).to_track_quat("Y", "Z").to_matrix().to_4x4()
+    return o
+
+
+def picture_point(u, v, d):
+    """A point seen by `camera` on a phone, u and v from 0 to 1 from the upper left corner, at a depth."""
+    ahead = (CAMERA[1] - CAMERA[0]).normalized()
+    right = ahead.cross(Vector((0, 0, 1))).normalized()
+    up = right.cross(ahead)
+    h = 2 * math.tan(math.radians(22.5)) * d
+    return CAMERA[0] + ahead * d + right * (u - 0.5) * h * 0.45 + up * (0.5 - v) * h
+
+
 def air():
     """Everything of light and haze. Returns the objects that move."""
     m = bpy.data.materials.new("light")
@@ -1186,72 +1483,43 @@ def air():
     links.new(shade.outputs[0], nodes["Principled BSDF"].inputs["Base Color"])
     links.new(shade.outputs[1], nodes["Principled BSDF"].inputs["Alpha"])
     eye = CAMERA[0]
-    warm, ember, cyan = (1.0, 0.62, 0.30), (1.0, 0.30, 0.05), (0.12, 0.78, 1.0)
-    x, y, z = LAMP
-    painted("haze", [
-        disc((-2.85, 10.3, 1.55), 2.0, ember, 0.10, eye, 24, 1.6),
-        disc((-1.75, 4.0, 1.9), 1.5, (0.12, 0.30, 0.55), 0.07, eye, 24, 1.4),
-        disc((0.42, 1.60, 1.62), 0.34, (0.70, 0.40, 1.0), 0.07, eye, 20, 2.0),
-        disc((0.70, 1.45, 2.45), 0.95, warm, 0.03, eye, 20, 1.5, 0.7),
-    ])
-    painted("beam", [
-        beam((x, y, z), (x - 0.16, y - 0.42, 1.0), 0.15, 0.42, warm, 0.09, eye),
-        disc((x, y - 0.17, z - 0.02), 0.26, warm, 0.13, eye, 20, 2.0),
-    ])
-    # the holograph: a tower taken apart, one piece above the other
-    hx, hy = HOLO
-    k = 0.21
-    base = TOP + 0.09
-    shape = []
-    for which, up in ((["pulse"], 0.0), (["head"], 0.055), (["barrels_until_4_level_3", "head_until_4_level_3"], 0.14)):
-        shape += wires("pulse", which, at(0, 0, up) @ Matrix.Scale(k, 4), cyan, 0.85)
-    shape.append(([Vector((-0.0008, 0, 0.0)), Vector((0.0008, 0, 0)), Vector((0.0008, 0, 0.36)), Vector((-0.0008, 0, 0.36))], [(*cyan, 0.5)] * 4, [(0, 1, 2, 3)]))
-    holo = painted("holo", shape)
-    holo.location = (hx, hy, base)
-    cone = []
-    n = 24
-    for r0, r1, h, a in ((0.050, 0.115, 0.10, 0.20), (0.050, 0.095, 0.34, 0.07)):
-        p = [Vector((hx + r0 * math.cos(i / n * math.tau), hy + r0 * math.sin(i / n * math.tau), TOP + 0.034)) for i in range(n)]
-        p += [Vector((hx + r1 * math.cos(i / n * math.tau), hy + r1 * math.sin(i / n * math.tau), TOP + 0.034 + h)) for i in range(n)]
-        cone.append((p, [(*cyan, a)] * n + [(*cyan, 0.0)] * n, [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)]))
-    cone.append(disc((hx, hy, TOP + 0.20), 0.24, cyan, 0.16, eye, 20, 1.8))
-    painted("glow", cone)
-    scan = []
-    for r, w, a in ((0.108, 0.0022, 0.9), (0.100, 0.012, 0.20)):
-        p = [Vector((q * math.cos(i / n * math.tau), q * math.sin(i / n * math.tau), 0)) for q in (r - w, r + w) for i in range(n)]
-        scan.append((p, [(*cyan, a)] * (2 * n), [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)]))
-    ring_ = painted("scan", scan)
-    ring_.location = (hx, hy, base)
-    # dust in the light of the lamp
+    warm, ember, cool, dusk = (1.0, 0.60, 0.26), (1.0, 0.30, 0.05), (0.45, 0.72, 1.0), (0.55, 0.16, 0.60)
+    g = (GATE[0] + GATE[1]) / 2
+    painted("haze", [disc((g, 13.0, 1.5), 4.6, dusk, 0.20, eye, 28, 1.3, 0.75), disc((1.9, 12.2, 2.6), 3.6, (0.20, 0.32, 0.50), 0.10, eye, 24, 1.2)])
+    shafts = []
+    for x, y in ((LEFT + 9.0, 10.0), (LEFT + 5.0, 10.0), (LEFT + 9.0, 8.9), (LEFT + 5.0, 9.4)):
+        shafts.append(beam((x, y, ROOF + 0.25), (x - 0.9, y - 0.5, 0.6), 0.85, 1.25, cool, 0.085, eye))
+    painted("shafts", shafts)
+    halos = [disc((1.55, 12.7, 3.62), 1.15, ember, 0.16, eye), disc((-2.05, 10.4, 2.5), 0.95, (0.70, 0.28, 1.0), 0.14, eye)]
+    for x in (GATE[0] + 1.6, g, GATE[1] - 1.3):
+        halos.append(disc((x, 12.6, GATE[2] + 0.44), 0.62, warm, 0.30, eye, 16, 2.0, 0.5))
+    for x in (0.55, 2.55, 4.1):
+        halos.append(disc((x, 12.7, 3.55), 0.50, warm, 0.24, eye, 16, 2.2))
+    for a in (0.7, 2.0, 3.4, 4.6, 5.6):
+        halos.append(disc((PLACE.x + 1.95 * math.cos(a), PLACE.y + 1.95 * math.sin(a), 0.65), 0.34, (0.1, 0.7, 1.0), 0.16, eye, 14, 2.0, 0.6))
+    painted("halos", halos)
+    moves = {}
+    for name, a in ARMS.items():
+        tip = Vector(a[4])
+        o = painted(f"weld_{name}", [disc((0, 0, 0), 0.42, (1.0, 0.66, 0.30), 0.50, eye - tip, 18, 2.4), disc((0, 0, 0), 0.055, (1.0, 0.97, 0.85), 1.0, eye - tip, 12, 0.7)] + spray(tip, 34, 0.42, (1.0, 0.35, 0.03), (1.0, 0.80, 0.35)))
+        o.location = tip
+        moves[o.name] = o
+    view = turn(x=14) @ turn(z=-38)
+    moves["screen_left"] = floating("screen_left", picture_point(0.095, 0.415, 2.30), 0.150, 0.150, "railgun", built("railgun", 3), turn(x=14) @ turn(z=-60), 0)
+    moves["screen_right"] = floating("screen_right", picture_point(0.80, 0.555, 2.45), 0.30, 0.20, "pulse", built("pulse", 3), view)
     motes = []
-    for i in range(46):
-        t = chance.random()
-        p = Vector((x + chance.uniform(-0.42, 0.42), y + chance.uniform(-0.55, 0.5), 1.15 + 0.9 * t))
-        r = chance.uniform(0.0015, 0.0042)
+    for i in range(60):
+        u, v, d = chance.uniform(-0.3, 1.3), chance.uniform(0.02, 0.55), chance.uniform(1.6, 9)
+        p = picture_point(u, v, d)
+        r_ = d * chance.uniform(0.0006, 0.0013)
         q = (eye - p).to_track_quat("Z", "Y")
-        motes.append(([p] + [p + q @ Vector((r * math.cos(a), r * math.sin(a), 0)) for a in (0, 1.047, 2.094, 3.142, 4.189, 5.236)], [(*warm, 0.55)] + [(*warm, 0.0)] * 6, [(0, 1 + j, 1 + (j + 1) % 6) for j in range(6)]))
-    dust = painted("dust", motes)
-    # close to the camera, dark: cables that hang down, and the edge of a hoist
-    ahead = (CAMERA[1] - CAMERA[0]).normalized()
-    right = ahead.cross(Vector((0, 0, 1))).normalized()
-    up = right.cross(ahead)
-
-    def near(u, v, d):
-        """A point on the picture: u from -1 (left) to 1 (right) on a phone, v from -1 to 1 up."""
-        h = math.tan(math.radians(22.5)) * d
-        return eye + ahead * d + right * u * h * 0.45 + up * v * h
-
-    black = (0.004, 0.004, 0.007)
-    painted("front", [
-        blurred([near(-1.02, 1.5, 0.9), near(-0.99, 0.8, 0.9), near(-1.03, 0.2, 0.9), near(-1.12, -0.6, 0.9), near(-1.3, -1.3, 0.9)], (0.020, 0.024), black, eye, rim=(0.03, 0.014, 0.006, 0.5)),
-        blurred([near(-2.0, 1.4, 0.8), near(-1.75, 0.5, 0.8), near(-1.72, -0.3, 0.8), near(-2.0, -1.3, 0.8)], (0.030, 0.036), black, eye),
-        blurred([near(0.45, 1.6, 0.85), near(0.86, 1.02, 0.85), near(1.08, 0.55, 0.85), near(1.4, 0.25, 0.85), near(2.2, 0.35, 0.85)], (0.013, 0.013), black, eye, rim=(0.03, 0.014, 0.006, -0.55)),
-        blurred([near(2.1, 1.5, 0.75), near(1.85, 0.5, 0.75), near(1.84, -0.5, 0.75), near(2.0, -1.5, 0.75)], (0.045, 0.055), black, eye, rim=(0.01, 0.025, 0.035, -0.55)),
-    ])
-    return {"holo": holo, "scan": ring_, "dust": dust}
+        c = cool if i % 3 else warm
+        motes.append(([p] + [p + q @ Vector((r_ * math.cos(a), r_ * math.sin(a), 0)) for a in (0, 1.047, 2.094, 3.142, 4.189, 5.236)], [(*c, 0.5)] + [(*c, 0.0)] * 6, [(0, 1 + j, 1 + (j + 1) % 6) for j in range(6)]))
+    moves["dust"] = painted("dust", motes)
+    return moves
 
 
-# ── from the room to two pictures ──
+# ── from the room to pictures ──
 
 
 def seen(objects, still):
@@ -1292,7 +1560,7 @@ def seen(objects, still):
                     way = s - eye
                     dist = way.length
                     facing = -way.dot(p.normal) / dist
-                    if facing <= 0.01 and not moves:
+                    if facing <= (-0.25 if moves else 0.01):
                         break
                     deep = way.dot(ahead)
                     if deep < 0.05:
@@ -1479,7 +1747,7 @@ def bake(samples):
     everything = [o for o in bpy.data.objects if o.type == "MESH"]
     doubles = dummy()
     stand_in = rings([(0, 0.42), (0.35, 0.36), (0.55, 0.16)], 16)
-    doubles.append(put(stand_in, "skin", at(*TABLE) @ Matrix.Scale(SCALE, 4)))
+    doubles.append(put(stand_in, "skin", at(*PLACE) @ Matrix.Scale(SCALE, 4)))
     names = list(parts)
     of = {o: names.index(part) + 1 for part, objects in parts.items() for o in objects}
     for o in everything:
@@ -1492,15 +1760,15 @@ def bake(samples):
         wants[o] = float((area * close[o] ** 2).sum())
         number(o, "close", "FLOAT", close[o])
         number(o, "part", "INT", np.full(len(o.data.polygons), of.get(o, 0), np.int32))
-    # half of what is wanted goes into each picture
-    groups, full = ([], []), [0.0, 0.0]
+    # a third of what is wanted goes into each picture
+    groups, full = ([], [], []), [0.0, 0.0, 0.0]
     for o in sorted(everything, key=lambda o: (o not in of, -wants[o])):
-        g = 0 if o in of else int(full[1] < full[0])
+        g = 0 if o in of else full.index(min(full))
         groups[g].append(o)
         full[g] += wants[o]
     print("wanted:", [round(f, 3) for f in full], "faces seen:", sum(int((c > 0).sum()) for c in close.values()), "of", sum(len(c) for c in close.values()))
     rooms = []
-    for name, group in zip(("room_a", "room_b"), groups):
+    for name, group in zip(("room_a", "room_b", "room_c"), groups):
         with bpy.context.temp_override(active_object=group[0], object=group[0], selected_editable_objects=group, selected_objects=group):
             bpy.ops.object.join()
         group[0].name = name
@@ -1574,34 +1842,52 @@ def animate(moving):
     def swing(o, path, index, by, turns=1, late=0.0):
         keys(o, path, index, [(i / 24, by * (math.sin(math.tau * (turns * i / 24 + late)) - math.sin(math.tau * late))) for i in range(25)], "LINEAR")
 
+    r = math.radians
     for o in moving.values():
         o.rotation_mode = "XYZ"
-    # (in quarters, as a turn by half a circle has no direction)
-    quarters = [(i / 8, i * math.tau / 4) for i in range(9)]
-    keys(moving["fan"], "rotation_euler", 1, quarters, "LINEAR")
-    keys(moving["holo"], "rotation_euler", 2, [(i / 4, i * math.tau / 4) for i in range(5)], "LINEAR")
-    swing(moving["scan"], "location", 2, 0.155, 2, -0.25)
-    r = math.radians
-    keys(moving["arm_1"], "rotation_euler", 2, [(0, 0), (0.12, 0), (0.28, r(9)), (0.42, r(9)), (0.60, r(-3)), (0.78, r(-3)), (0.95, 0), (1, 0)])
-    keys(moving["arm_2"], "rotation_euler", 1, [(0, 0), (0.10, 0), (0.26, r(-6)), (0.40, r(-6)), (0.50, r(-3.5)), (0.62, r(1)), (0.80, r(1)), (0.92, 0), (1, 0)])
-    keys(moving["arm_3"], "rotation_euler", 1, [(0, 0), (0.14, 0), (0.30, r(14)), (0.36, r(8)), (0.42, r(14)), (0.60, r(-6)), (0.70, r(-3)), (0.80, r(-6)), (0.95, 0), (1, 0)])
-    swing(moving["hang"], "rotation_euler", 0, r(1.1), 2)
-    swing(moving["hang"], "rotation_euler", 1, r(0.5), 1, 0.2)
-    for axis, by, turns in ((0, 0.030, 1), (1, 0.022, 1), (2, 0.045, 1)):
-        swing(moving["dust"], "location", axis, by, turns, 0.3 * axis)
+    keys(moving["fan"], "rotation_euler", 1, [(i / 8, i * math.tau / 4) for i in range(9)], "LINEAR")
+    # the arms: they reach for the tower, weld, draw back, and look at it from the other side
+    for name, s, late in (("left", 1, 0.0), ("right", -1, 0.5)):
+        def when(*steps):
+            """The steps, begun later in the loop: cut where the loop begins, where the arm rests."""
+            if not late:
+                return steps
+            return ((0, 0), *((t + late, v) for t, v in steps if 0 < t < 0.5), (1, 0))
+        keys(moving[f"{name}_1"], "rotation_euler", 2, when((0, 0), (0.08, 0), (0.16, r(-7 * s)), (0.24, r(-7 * s)), (0.33, r(4 * s)), (0.40, r(4 * s)), (0.47, 0), (1, 0)))
+        keys(moving[f"{name}_2"], "rotation_euler", 1, when((0, 0), (0.07, 0), (0.15, r(-8)), (0.25, r(-8)), (0.34, r(3)), (0.41, r(3)), (0.48, 0), (1, 0)))
+        keys(moving[f"{name}_3"], "rotation_euler", 1, when((0, 0), (0.09, 0), (0.17, r(16)), (0.20, r(9)), (0.24, r(15)), (0.34, r(-7)), (0.42, r(-7)), (0.48, 0), (1, 0)))
+        # it welds while it rests at the tower: light that flickers, in a few short fits
+        o = moving[f"weld_{name}"]
+        begin = 0.56 if not late else 0.06
+        fits = [(0, 0.001)]
+        for start, count in ((begin, 7), (begin + 0.17, 5), (begin + 0.30, 8)):
+            fits.append((start - 0.004, 0.001))
+            for i in range(count):
+                fits.append((start + i * 0.0075, chance.uniform(0.55, 1.15)))
+            fits.append((start + count * 0.0075, 0.001))
+        fits.append((1, 0.001))
+        for axis in range(3):
+            keys(o, "scale", axis, [(t, v - 1) for t, v in fits], "LINEAR")
+    swing(moving["hang"], "rotation_euler", 0, r(0.9), 2)
+    swing(moving["hang"], "rotation_euler", 1, r(0.6), 1, 0.2)
+    for name, late in (("screen_left", 0.0), ("screen_right", 0.4)):
+        swing(moving[name], "location", 2, 0.006, 2, late)
+        swing(moving[name], "location", 0, 0.003, 1, late)
+    for axis, by in ((0, 0.10), (1, 0.06), (2, 0.09)):
+        swing(moving["dust"], "location", axis, by, 1, 0.3 * axis)
 
 
 # ── the file ──
 
 
-LAMPS = (  # for him and the thing on the bench: where, colour, watts
-    ((0.80, -0.85, 2.15), (1.0, 0.70, 0.43), 30),
-    ((-0.62, 0.42, 1.75), (0.35, 0.72, 1.0), 26),
-    ((-0.42, -1.00, 1.28), (0.28, 0.75, 1.0), 4),
+LAMPS = (  # for him and the tower: where, colour, watts
+    ((1.05, -1.55, 2.35), (1.0, 0.76, 0.52), 46),
+    ((-0.55, 3.30, 4.10), (0.66, 0.84, 1.0), 620),
+    ((-1.00, 0.85, 1.85), (0.72, 0.42, 1.0), 26),
 )
 
 
-def points(tip):
+def points(tips):
     def point(name, matrix, **more):
         o = bpy.data.objects.new(name, None)
         bpy.context.scene.collection.objects.link(o)
@@ -1612,10 +1898,10 @@ def points(tip):
     # a camera looks along its -z; an empty's +y becomes -z in the file
     for name, (a, b) in (("camera", CAMERA), ("camera_near", NEAR)):
         point(name, Matrix.Translation(a) @ (b - a).to_track_quat("-Z", "Y").to_matrix().to_4x4() @ turn(x=-90))
-    point("stand", turn(z=180))
-    point("bench", at(*TABLE) @ turn(z=150) @ Matrix.Scale(SCALE, 4))
-    point("fx_0", at(*tip) @ turn(z=180))
-    point("fx_1", at(-0.12, -0.80, TABLE.z + 0.05) @ turn(z=180))
+    point("stand", turn(z=180 + FACING))
+    point("bench", at(*PLACE) @ turn(z=150) @ Matrix.Scale(SCALE, 4))
+    for i, tip in enumerate(tips):
+        point(f"fx_{i}", at(*tip) @ turn(z=180))
     for i, (where, colour, power) in enumerate(LAMPS):
         point(f"lamp_{i}", at(*where), r=colour[0], g=colour[1], b=colour[2], power=float(power))
 
@@ -1677,8 +1963,7 @@ def look():
         m.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.7
     named = {o.name: o for o in bpy.data.objects if o.type == "EMPTY"}
     bpy.context.view_layer.update()
-    for o in dummy():
-        o.data.transform(named["stand"].matrix_world @ turn(z=180))
+    dummy(named["stand"].matrix_world @ turn(z=180))
     for i in range(3):
         o = named[f"lamp_{i}"]
         light("POINT", o.matrix_world.translation, (0, 0, 0), o["power"], (o["r"], o["g"], o["b"]), 0.03)
@@ -1690,19 +1975,15 @@ def look():
     scene.view_settings.view_transform = "Standard"
     scene.world = bpy.data.worlds.new("none")
     scene.world.color = (0, 0, 0)
-    towers = {
-        "pulse": ["pulse", "head", "head_until_2", "barrels_until_2"],
-        "tesla": ["tesla", "until_4_level_3"],
-        "railgun": ["railgun", "head", "level_2", "level_3", "barrels_until_4_level_3"],
-    }
-    shots = [("camera", "pulse", 0, (824, 1830)), ("camera_near", "pulse", 30, (824, 1830)), ("camera", "tesla", 100, (412, 915)), ("camera", "railgun", 200, (1000, 1333))]
+    towers = {"pulse": ("pulse", 1), "tesla": ("tesla", 5, 1), "railgun": ("railgun", 3)}
+    shots = [("camera", "railgun", 0, (824, 1830)), ("camera_near", "pulse", 30, (824, 1830)), ("camera", "tesla", 162, (412, 915)), ("camera", "pulse", 200, (1000, 1333))]
     if asked("one"):
         shots = shots[:2]
     shown = []
     for i, (view, tower, frame, size) in enumerate(shots):
         for o in shown:
             bpy.data.objects.remove(o)
-        shown = piece(tower, towers[tower], named["bench"].matrix_world.normalized() @ Matrix.Identity(4), SCALE, "foot")
+        shown = piece(tower, built(*towers[tower]), named["bench"].matrix_world.normalized() @ Matrix.Identity(4), SCALE, "foot")
         for o in shown:
             for m in o.data.materials:
                 m.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 2.5
@@ -1725,14 +2006,14 @@ def main():
         look()
         return
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    tip = build()
+    tips = build()
     if asked("draft"):
         draft()
         return
     rooms, moving = bake(64 if asked("quick") else 128 if asked("half") else 400)
     moving.update(air())
     animate(moving)
-    points(tip)
+    points(tips)
     export()
     look()
 
