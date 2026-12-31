@@ -7,7 +7,7 @@
 //! N of one kind so far apart, and `giants` the same as alphas, `alpha KIND BREED` an alpha of that sort (more pairs send
 //! more of them, one behind the other), `wound PART` leaves all alphas that much of their health and `burn N` sets them on
 //! fire for N seconds, `look COL ROW FAR` looks at a hex from close by, `skip N` lets N seconds of the game go by at once,
-//! `fps` prints how fast it runs, and with `GAME3_FAST` how long the graphics chip needs for each step.
+//! `fired` waits until a tower fires, `fps` prints how fast it runs, and with `GAME3_FAST` how long the graphics chip needs for each step.
 //! `GAME3_SIZE=1280x2856` gives the window that size.
 
 use bevy::diagnostic::DiagnosticsStore;
@@ -20,7 +20,7 @@ use game3_sim::bot::Bot;
 use game3_sim::hex::Hex;
 use game3_sim::kinds::{ENEMIES, Enemy, HARMS, Tower, choice};
 use game3_sim::perks::THIRD;
-use game3_sim::sim::{BREEDS, Breed, Group, Wave};
+use game3_sim::sim::{BREEDS, Breed, Event, Group, Wave};
 use game3_sim::strengths::ADVISED;
 
 use crate::battle::{Battle, Begin};
@@ -244,6 +244,12 @@ fn play(
             script.wait = 0.4;
         }
         "look" => commands.insert_resource(Near(world(Hex::new(number(1) as i32, number(2) as i32).centre(), 0.0), number(3))),
+        // to take pictures of one shot from its beginning
+        "fired" => {
+            if !battle.is_some_and(|b| b.events.iter().any(|e| matches!(e, Event::Fired { .. }))) {
+                script.lines.push_front(line);
+            }
+        }
         // the game runs so much slower: the script itself doesn't
         "slow" => pace.set_relative_speed(number(1)),
         "fps" => {
