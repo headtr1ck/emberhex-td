@@ -43,7 +43,7 @@ def build():
     put("mound", "shell", ring(MOUTH + Vector((0, -0.01, 0.02)), (0, 0.15, 1), 0.240, 0.040, 15))
     # great hooked spines close over the mouth
     for k in range(9):
-        a = 2 * math.pi * (k + 0.3) / 9
+        a = 2 * math.pi * (k + 0.25) / 9  # (none in the middle in front: it looked like an eye)
         d = Vector((math.cos(a), math.sin(a), 0))
         long = chance.uniform(0.85, 1.25)
         foot = MOUTH + d * 0.255 + Vector((0, 0, -0.03))
@@ -71,7 +71,7 @@ def ember(part, stuff, p):
         return 1.2 * young(p, EGGS, (0, 0, -0.2))
     if part == "mouth":
         d = math.hypot(p.x, p.y - MOUTH.y)
-        return 0.8 + 1.1 * smooth_step(0.18, 0.03, d) + 0.4 * noise.noise(p * 18)
+        return 0.9 * smooth_step(0.03, 0.17, d) + 0.2 * noise.noise(p * 18)
     if part == "hole":
         at, r = min(HOLES, key=lambda h: (h[0] - p).length)
         out = Vector((at.x, at.y, 0.12)).normalized()
