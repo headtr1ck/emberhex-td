@@ -25,6 +25,9 @@ that of its release.
 
 ### Changed
 
+- **Towers take aim.** Their barrels follow the next target up and down too while they load, and every
+  shot, beam, bomb and mine leaves the right barrel along it. Guns side by side, the three of the Trident, the
+  five of the Hydra and the three rays of the Prism each turn to a target of their own, and drones look at theirs.
 - **The next wave waits for you.** It comes 15 seconds after hardly anybody is left of the last one, and never
   while an alpha or a boss is still there. Whoever wants it sooner can call it as soon as all are out.
 - Creatures really walk out of their caves and hives, onto the first hex and not over it. Nothing hits

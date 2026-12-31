@@ -199,6 +199,29 @@ fn ground_weapons_leave_flyers_alone_and_flak_leaves_walkers() {
     }
 }
 
+/// The towers that are seen turn to whom these say, so they must be those that are fired at.
+#[test]
+fn a_tower_fires_at_whom_it_sees_first() {
+    let mut sim = field(0, vec![group(Enemy::Crawler, 6)]);
+    let id = put(&mut sim, Tower::Pulse, Hex::new(4, 6), 1, 0);
+    sim.call_wave();
+    let (mut shots, mut early) = (0, 0);
+    for _ in 0..30 * 30 {
+        let t = sim.tower(id).unwrap().clone();
+        let seen = sim.sights(&t, 0.0).first().map(|c| c.id);
+        // whoever is only near is not in reach yet
+        early += (seen.is_none() && !sim.sights(&t, 1.2).is_empty()) as u32;
+        assert!(sim.sights(&t, 1.2).len() >= sim.sights(&t, 0.0).len());
+        sim.step();
+        for at in sim.events.drain(..).filter_map(|e| if let Event::Fired { at, .. } = e { Some(at) } else { None }) {
+            // (they walk before the towers fire)
+            let c = sim.creatures.iter().find(|c| Some(c.id) == seen);
+            shots += c.is_some_and(|c| c.at.distance(at) < 0.01) as u32;
+        }
+    }
+    assert!(shots > 5 && early > 5, "{shots} {early}");
+}
+
 #[test]
 fn immunities_hold() {
     for (kind, enemy) in [(Tower::Laser, Enemy::Wraith), (Tower::Tesla, Enemy::Wraith), (Tower::Flamer, Enemy::Magmite)] {

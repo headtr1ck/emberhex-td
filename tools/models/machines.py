@@ -66,6 +66,26 @@ def form(n, parent=None):
     return pivot(f"{parent.name}_form_{n}" if parent else f"form_{n}", (0, 0, 0), parent)
 
 
+def muzzle(name, at, parent=None):
+    """Where shots leave a barrel that points along the +y of `at`."""
+    o = pivot(name, parent=parent)
+    o.matrix_basis = at
+    return o
+
+
+def arm(name, at, parent):
+    """What the game turns by itself so that the muzzles on it point at their goal. What hangs on it lies along +y."""
+    return muzzle(name, at, parent)
+
+
+def hinges(step, parent, rear=0.0, front=0.0, at=None):
+    """Lets a gun that would sink into its foot turn about a point further back when it points up, and further
+    ahead when it points down. Both are measured along its barrel, which is +y of `at`. `step` is that of its muzzles."""
+    for name, y in (("rear", -rear), ("front", front)):
+        if y:
+            pivot(step + name, (at or Matrix()) @ Vector((0, y, 0)), parent)
+
+
 def loaded(n, at, tip, parent, step=""):
     """What a rocket or a bomb hangs on that is really fired: it lies along the +y of `at`, `tip` long. Its number
     says when its turn comes, and which muzzle is its own."""

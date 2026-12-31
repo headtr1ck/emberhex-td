@@ -140,7 +140,7 @@ def build():
     for i, x in enumerate((-0.115, 0.115)):
         at = flat_again @ move(x) @ spin_z(-x * 60) @ tilt(28) @ move(0, 0.42, 0.010)
         sled(on, at, 1.0)
-        pivot(f"level_2_muzzle_{i}", at @ Vector((0, 0.02, 0.07)), on)
+        muzzle(f"level_2_muzzle_{i}", at @ move(0, 0.02, 0.07), on)
 
     # ── level 3: a second floor on the drum, three ramps spread wide ──
     on = grown(3, late)
@@ -157,7 +157,7 @@ def build():
     for i, (x, turn, low, long, k) in enumerate(sides):
         at = flat_again @ move(x, 0, low) @ spin_z(turn) @ tilt(28) @ move(0, long - 0.11, 0.010)
         sled(on, at, k)
-        pivot(f"level_3_muzzle_{i}", at @ Vector((0, 0.02, 0.07)), on)
+        muzzle(f"level_3_muzzle_{i}", at @ move(0, 0.02, 0.07), on)
 
     # ── form 0, Heavy Mines: a broad slip with a single huge mine, the next one waiting behind ──
     on = form(0, head)
