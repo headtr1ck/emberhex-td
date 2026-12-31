@@ -11,3 +11,13 @@
 - [x] A simpler and finer interface
 - [x] Richer sounds and music
 - [x] All of it before judges who don't know what they are looking at (`judging.md`)
+- [x] Longer levels in waves that grow, alphas and bosses, stars for losing nothing and for few towers
+- [x] A real flame, forms that look like different machines, a reactor and caves on three hexes
+- [x] Three play-testers, and the balance changed after them (`judging.md`)
+- [x] The reach of a tower is seen before it is built: first touch to look, second to build
+- [x] Tests for the client as well: 98.7% of its lines, played without a screen, and 99% of the rules
+
+## Later, perhaps
+
+- Challenges: a level again under a condition, for those who want to hurry. That is where a bonus for
+  time belongs. The levels themselves don't reward haste.

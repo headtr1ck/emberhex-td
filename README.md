@@ -20,11 +20,14 @@ heal, burst, burrow or get up again.
 
 - **Canyons and open ground.** In a canyon they keep to the path. On open ground your towers are
   the walls, and the maze is yours to build.
-- **The bloom.** Touch a hex and your six towers open round it like petals. Slide onto one to see
-  how far it reaches and which way the enemies would take, let go to build. Slide back, and nothing
-  happened. Towers bloom the same way to be upgraded, aimed or sold.
+- **The bloom.** Touch a hex and your six towers open round it like petals. The
+  first touch on one shows how far it reaches, the part of the way it covers and what it can do; the
+  second builds it. Or slide onto it and let go, all in one move. Towers bloom the same way to be
+  upgraded, aimed or sold.
 - **Six towers a mission,** chosen from those you have, and four powers for when they aren't enough.
   Stars buy research that lasts, cinders buy mastery of your towers.
+- **No hurry.** One star for holding out, one for a reactor that lost nothing, and one for doing that
+  with few towers. No clock, and nothing to be had for haste.
 - **A story,** told in short talks before some of the levels, and an archive to read more.
 
 ## On the phone

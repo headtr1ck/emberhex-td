@@ -41,6 +41,9 @@ These four are enough for both kinds of mission, and for mixing them:
 - If you build while enemies are on the field, they find a new way from where they are. A hex with
   an enemy on it can't be built on.
 - Flyers ignore all this and head straight for the reactor.
+- The reactor stands on three hexes and is attacked at the one they reach first.
+- They climb out of caves of three hexes just outside the field: shafts in the first sectors, the
+  mounds they have built in the Hive, and rifts full of glass where the hollow ones come up.
 
 ## Towers
 
@@ -48,8 +51,8 @@ These four are enough for both kinds of mission, and for mixing them:
 |---|---|---|
 | **Pulse Gun** | Cheap, fast, air and ground, weak against armour | Gatling, or Ember Rounds that burn |
 | **Mortar** | Round blasts from far away, ground only | Siege Shell, or Cluster |
-| **Cryo Emitter** | Slows everything around it | Deep Freeze, or Brittle Cold (more harm from everything) |
-| **Flamethrower** | A short cone through any armour, ground only | Inferno, or Napalm that stays on the ground |
+| **Cryo Emitter** | Slows everything around it | Deep Freeze (stronger, with a short stun), or Long Winter (everything on the map is slower) |
+| **Flamethrower** | A short cone through any armour, ground only | a Ring of Fire all around it, or a Wall of Fire that always burns across their way |
 | **Flak Battery** | Bursts among flyers, air only | Shrapnel, or Wingbreaker that slows |
 | **Railgun** | One shot through everything in a line | Lance across the whole map, or Twin Rails |
 | **Tesla Coil** | Lightning that leaps on and stuns | Storm, or Overload |
@@ -60,10 +63,12 @@ These four are enough for both kinds of mission, and for mixing them:
 | **Toxin Sprayer** | Clouds of poison, ground only | Corrosion of armour, or Plague that spreads |
 | **Drone Pad** | Drones that hunt over a wide area | Swarm of five, or two Hunters |
 
-A tower has three levels, then one of its two final forms. Selling gives back 70% of what was
+A tower has three levels, then one of its final forms: the two above, or a third for those who have
+mastered it. Selling gives back 70% of what was
 spent, or all of it until the next wave begins, so that a mistake costs nothing.
 
-You start with three towers and win the others along the campaign. Six go along on a mission.
+You start with the Pulse Gun and the Mortar. The Flamethrower follows after the first level, the
+Rocket Battery after the second, the Cryo Emitter only after the ninth, and the rest along the campaign. Six go along on a mission.
 
 ## Enemies
 
@@ -98,18 +103,28 @@ Armour comes off every solid shot and half of it off a blast; energy, fire and p
 ## A mission
 
 1. You see the map, the enemies' way and what the first wave is made of, and build in your own time.
-2. 6 to 20 waves. Your collectors recover the ember from every creature killed, and the fabricator
-   builds towers from it: ember is the money, and larger creatures hold more. Calling a wave early
-   earns extra.
+2. 10 waves in the first level and 28 in the last, about 5 minutes there and up to 20 here. They come
+   in squads, and each wave is harder than the one before. From the fifth on nobody comes alone:
+   armoured ones walk along, and in every other wave runners, healers or wardens. Halfway and at the end
+   of each level somebody leads them: an *alpha*, a giant of an ordinary kind, or a real boss, in every
+   other level from the second sector on. (The first three levels have an alpha at the end only.) Your
+   collectors recover the ember from every creature killed, and the fabricator builds towers from it: ember is
+   the money, and larger creatures hold more. Those of the first seven waves are full of it; after
+   that each wave holds 3% less than the one before, down to 60%, so that there is something to decide
+   to the end. An alpha is slower than its kind, and never faster than 1.05 hexes a second.
+   The next wave comes by itself 15 seconds after the last creature of this one, or when it is called;
+   there is nothing to be had for hurrying.
 3. Every enemy that gets through costs reactor integrity. At zero the mission is lost.
-4. Lose no more than 2 of 20 integrity for three stars, no more than 10 for two.
+4. One star for surviving, a second if the reactor lost nothing, and a third if there were never more
+   towers than the level's number as well. That asks for thought, not for haste: there is no clock.
 
 You can build while paused, and play at one, two or three times the speed.
 
 ## The campaign
 
-Seventy levels in seven sectors of ten, on twenty-one maps, three to a sector: the Violet Canyons,
-the Ice Shelf, the Poison Marsh, the Ember Fields, the Hive, the Glass Desert and the Root. Nearly every level brings something
+Seventy levels in seven sectors of ten, on twenty-four maps: three to a sector, and three that turn up
+in several, where the reactor stands in the middle and they come from both sides. The sectors are the
+Violet Canyons, the Ice Shelf, the Poison Marsh, the Ember Fields, the Hive, the Glass Desert and the Root. Nearly every level brings something
 new or puts a known thing in a new place, and says so in one line before it begins. Every tenth is
 a boss.
 
@@ -128,7 +143,8 @@ the second half of it only after enough of a kind were killed. All texts are in
 
 **Powers** are what the player does with their own hand, each with a time to charge: the *orbital
 lance* (level 3), the *stasis field* (8), the *ember surge* (14) and the *aegis* round the reactor
-(21). The first two are aimed: touch the button and then the place, or slide from one to the other;
+(21). The aegis keeps out everything but the real bosses, which still do half their harm: it is no
+answer to the last wave. The first two powers are aimed: touch the button and then the place, or slide from one to the other;
 time runs at a third of its pace meanwhile. The scripted player that sets the difficulty doesn't use
 them, so they are the reserve of a player in trouble.
 
@@ -147,8 +163,20 @@ It is measured, not guessed:
 - `bench` puts each tower alone against each enemy and prints the harm it does for its price. Each
   should be the best at something, and none at everything.
 - A scripted player that knows all numbers (`crates/sim/src/bot.rs`) plays each level with many
-  loadouts. `balance` finds how strong the creatures may be before it loses, and sets the level to
-  a part of that: 45% in the first, rising to over 80% in the last.
+  loadouts. It *bears* a level if it wins and the reactor has lost no more than 8 of its 20. (Asking for
+  nothing at all made levels soft: one creature that slipped past this player kept all other waves
+  weak.) `balance` finds how strong the first four waves may be for that, takes 55% of it, rising to 65%
+  by level 50, and then finds how much stronger each wave may be than the one before, at least 4%. The
+  last wave gets 92% of what could be borne, 97% in a canyon, as people find those easier. The first
+  levels ask for less: the first two at the start, the first four at the end.
+- The number of towers for the third star is four fifths of the fewest the same player needs to bear the
+  level, since people got by with half of them. It is at most 5 and one more for every seven levels, or
+  three fifths of that fewest if this is more, and at least 4 (8 on the third level, which is about a
+  long maze). The third star is meant for people: the scripted player isn't tested on it.
+- People and agents who play find what the scripted player can't: see the play-testers in `judging.md`.
+- `pressure` prints how far the creatures of each wave get. It should rise towards the end. (It
+  didn't until 31 December: with one strength for a whole level the first wave was the hardest.)
+- `play` is the game in words, for playing it without a picture.
 - A careless player that builds anything anywhere should win the first levels mostly, and the later
   ones hardly ever.
 - A test plays all seventy levels with the scripted player and no research, and fails if one is lost.
@@ -158,11 +186,14 @@ It is measured, not guessed:
 One control for everything, the **bloom**:
 
 - Touch a hex and it blooms: your six towers open round it like petals, each with its price.
-- Slide onto a petal to see how far that tower reaches, and the way the enemies would take. Let go
-  to build it. Slide back to the middle and let go, and nothing has happened.
-- Whoever would rather tap: let go at once and the petals stay open. Touch one to build.
-- A tower blooms the same way: upgrade at the top (the two final forms side by side), sell and aim
-  at the bottom.
+- Let go, and the petals stay open. The first touch on one picks it: you see how far that tower
+  reaches, the part of the way it covers, the way the enemies would take, and what it can do. The
+  second touch builds it. A touch on another petal looks at that one instead.
+- In one move: slide from the hex onto a petal and let go, and it is built at once. Slide back to the
+  middle and let go, and nothing has happened.
+- A tower blooms the same way: upgrade at the top (the final forms side by side, two or three), sell and
+  aim at the bottom. Upgrading and selling take two touches as well, so nothing is sold by mistake and
+  a form can be looked at before it is chosen. Aim changes with every touch.
 
 The petals are larger than the hexes, so that a thumb can hit them, and always stay on the screen.
 
@@ -202,4 +233,6 @@ Each writes a glTF file for the game and pictures to judge it by.
 
 - How it runs on the phone: so far it has only been measured on a desktop computer (300 creatures
   at 250 frames a second). Shadows and smooth edges therefore start switched off on Android.
-- Whether the difficulty that suits the scripted player also suits people.
+- Whether the difficulty that suits the scripted player also suits people. Three agents have played it
+  and it was changed after them, but only one person has.
+- Saved games of older versions: the form of the file may still change, and old ones are not converted.

@@ -8,7 +8,7 @@ have a second accent colour of its own to be told apart by.
 
 ## Towers
 
-Up to about 20,000 triangles, at most 14 pieces. Fits in its hex (radius 0.5), up to 1.1 high.
+Up to about 20,000 triangles to be seen at once, and as few pieces as will do. Fits in its hex (radius 0.5), up to 1.1 high.
 Built with `make()`. Named points (`pivot()`), all optional except `head` for towers that aim:
 
 | Name | What the game does with it |
@@ -18,8 +18,18 @@ Built with `make()`. Named points (`pivot()`), all optional except `head` for to
 | `spin` | Turns it steadily about its own vertical while working |
 | `muzzle_0`, `muzzle_1`, … | Where shots come from |
 | `level_2`, `level_3`, `level_4` | Hides everything below it until the tower has that level |
+| `until_2`, `until_3`, `until_4` | Hides everything below it from that level on: something else takes its place |
+| `form_0`, `form_1`, `form_2` | Shows what is below it only in that final form (level 4) |
 
-`level_…` points can also be `head_level_2` or `barrels_level_2` and so on, where they move with those.
+These three can also be `head_level_2`, `barrels_until_4`, `head_form_1` and so on, where they move with
+those. A form or a level may bring its own muzzles, rotors and flames: `form_1_muzzle_0`,
+`level_3_muzzle_0`, `form_2_spin`, `form_0_fire`. If it has muzzles, only those are used.
+
+**Each step must change the outline**, as seen from the game's angle at 130 pixels a hex: level 2 and 3 are
+clearly more of a weapon than the one before, and the three final forms look like three different
+machines of one family, told apart at a glance and saying what they do. They are also shown side by side, as
+portraits `assets/icons/<id>_0.png` to `_2.png` (`tools/icons.py`), when the player chooses. Adding a plate or a stripe
+isn't a step: replace the barrel, the roof, the silhouette.
 
 Also known: `spin_level_N`; `spin_0`, `spin_1`, … for rotors; `fire` for flames shown only while firing; and
 `drone_N` for parked drones, hidden while the real ones fly. The spin of `tesla` holds only its lightning,
@@ -85,5 +95,11 @@ stop glowing: turn down `emissive` while `death` plays, on a copy of its materia
 
 `wraith` has two materials, the blended one being its veil; its transparency is in the vertex colours.
 
-Also: `nest`, where they come from (a still thing, up to 6,000 triangles, baked, 1.2 wide),
-and `rift`, a torn open crystal that takes its place from the sixth sector on.
+Also where they come from, still things, baked, up to 8,000 triangles:
+
+- `cave` and `rift` (from the sixth sector on) are shafts that go 2 deep. Both are made from `shaft.py`.
+  Their origin is on the edge of the field, which lies towards +y; they take up the three hexes before
+  it, and the game leaves out the ground there and levels the land around.
+- `nest`, the mound of the Hive, stands on its three hexes at 1.75 times its size.
+
+The `reactor` stands on three hexes as well: its origin is the one in front, the two others are at -y.

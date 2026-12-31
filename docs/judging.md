@@ -268,3 +268,88 @@ The stasis field, the warden and the geode were changed once more after the last
 now, against 4 for the husk before. `rift` was taken for a crystal vent, "spawn portal" among the
 guesses, 85% sure, and put with the hollow ones. One judge called crawler and husk the same creature in
 two skins, which is what the story says they are.
+
+## Forms, caves and the reactor on three hexes (31 December)
+
+New judges who knew nothing, with pictures from the game itself.
+
+**Places.** Marks are for depth and look, of 10.
+
+| Model | What the judge took it for | Sure | Marks | What was changed afterwards |
+|---|---|---|---|---|
+| `cave` | A cave enemies come out of | 90% | 6, 6 | The glow fades to black towards the bottom instead of being flat; the words that hid it moved |
+| `rift` | The same | 88% | 5, 4 | The same, and darker chalk |
+| `nest` | The same | 88% | 4, 7 | Its mouths are dark in the middle and glow at the edge; the one in front is gone, as it looked like an eye |
+| `reactor` | The player's base | 90% | –, 7 | The land around is level: it cut off the lower edge |
+
+**Towers.** One judge saw all thirteen in every step and form. It named each kind rightly, 75 to 98%
+sure. How different the steps look got 6 to 9 of 10, the three final forms 7 to 10.
+
+- Weakest were the steps of `railgun` (6), the third of `relay` (6), and the first two forms of `cryo`
+  (7). All three were made anew. **They were not judged again.**
+- Not followed yet: the mines of Shock Mines look like lamps, the Reclaimer like a "lava beetle", the
+  first flamethrower has a thin barrel, and the Bombers of the drone pad look like silos.
+
+## Play-testers (31 December)
+
+Three agents played the game in words (`examples/play.rs`), each its own part of the campaign. They saw
+no pictures, and one of them knew the pulse trick by its last levels, so their first tries flatter.
+
+| | Levels | Verdict |
+|---|---|---|
+| A | 1–5, 7–9, 12 | Too easy: every first try won. Only bosses decide, and ordinary waves die at 20 to 40% of the way. 400 to 1,100 ember left over |
+| B | 13, 19, 20, 25, 30, 33, 40 | Upside down: 13, 19, 20 and 33 far too easy, 25 and 40 good, 30 a wall from its fourth wave (about 17 tries). 400 to 1,400 ember left |
+| C | 41, 47, 50, 52, 60, 66, 70 | Three stars on all seven. Long quiet stretches with 3,800 to 6,800 ember on 50, 52 and 66. 70 is the best level, then 47 |
+
+All three said the same of the number of towers for the third star (far too generous), of ember late in a
+level (too much), and of the waves after the middle (they don't grow enough).
+
+**Where they disagreed.**
+
+- *Gatling.* A wanted 25% more damage. B measured 3.4 times the damage of the level before for 149 ember,
+  and won nearly everywhere with one pulse gun brought to the top. B had numbers, so it was cut.
+- *Wall of Fire.* A wanted it weaker, as one tower held four levels; B 20% stronger, as the Ring did more in
+  both swaps. It got a little weaker, and so did the flamethrower's second and third level.
+
+**What was changed.**
+
+| What | From | To |
+|---|---|---|
+| Gatling, damage of a shot | 40 | 28 |
+| Ember Rounds, damage and fire | 66, 50 | 54, 38 |
+| Trident, damage | 29 | 23 |
+| Lance, Twin Rails, Breaker | 370, 205, 260 | 315, 175, 225 |
+| Flamethrower, levels 2 and 3 | 36, 60 | 34, 53 |
+| Wall of Fire, damage and ground | 520, 150 | 470, 140 |
+| Salvo, damage of a rocket | 66 | 58 |
+| Focus | 105 | 145 |
+| Reclaimer, ember of a kill | 1.5 times | twice |
+| Long Winter, slows by | 26% | 32% |
+| Every fifth wave is larger by | 35% | 15% |
+| Alphas, share of a wave's worth | 50% | 40%, and never faster than 1.05 hexes a second |
+| Ember in later waves | all | 3% less each from the eighth on, down to 60% |
+| Aegis against a real boss | stops it | stops half |
+| Level 30 | Mantas from wave 4, Wraiths from 5 | from 5 and 7 |
+
+How strong the waves are and how many towers the third star allows are measured in a new way, see
+*Balance* in `design.md`.
+
+Not followed: stronger rockets and flak early on, a warning before the siphons of level 60, and showing
+which entrance a boss will use. Nobody has played the game again since these changes.
+
+## A look at every level and screen
+
+A tester who only had the game and its pictures went through all 70 levels, all towers and all screens.
+What was changed after it:
+
+| Seen | Changed |
+|---|---|
+| Side caves cut off by the edge of the screen (62, 65, 68, a little in 9 and 49) | The camera shows every cave and the reactor whole, and centres on what is there |
+| Caves under the buttons of the powers, or two caves grown into one lump | Room is left for the buttons; neighbours turn away from each other |
+| Petals over the values of a tower, or over the hint | The values are at the top when the flower is low; the hint stands with them, or why it can't be built |
+| The circle of the reach lost among six petals | The frames of the other petals nearly vanish. The circle itself is a faint line |
+| An alpha hard to tell from its kind, health bars across bosses | A red light under whoever leads, the bar above the head |
+| Nothing to be seen of what Breaker does | A mark on whoever takes more damage |
+| Sector IV too dark to see where one can build | Brighter ground |
+
+Best liked: Deep Freeze, and how the creatures climb out of their caves.
