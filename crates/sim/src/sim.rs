@@ -67,7 +67,7 @@ impl Breed {
         match self {
             Self::Leader => (0.8, 1.05),
             Self::Brooding | Self::Mending => (0.7, 0.85),
-            Self::Plated => (0.55, 0.5),
+            Self::Plated => (0.65, 0.6),
             Self::Drifter => (0.5, 0.42),
         }
     }
@@ -1464,7 +1464,7 @@ impl Sim {
                     c.clock = 0.0;
                     shields.push((c.id, c.at));
                 }
-                Enemy::Siphon if c.clock >= 3.5 && c.stun <= 0.0 => drinks.push((c.id, c.at)),
+                Enemy::Siphon if c.clock >= 4.5 && c.stun <= 0.0 => drinks.push((c.id, c.at)),
                 Enemy::Hulk if c.health > 0.0 && c.health < c.most * (0.75 - 0.25 * f32::from(c.broken)) => {
                     c.broken += 1;
                     pieces.push((c.clone(), 8));
@@ -2060,7 +2060,7 @@ impl Sim {
                 if to.length() <= step + 0.1 {
                     self.blast(s.goal, s.high, &s.stats, Harm::Blast, Reach::Both, s.tower);
                     if s.stats.ending == Some(Ending::Hellfire) && !s.high {
-                        self.zone(Harm::Fire, s.goal, s.stats.radius * 0.8, 2.5, &s.stats, s.tower, None);
+                        self.zone(Harm::Fire, s.goal, s.stats.radius * 0.8, 1.8, &s.stats, s.tower, None);
                     }
                     return false;
                 }
@@ -2115,7 +2115,7 @@ impl Sim {
                 dealt += c.hurt(z.damage * DT, z.harm, 0.0);
                 kills += u32::from(c.health <= 0.0);
                 if z.harm == Harm::Fire {
-                    c.burn = c.burn.max(z.lasting);
+                    c.burn = if c.burn_time > 0.0 { c.burn.max(z.lasting) } else { z.lasting };
                     c.burn_time = c.burn_time.max(1.0);
                 } else {
                     c.poison = if c.poison_time > 0.0 { c.poison.max(z.lasting) } else { z.lasting };

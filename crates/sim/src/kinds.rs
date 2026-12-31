@@ -214,7 +214,7 @@ impl Enemy {
                 id: "manta",
                 name: "Manta",
                 about: "A fast flyer with armoured wings.",
-                health: 125.0,
+                health: 105.0,
                 speed: 1.35,
                 armour: 4.0,
                 flies: true,
@@ -243,7 +243,7 @@ impl Enemy {
                 health: 230.0,
                 speed: 0.7,
                 ember: 10,
-                bite: 3,
+                bite: 2,
                 worth: 20.0,
                 gap: 2.4,
                 size: 0.4,
@@ -359,13 +359,13 @@ impl Enemy {
             EnemySpec {
                 id: "geode",
                 name: "Geode",
-                about: "Hard as rock, and poison finds nothing in it. Breaks into five shards.",
-                health: 250.0,
+                about: "Hard as rock, and poison finds little in it. Breaks into five shards.",
+                health: 215.0,
                 speed: 0.6,
                 armour: 10.0,
-                takes: [1.0, 1.0, 1.0, 0.8, 0.2],
+                takes: [1.0, 1.0, 1.0, 0.8, 0.4],
                 ember: 13,
-                bite: 3,
+                bite: 2,
                 worth: 26.0,
                 gap: 2.2,
                 size: 0.38,
@@ -388,7 +388,7 @@ impl Enemy {
                 id: "siphon",
                 name: "Siphon",
                 about: "Flies, and drinks the current of the towers it passes until they stop.",
-                health: 100.0,
+                health: 80.0,
                 speed: 0.95,
                 flies: true,
                 ember: 11,
@@ -565,7 +565,7 @@ impl Ending {
         let s = Stats { ending: Some(self), ..s };
         match self {
             BulletStorm => Stats { damage: 45.0, range: 3.0, ..s },
-            Ricochet => Stats { damage: 36.0, rate: 6.0, range: 3.1, ..s },
+            Ricochet => Stats { damage: 46.0, rate: 6.0, range: 3.1, ..s },
             WhiteHeat => Stats { damage: 125.0, lasting: 130.0, lasting_time: 4.0, range: 3.3, ..s },
             PowderKeg => Stats { damage: 90.0, lasting: 70.0, lasting_time: 4.0, range: 3.2, ..s },
             Hydra => Stats { damage: 38.0, rate: 3.6, range: 3.1, count: 5, ..s },
@@ -573,17 +573,17 @@ impl Ending {
             BunkerBuster => Stats { damage: 380.0, radius: 1.25, pierce: 100.0, brute: 3.0, range: 5.4, ..s },
             Carpet => Stats { damage: 105.0, radius: 0.9, count: 10, range: 5.2, ..s },
             Sleepers => Stats { damage: 120.0, radius: 0.95, count: 6, range: 5.2, ..s },
-            Eruption => Stats { damage: 190.0, radius: 1.6, lasting: 170.0, range: 5.2, ..s },
+            Eruption => Stats { damage: 190.0, radius: 1.6, lasting: 85.0, range: 5.2, ..s },
             Furnace => Stats { damage: 125.0, lasting: 55.0, range: 2.05, ..s },
             Wildfire => Stats { damage: 135.0, lasting: 75.0, lasting_time: 4.0, range: 2.05, ..s },
             TwinWalls => Stats { damage: 620.0, lasting: 190.0, range: 2.5, ..s },
             BlueFlame => Stats { damage: 1100.0, lasting: 260.0, range: 2.3, ..s },
             Dragon => Stats { damage: 290.0, lasting: 90.0, range: 3.4, ..s },
-            Hornets => Stats { damage: 66.0, count: 12, range: 4.7, ..s },
+            Hornets => Stats { damage: 80.0, count: 12, range: 4.7, ..s },
             Barrage => Stats { damage: 105.0, radius: 0.95, rate: 2.6, count: 2, range: 4.6, ..s },
             Cataclysm => Stats { damage: 1900.0, radius: 2.3, rate: 0.17, stun: 1.2, range: 5.2, ..s },
             Headhunter => Stats { damage: 430.0, brute: 4.0, rate: 0.7, range: 5.6, ..s },
-            Hellfire => Stats { damage: 140.0, radius: 1.05, count: 4, lasting: 120.0, lasting_time: 4.0, range: 4.6, ..s },
+            Hellfire => Stats { damage: 140.0, radius: 1.05, count: 4, lasting: 60.0, lasting_time: 4.0, range: 4.6, ..s },
         }
     }
 }
@@ -903,7 +903,7 @@ impl Tower {
                 let s = Stats { damage: by([8.0, 14.5, 26.0]), rate: 2.5, range: by([2.4, 2.55, 2.7]), ..NONE };
                 match top {
                     None => s,
-                    Some(0) => Stats { damage: 28.0, rate: 5.6, range: 2.8, ..s },
+                    Some(0) => Stats { damage: 35.0, rate: 5.6, range: 2.8, ..s },
                     Some(1) => Stats { damage: 54.0, pierce: 14.0, range: 3.0, lasting: 38.0, lasting_time: 3.0, ..s },
                     Some(_) => Stats { damage: 23.0, rate: 3.2, range: 2.9, count: 3, ..s },
                 }
@@ -929,7 +929,7 @@ impl Tower {
                 match top {
                     None => s,
                     Some(0) => Stats { slow: 0.6, stun: 1.2, range: 2.2, ..s },
-                    Some(1) => Stats { slow: 0.32, range: EVERYWHERE, ..s },
+                    Some(1) => Stats { slow: 0.44, range: EVERYWHERE, ..s },
                     Some(_) => Stats { slow: 0.5, damage: 62.0, range: 2.3, ..s },
                 }
             }
@@ -945,8 +945,8 @@ impl Tower {
                 };
                 match top {
                     None => s,
-                    Some(0) => Stats { damage: 88.0, range: 1.9, radius: 5.0, lasting: 34.0, count: 3, ..s },
-                    Some(1) => Stats { damage: 470.0, range: 2.1, radius: WALL, lasting: 140.0, lasting_time: 4.0, count: 2, ..s },
+                    Some(0) => Stats { damage: 100.0, range: 1.9, radius: 5.0, lasting: 34.0, count: 3, ..s },
+                    Some(1) => Stats { damage: 380.0, range: 2.1, radius: WALL, lasting: 110.0, lasting_time: 4.0, count: 2, ..s },
                     Some(_) => Stats { damage: 135.0, range: 2.4, radius: 0.65, lasting: 40.0, ..s },
                 }
             }
@@ -981,7 +981,7 @@ impl Tower {
                 };
                 match top {
                     None => s,
-                    Some(0) => Stats { damage: 92.0, count: 11, range: 2.7, ..s },
+                    Some(0) => Stats { damage: 108.0, count: 11, range: 2.7, ..s },
                     Some(1) => Stats { damage: 98.0, stun: 0.95, count: 6, range: 2.6, ..s },
                     Some(_) => Stats { damage: 84.0, count: 7, range: 2.6, ..s },
                 }
@@ -1025,7 +1025,7 @@ impl Tower {
                 match top {
                     None => s,
                     Some(0) => Stats { boost: [0.65, 0.12, 0.25], ..s },
-                    Some(1) => Stats { boost: [0.50, 0.38, 0.12], ..s },
+                    Some(1) => Stats { boost: [0.58, 0.45, 0.12], ..s },
                     Some(_) => Stats { boost: [0.45, 0.12, 0.12], ..s },
                 }
             }
@@ -1042,8 +1042,8 @@ impl Tower {
                 match top {
                     None => s,
                     Some(0) => Stats { damage: 88.0, radius: 1.15, range: 3.3, brittle: 0.2, ..s },
-                    Some(1) => Stats { damage: 74.0, radius: 1.1, range: 3.3, lasting: 48.0, lasting_time: 7.0, ..s },
-                    Some(_) => Stats { damage: 62.0, radius: 1.15, range: 3.3, lasting: 20.0, slow: 0.55, slow_time: 0.5, ..s },
+                    Some(1) => Stats { damage: 74.0, radius: 1.1, range: 3.3, lasting: 65.0, lasting_time: 7.0, ..s },
+                    Some(_) => Stats { damage: 48.0, radius: 1.15, range: 3.3, lasting: 20.0, slow: 0.55, slow_time: 0.5, ..s },
                 }
             }
             Self::Dronepad => {

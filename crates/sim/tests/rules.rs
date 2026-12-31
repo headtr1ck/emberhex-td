@@ -354,13 +354,13 @@ fn wardens_shield_the_others_and_siphons_stop_towers() {
     assert_eq!(shield(Enemy::Warden), 0.0, "never itself");
 
     let mut sim = field(0, vec![group(Enemy::Siphon, 1)]);
-    for row in 1..5 {
+    for row in 1..9 {
         for col in 0..9 {
             let _ = sim.build(Tower::Relay, Hex::new(col, row));
         }
     }
     sim.call_wave();
-    let events = run(&mut sim, 6);
+    let events = run(&mut sim, 8);
     assert!(events.iter().any(|e| matches!(e, Event::Drained { .. })));
 }
 

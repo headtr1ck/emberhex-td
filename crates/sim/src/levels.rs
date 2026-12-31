@@ -275,7 +275,7 @@ impl Level {
             let kind = if which < 14 { Spore } else { Manta };
             return Some((kind, tough(kind), breed));
         }
-        let fit = |e: &Enemy| !matches!(e, Mender | Warden | Siphon | Spore | Manta | Swarmling);
+        let fit = |e: &Enemy| !matches!(e, Mender | Warden | Siphon | Spore | Manta | Swarmling | Shard);
         let mut there = self.roster.iter().filter(|r| r.2 <= wave + 1).map(|r| r.0).filter(fit);
         // first the alpha of those one knows best, then that of the heaviest
         let kind = if last { there.max_by(|a, b| a.spec().health.total_cmp(&b.spec().health)) } else { there.next() };

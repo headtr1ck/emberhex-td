@@ -29,6 +29,9 @@ that of its release.
   them while they still are inside.
 - One sees more of the battle behind the menu.
 - The archive says that armour grows with the waves.
+- Choices between paths are closer: Gatling, Ricochet, Hornets, Ring of Fire, Storm, Far Sight, Long Winter and
+  Plague are stronger, Hellfire, Eruption, Wall of Fire and Nerve Gas weaker.
+- Siphons, mantas, geodes and brood mothers are less harsh, plated alphas a little faster. All levels are tuned anew.
 
 ## 0.2.0 - 2026-12-31
 
