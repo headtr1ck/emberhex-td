@@ -185,4 +185,4 @@ def death(t):
     return blend(walk(0), pose, smooth_step(0, 0.10, t))
 
 
-make_creature("titan", build, bones, weigh, ember, walk, death, budget=11000, height=0.75, distance=4.6, walk_frames=60, death_frames=23, texture=1024, voxel=0.0085, uneven=1.8)
+make_creature("titan", build, bones, weigh, ember, walk, death, budget=11000, height=0.75, distance=4.6, walk_frames=60, death_frames=23, texture=1024, voxel=0.0085, uneven=1.8, veins={"shell": (8, 0.05, 0.58)})
