@@ -19,6 +19,7 @@ use game3_sim::powers::Power;
 
 use crate::canvas::Look;
 use crate::effects::{Bit, Effects, rgb};
+use crate::hologram::Hologram;
 use crate::models::Models;
 use crate::story::{Voice, Who};
 use crate::ui::NIGHT;
@@ -98,7 +99,7 @@ struct Person {
     mouth: Mouth,
     cheer: f32,
     /// What shines in the colour of whoever speaks through them, and that colour.
-    voice: Option<Handle<StandardMaterial>>,
+    voice: Option<Handle<Hologram>>,
     colour: Option<LinearRgba>,
 }
 
@@ -274,8 +275,8 @@ fn wake(
     children: Query<&Children>,
     players: Query<(), With<AnimationPlayer>>,
     faces: Query<&MorphWeights>,
-    mut worn: Query<(&GltfMaterialName, &mut MeshMaterial3d<StandardMaterial>)>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    worn: Query<(&GltfMaterialName, &MeshMaterial3d<StandardMaterial>)>,
+    (materials, mut lights): (Res<Assets<StandardMaterial>>, ResMut<Assets<Hologram>>),
     station: Res<Station>,
     gltfs: Res<Assets<Gltf>>,
     meshes: (Res<Assets<GltfMesh>>, Res<Assets<Mesh>>),
@@ -299,14 +300,13 @@ fn wake(
             let named = known.iter().find(|k| k.len() == face.weights().len()).cloned().unwrap_or_default();
             person.faces.push((e, named));
         }
-        if let Ok((name, mut worn)) = worn.get_mut(e)
+        if let Ok((name, worn)) = worn.get(e)
             && name.0 == "voice"
         {
-            // one of its own: the file's belongs to all who are made from it
-            if person.voice.is_none() {
-                person.voice = materials.get(&worn.0).cloned().map(|m| materials.add(m));
-            }
-            worn.0 = person.voice.clone().unwrap_or(worn.0.clone());
+            // what speaks is made of light, all of it of one
+            let tones = materials.get(worn).and_then(|m| m.base_color_texture.clone());
+            let light = person.voice.get_or_insert_with(|| lights.add(Hologram { colour: LinearRgba::WHITE, tones })).clone();
+            commands.entity(e).remove::<MeshMaterial3d<StandardMaterial>>().insert(MeshMaterial3d(light));
         }
         if players.contains(e) {
             let mut graph = AnimationGraph::new();
@@ -424,7 +424,7 @@ fn act(
     sets: Query<&Set>,
     places: Query<&GlobalTransform>,
     mut fx: ResMut<Effects>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut lights: ResMut<Assets<Hologram>>,
     time: Res<Time<Real>>,
 ) {
     let dt = time.delta_secs();
@@ -468,13 +468,13 @@ fn act(
         }
         let new = show.who.is().3.to_linear();
         if p.colour != Some(new)
-            && let Some(mut m) = p.voice.as_ref().and_then(|v| materials.get_mut(v))
+            && let Some(mut m) = p.voice.as_ref().and_then(|v| lights.get_mut(v))
         {
             // over into the colour of the other voice, and it is that when nearly there
-            let old = p.colour.map_or(new, |_| m.base_color.to_linear());
+            let old = p.colour.map_or(new, |_| m.colour);
             let now = old.mix(&new, (dt * 6.0).min(1.0));
             let there = (now.to_vec3() - new.to_vec3()).length() < 0.02 || p.colour.is_none();
-            m.base_color = if there { new } else { now }.into();
+            m.colour = if there { new } else { now };
             p.colour = if there { Some(new) } else { p.colour };
         }
         let to = voice.letter().map_or(default(), Mouth::of);

@@ -15,6 +15,7 @@ mod dress;
 mod effects;
 mod fire;
 mod fps;
+mod hologram;
 mod hud;
 mod menus;
 mod models;
@@ -98,6 +99,7 @@ fn app(engine: PluginGroupBuilder) -> App {
         .add_plugins((
             ui::plugin,
             menus::plugin,
+            hologram::plugin,
             station::plugin,
             story::plugin,
             battle::plugin,
