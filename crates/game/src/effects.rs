@@ -134,6 +134,8 @@ pub struct Effects {
     later: Vec<(f32, Later)>,
     luck: u32,
     pub shake: f32,
+    /// Which shape the last strike from the sky had.
+    pub struck: usize,
 }
 
 type Later = Box<dyn FnOnce(&mut Effects) + Send + Sync>;
@@ -159,13 +161,20 @@ impl Default for Effects {
             later: vec![],
             luck: 0x1234_5678,
             shake: 0.0,
+            struck: 0,
         }
     }
 }
 
 impl Effects {
     pub fn clear(&mut self) {
-        *self = Self { luck: self.luck, ..default() };
+        *self = Self { luck: self.luck, struck: self.struck, ..default() };
+    }
+
+    /// How many sparks, puffs and splinters there are now.
+    #[cfg(test)]
+    pub fn bits(&self) -> usize {
+        self.bits.len()
     }
 
     /// How many bits there are, and how many that draw themselves.
@@ -343,7 +352,7 @@ impl Effects {
                     turn,
                     spin,
                     drag: 3.0,
-                    which: i,
+                    which: i + (turn * 9.0) as u32,
                     ..default()
                 });
             }

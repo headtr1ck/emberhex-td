@@ -49,7 +49,7 @@ These four are enough for both kinds of mission, and for mixing them:
   and a crowd arrives when it would have if they could walk through each other. How large their bodies are
   is in `Enemy::body`; `size` is only for hits. The example `crowd` measures all this.
 - The reactor stands on three hexes and is attacked at the one they reach first.
-- They climb out of caves of three hexes just outside the field: shafts in the first sectors, the
+- They climb out of caves of three hexes just outside the field (nothing reaches them in there): shafts in the first sectors, the
   mounds they have built in the Hive, and rifts full of glass where the hollow ones come up.
 
 ## Towers
@@ -218,6 +218,11 @@ It is measured, not guessed:
   later ones hardly ever.
 - A test plays all seventy levels with the scripted player and no research, and fails if one is lost.
 
+**Without a picture.** Two programs use the rules as they are, as fast as the processor can (a hundred
+thousand times real time). In `examples/play.rs` somebody plays a level in words, builds while they come, and
+has all the time in the world to think. `examples/arena.rs` is a laboratory: any tower against any creatures,
+and tables of how strong a wave each tower holds for what it costs, and how dangerous each creature is.
+
 ## Touch
 
 One control for everything, the **bloom**:
@@ -247,9 +252,12 @@ Each writes a glTF file for the game and pictures to judge it by.
 - **Creatures:** at most about 4,000 triangles, since there can be hundreds. One skin on a skeleton,
   with its animations in the file. The finer detail is baked into textures from a detailed version.
 
-**Railgun, laser, tesla coil and drones** are told apart by shape and rhythm, not by colour alone. The railgun and
-the coil load where one sees it, in time with the rules, and what they leave behind (rings, cracks, crackling)
-fades slowly; the laser is one lasting beam whose colour is its heat; a drone's darts are small, quick and in pairs.
+**How they fire** (`crates/game/src/fire`, a file for each tower): each has a shape and a rhythm of its own, and so has
+each path and ending, so that they are told apart without their colour. The quick shots of the pulse gun and the flak are one
+drawing each, from the muzzle to what lingers, made of a few dozen strips: turquoise slugs, dashes, arrows and serpents, and
+coals, drops and kegs for those that burn; brass tracers for the flak, and its bursts in black puffs, splinters or a net.
+The railgun and the tesla coil load where one sees it, in time with the rules, and what they leave behind (rings, cracks,
+crackling) fades slowly; the laser is one lasting beam whose colour is its heat; a drone's darts are small and in pairs.
 
 **The dead** are thrown by what killed them, and fall limp. From the moment one
 lies still it is an empty shell, which fades within 45 seconds: it turns grey, then takes the colour

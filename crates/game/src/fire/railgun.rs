@@ -5,7 +5,7 @@ use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
 use game3_sim::kinds::*;
-use game3_sim::sim::Built;
+use game3_sim::sim::{Built, Event};
 
 use super::{Stage, aim, chance, hoop, round};
 use crate::battle::Battle;
@@ -132,8 +132,11 @@ fn struck(b: &Battle, t: &Built, from: Vec3, to: Vec3) -> Vec<Vec3> {
         let d = (*at - from).with_y(0.0);
         (0.0..=long + 0.3).contains(&d.dot(way)) && d.cross(way).length() <= t.stats.radius + size * 0.5
     };
+    let there = b.sim.creatures.iter().filter(|c| c.inside <= 0.0 && !c.under).map(|c| (c.at, c.size()));
+    // (those who died of it are not among them any more)
+    let dead = b.events.iter().filter_map(|e| if let Event::Died { enemy, at, .. } = e { Some((*at, enemy.spec().size)) } else { None });
     let mut all: Vec<Vec3> =
-        b.sim.creatures.iter().map(|c| (aim(&b.sim, c.at), c.size())).filter(|(at, size)| near(at, *size)).map(|c| c.0).collect();
+        there.chain(dead).map(|(at, size)| (aim(b, at), size)).filter(|(at, size)| near(at, *size)).map(|c| c.0).collect();
     all.sort_by(|a, b| a.distance(from).total_cmp(&b.distance(from)));
     all.truncate(6);
     all

@@ -15,6 +15,19 @@ that of its release.
   in a cage of lightning.
 - **New music** for the menu, the deep, the ice and the bosses. After a boss the music of the place goes on
   where it was, and the notes that call a wave are in tune with it.
+- **The lance from the sky never hits twice the same way:** its fireball rises as a mushroom, shoots up as a
+  column, runs over the ground, goes off blow by blow, or bursts into jets and burning lumps.
+- **Every pulse gun and every flak fires in its own way.** Slugs of plasma that really fly, one, two, or two
+  and a heavy one; the dashes of a gatling, coals that smoke, arrows from three sides, a jet that sways and
+  turns to gold, a saw blade that jumps on and on, molten drops, small kegs with a burning fuse, and serpents
+  that bite. The flak bursts in black puffs and glitter, throws splinters or a net, or walks up to those on
+  the ground. Who dies burning by a Powder Keg goes up like one.
+
+### Changed
+
+- Creatures really walk out of their caves and hives, onto the first hex and not over it. Nothing hits
+  them while they still are inside.
+- One sees more of the battle behind the menu.
 
 ## 0.2.0 - 2026-12-31
 

@@ -69,7 +69,7 @@ pub fn readies(canvas: &mut Canvas, b: &Battle, d: &Drone, place: &Transform) {
             let part = if near { fallen(waits) } else { 0.0 };
             // (there is a new one after a while)
             let grown = (1.0 - (waits - FALLS) * 3.0).clamp(0.0, 1.0);
-            let to = aim(&b.sim, b.at(c.id, c.at));
+            let to = aim(b, b.at(c.id, c.at));
             bomb(canvas, hung, to, part, grown);
         }
         _ => {}

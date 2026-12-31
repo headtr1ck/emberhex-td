@@ -87,7 +87,7 @@ fn the_sacs_burst_row_by_row() {
     let mut g = alphas(&[(Enemy::Crawler, Breed::Brooding)]);
     let sac = |p| matches!(p, Part::Sac(_));
     let torn = |p| matches!(p, Part::Torn(_));
-    g.seconds(0.3);
+    g.until("it is out", |g| g.get::<Battle>().sim.creatures[0].inside <= 0.0);
     assert_eq!((seen(&mut g, sac), seen(&mut g, torn)), (9, 0));
     for (n, part) in [(1, 0.7), (2, 0.45), (3, 0.2)] {
         wound(&mut g, part);
@@ -135,7 +135,8 @@ fn shots_glance_off_plates() {
 #[test]
 fn a_drifting_one_hangs_where_flyers_are_hit() {
     let mut g = alphas(&[(Enemy::Spore, Breed::Drifter)]);
-    g.seconds(3.0);
+    g.until("it is out", |g| g.get::<Battle>().sim.creatures[0].inside <= 0.0);
+    g.seconds(1.0);
     let world = g.app.world_mut();
     let bag = world.query::<&Dressed>().single(world).unwrap().parts.iter().find(|p| p.0 == Part::Bladder).unwrap().1;
     let up = world.get::<GlobalTransform>(bag).unwrap().translation().y;

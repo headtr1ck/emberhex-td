@@ -48,27 +48,10 @@ fn under_reactor(map: &Map, hex: Hex) -> bool {
     [(0.0, 0.0), (-0.5, 0.866), (0.5, 0.866)].iter().any(|(x, y)| (heart.x + x - at.x).hypot(heart.y + y - at.y) < 0.2)
 }
 
-/// Which way it is from an entrance into the ground they come out of. It lies outside the field,
-/// and where one can see it.
+/// Which way it is from an entrance into the ground they come out of.
 pub fn into_ground(map: &Map, entrance: Hex) -> Pos {
-    let from = entrance.centre();
-    let middle = Pos::new(COLS as f32 / 2.0 - 0.25, from.y);
-    let mut ways: Vec<Pos> = entrance.neighbours().into_iter().filter(|h| !built_on(map, *h)).map(|h| h.centre() - from).collect();
-    // no part of it may lie where one walks or builds
-    let fields = |way: &Pos| {
-        let near = |i: &usize| game3_sim::map::hex_of(*i).centre().distance(from + *way * (4.0 / 3.0)) < 0.95;
-        (0..map.cells.len()).filter(near).filter(|i| built_on(map, game3_sim::map::hex_of(*i))).count() as f32
-    };
-    // nor may two of them grow into one
-    let others = || map.entrances.iter().filter(|e| **e != entrance);
-    let beside = |way: &Pos| others().map(|e| (2.6 - (from + *way * (4.0 / 3.0)).distance(e.centre())).max(0.0) * 6.0).sum::<f32>();
-    let seen = |way: &Pos| (from + *way * 1.5).distance(middle) - way.y.abs() * 3.0 + fields(way) * 100.0 + beside(way);
-    ways.sort_by(|a, b| seen(a).total_cmp(&seen(b)));
-    ways.first().copied().unwrap_or(Pos::new(0.0, -1.0))
-}
-
-fn built_on(map: &Map, hex: Hex) -> bool {
-    !matches!(map.cell(hex), None | Some(Cell::Rock))
+    let n = map.entrances.iter().position(|e| *e == entrance);
+    n.map_or(Pos::new(0.0, -1.0), |n| map.tunnels[n].centre() - entrance.centre())
 }
 
 /// Where the shaft of an entrance is deepest.
@@ -400,7 +383,7 @@ pub fn lay(
             let cell = if under_reactor(map, hex) { Some(Cell::Reactor) } else { map.cell(hex) };
             // a shaft takes up the hex before the entrance and those behind it, and the land round it is level
             let shaft = map.entrances.iter().map(|e| deep(map, *e).distance(hex.centre())).fold(9.0, f32::min);
-            let free = !built_on(map, hex);
+            let free = !map.used(hex);
             if free && shaft < 0.95 && !open {
                 // (the heap round the shaft)
                 land.tops.push((0.2, 0.0));
