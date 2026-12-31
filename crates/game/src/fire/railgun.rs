@@ -16,8 +16,6 @@ use crate::effects::*;
 const WHITE: LinearRgba = LinearRgba::rgb(1.0, 0.93, 0.74);
 const GOLD: LinearRgba = LinearRgba::rgb(1.0, 0.66, 0.22);
 const COPPER: LinearRgba = LinearRgba::rgb(1.0, 0.30, 0.07);
-/// What is left of torn air.
-const PALE: LinearRgba = LinearRgba::rgb(0.62, 0.60, 0.68);
 
 /// How long it glows after a shot, in seconds.
 const COOLS: f32 = 0.75;
@@ -235,13 +233,13 @@ fn core(canvas: &mut Canvas, from: Vec3, to: Vec3, wide: f32, age: f32) {
     canvas.glow(pieces, |i| (from.lerp(to, on(i)), w(on(i)) * 0.8, WHITE * (3.2 * there(on(i)))));
 }
 
-/// Levels 1 and 2: a needle, and rings of torn air that widen and drift off, one after the other. Level 2 has a
-/// thread that winds through them.
+/// Levels 1 and 2: a needle, which breaks into a string of glowing beads that shrink, sink and go out from the mouth
+/// on. Level 2 has a thread that winds round them.
 fn needle(fx: &mut Effects, from: Vec3, to: Vec3, wide: f32, thread: bool) {
     let (long, way) = (from.distance(to), (to - from).normalize_or(Vec3::NEG_Z));
     let (side, up) = round(way);
     let (phase, seed) = (fx.chance() * TAU, (fx.chance() * 1000.0) as u32);
-    let hoops = (long * 0.7) as usize + 1;
+    let beads = (long * 3.4) as usize + 2;
     let life = if thread { 0.70 } else { 0.58 };
     fx.show(life, move |canvas, part| {
         let age = part * life;
@@ -250,17 +248,22 @@ fn needle(fx: &mut Effects, from: Vec3, to: Vec3, wide: f32, thread: bool) {
             let strand = Strand { from, way, side, up, phase: phase + age * 1.6, turns: 1.15 };
             unwinds(canvas, &strand, long, (0.05, 0.05 + 0.5 * wide), (age, part), 0.04, GOLD, seed);
         }
-        for k in 0..hoops {
-            let x = (k as f32 + 0.35) / hoops as f32;
-            // one after the other, from the mouth on
-            let own = ((age - 0.07 * x) / (life * (0.85 - 0.25 * x))).clamp(0.0, 1.0);
-            if own <= 0.0 || own >= 1.0 {
+        for k in 0..beads {
+            let any = |n: usize| luck(seed + (k * 7 + n) as u32);
+            let x = (k as f32 + 0.5) / beads as f32;
+            let own = (age - 0.05 - 0.07 * x) / ((life - 0.12) * (0.6 + 0.4 * any(0)));
+            if !(0.0..1.0).contains(&own) {
                 continue;
             }
-            let wider = 1.0 - (1.0 - own) * (1.0 - own);
-            let radius = 0.05 + (0.13 + 0.9 * wide) * (1.0 - 0.45 * x) * wider;
-            let at = from.lerp(to, x) + way * 0.35 * wider;
-            hoop(canvas, at, (side, up), radius, 0.05 * (1.0 - own) + 0.018, WHITE.mix(&PALE, own) * (1.5 * (1.0 - own)));
+            // (they pull themselves together out of the needle)
+            let half = way * (0.14 * (1.0 - own).powi(2) + 0.012) * (0.7 + 0.6 * any(1));
+            let off = (side * (any(2) - 0.5) + up * (any(3) - 0.5)) * 0.10 * own - Vec3::Y * 0.16 * own * own;
+            let (at, left) = (from.lerp(to, x) + off, 1.0 - own * own);
+            let big = wide * (1.0 - 0.6 * x) * (0.5 + 0.5 * left);
+            let colour = GOLD.mix(&COPPER, own);
+            canvas.taper(at - half, at, (0.0, big), colour * (1.6 * left), colour * (2.2 * left));
+            canvas.taper(at, at + half, (big, 0.0), colour * (2.2 * left), colour * (1.6 * left));
+            canvas.spot(true, at, big * 0.42, WHITE * (2.4 * left * left));
         }
     });
 }
@@ -367,7 +370,7 @@ fn spear(fx: &mut Effects, from: Vec3, to: Vec3) {
                 let bend = near + (side * out * 0.26 - way * 0.18) * open * big;
                 let tip = bend + (side * out * 0.14 - way * 0.44) * open * big;
                 let way = [near, bend, tip];
-                let colour = WHITE.mix(&GOLD, own) * (2.2 * glow);
+                let colour = GOLD.mix(&COPPER, own * 0.7) * (2.6 * glow);
                 canvas.glow(2, |i| (way[i], [0.05, 0.095, 0.0][i] * big, colour * [0.6, 1.0, 0.7][i]));
             }
         }

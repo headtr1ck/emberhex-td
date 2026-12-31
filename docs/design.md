@@ -256,7 +256,7 @@ Each writes a glTF file for the game and pictures to judge it by.
 each path and ending, so that they are told apart without their colour. The quick shots of the pulse gun and the flak are one
 drawing each, from the muzzle to what lingers, made of a few dozen strips: turquoise slugs, dashes, arrows and serpents, and
 coals, drops and kegs for those that burn; brass tracers for the flak, and its bursts in black puffs, splinters or a net.
-The railgun and the tesla coil load where one sees it, in time with the rules, and what they leave behind (rings, cracks,
+The railgun and the tesla coil load where one sees it, in time with the rules, and what they leave behind (beads, cracks,
 crackling) fades slowly; the laser is one lasting beam whose colour is its heat; a drone's darts are small and in pairs.
 
 **What burns, freezes and boils** has a beginning and an end. A flamethrower builds up from the small flame at its
