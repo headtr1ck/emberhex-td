@@ -4,7 +4,7 @@
 use bevy::prelude::*;
 use game3_sim::hex::Pos;
 use game3_sim::kinds::*;
-use game3_sim::sim::{Built, Shot, ShotKind, Sim};
+use game3_sim::sim::{Built, Event, Shot, ShotKind, Sim};
 
 use crate::battle::Battle;
 use crate::board::world;
@@ -26,6 +26,7 @@ pub mod relay;
 pub mod rockets;
 pub mod tesla;
 pub mod toxin;
+pub mod way;
 
 /// What goes on at a tower all the time is drawn anew in each frame, with these.
 pub struct Stage<'a> {
@@ -52,6 +53,7 @@ impl Stage<'_> {
 
 /// A single shot, at the moment it is fired.
 pub struct Fired<'a> {
+    pub b: &'a Battle,
     pub sim: &'a Sim,
     pub t: &'a Built,
     /// The muzzle it leaves.
@@ -61,9 +63,11 @@ pub struct Fired<'a> {
     pub fx: &'a mut Effects,
 }
 
-/// Where a hit lands: flyers are up there.
-pub fn aim(sim: &Sim, at: Pos) -> Vec3 {
-    let up = sim.creatures.iter().find(|c| c.at.distance(at) < 0.12).is_some_and(|c| c.spec().flies);
+/// Where a hit lands: flyers are up there, also those that died of it.
+pub fn aim(b: &Battle, at: Pos) -> Vec3 {
+    let dead = |e: &Event| matches!(e, Event::Died { enemy, at: there, .. } if enemy.spec().flies && there.distance(at) < 0.12);
+    let there = b.sim.creatures.iter().find(|c| c.at.distance(at) < 0.12);
+    let up = there.map_or_else(|| b.events.iter().any(dead), |c| c.spec().flies);
     world(at, if up { HIGH } else { 0.12 })
 }
 
@@ -85,6 +89,23 @@ pub fn fired(shot: &mut Fired, hung: bool) -> Option<&'static str> {
         Tower::Mortar => "mortar",
         _ => "glob",
     })
+}
+
+/// Whether the burst which is the `n`th thing that happened has a look of its own, and needs none of the usual fire.
+pub fn own_burst(b: &Battle, fx: &mut Effects, n: usize) -> bool {
+    let Event::Burst { at, high, radius, harm: Harm::Blast, by: None } = b.events[n] else { return false };
+    let is = |id: u32, what: &dyn Fn(&Built) -> bool| b.sim.tower(id).is_some_and(what);
+    // the flak's shells are there at once: the rules tell of the shot right after, and that one is drawn with its burst
+    if matches!(b.events.get(n + 1), Some(Event::Fired { tower, at: goal }) if *goal == at && is(*tower, &|t| t.kind == Tower::Flak)) {
+        return true;
+    }
+    // and of who dies burning by a powder keg before it blows up
+    let kegs = b.sim.towers.iter().any(|t| t.stats.ending == Some(Ending::PowderKeg));
+    let keg = kegs && b.events[..n].iter().any(|e| matches!(e, Event::Died { at: dead, .. } if *dead == at));
+    if keg {
+        pulse::blows_up(fx, world(at, if high { HIGH } else { 0.05 }), radius);
+    }
+    keg
 }
 
 /// What an ending adds to the blast of its shots.
