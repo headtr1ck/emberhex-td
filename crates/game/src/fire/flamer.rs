@@ -9,7 +9,7 @@ use game3_sim::kinds::*;
 use game3_sim::map::Cell;
 use game3_sim::sim::Sim;
 
-use super::{Stage, floor};
+use super::{Stage, floor, luck};
 use crate::board::{height, world};
 use crate::canvas::{Canvas, Look};
 use crate::effects::*;
@@ -29,7 +29,8 @@ pub fn builds(t: &Stats, power: f32, wanted: bool, dt: f32) -> f32 {
         (Some(Ending::Dragon), _) => (0.55, 0.7),
         // (it has to get there first)
         (_, 2) => (0.9, 0.7),
-        _ => (0.3, 0.42),
+        // (nobody wants to see it burn where there is nobody any more)
+        _ => (0.3, 0.26),
     };
     (power + if wanted { dt / up } else { -dt / down }).clamp(0.0, 1.0)
 }
@@ -58,6 +59,8 @@ pub fn burns(s: &mut Stage) {
     let apart = match (t.level, path(t.form)) {
         (3, _) => 0.105,
         (TOP, 1) => 0.21,
+        // (its two torches point at each other)
+        _ if t.stats.ending == Some(Ending::BlueFlame) => 0.11,
         _ => 0.0,
     };
     let mouths = if apart > 0.0 && mouths.len() == 1 {
@@ -99,14 +102,23 @@ pub fn burns(s: &mut Stage) {
     }
     if t.stats.count == 2 {
         for (n, (wall, way)) in t.wall.into_iter().chain(t.second_wall).enumerate() {
-            // (the nearer burner feeds the nearer wall)
-            let from: Vec<Vec3> = match t.second_wall {
-                Some(_) => vec![mouths.get(1 - n).unwrap_or(&mouths[0]).0],
-                None => mouths.iter().map(|m| m.0).collect(),
+            let from: Vec<Vec3> = if t.stats.ending == Some(Ending::TwinWalls) {
+                // (the nearer burner feeds the nearer wall, and each is as wide as the tower)
+                let mouth = mouths.get(1 - n).unwrap_or(&mouths[0]).0;
+                let side = ahead.cross(Vec3::Y) * 0.26;
+                vec![mouth - side, mouth + side]
+            } else {
+                mouths.iter().map(|m| m.0).collect()
             };
             keeps_wall(s, &from, wall, way, power, blue);
         }
         return;
+    }
+    // where it pointed a moment ago: the end of the flame is still there
+    let kept = s.fx.kept.entry(t.id).or_default();
+    let late = if was <= 0.0 { ahead } else { Vec3::new(kept[2], 0.0, kept[3]).lerp(ahead, 1.0 - (-LAGS * s.dt).exp()) };
+    if !around {
+        (kept[2], kept[3]) = (late.x, late.z);
     }
     match t.stats.ending {
         Some(Ending::Furnace) => rolls_out(s, &mouths, power),
@@ -125,29 +137,36 @@ pub fn burns(s: &mut Stage) {
         }
         Some(Ending::Dragon) => breathes(s, first, ahead, power),
         _ if around => {
-            for _ in 0..many(s.fx, s.dt * 190.0 * power, 10) {
+            for _ in 0..many(s.fx, s.dt * 150.0 * power, 8) {
                 let (mouth, out) = mouths[(s.fx.chance() * mouths.len() as f32) as usize % mouths.len()];
                 // (they go round, and what they blow out goes on that way)
                 let way = (out + out.cross(Vec3::Y) * 0.35) * (t.stats.range - 0.4) * (0.35 + 0.65 * power);
-                let (life, size) = (s.fx.between(0.42, 0.6), s.fx.between(0.26, 0.42));
-                puff(s.fx, mouth, way - Vec3::Y * 0.22, life, size, BURNS.with_alpha(0.7));
+                let (life, size) = (s.fx.between(0.42, 0.6), s.fx.between(0.20, 0.34));
+                puff(s.fx, mouth, way - Vec3::Y * 0.22, life, size, BURNS.with_alpha(0.62));
             }
             for (n, (mouth, out)) in mouths.iter().enumerate() {
                 jet(s.canvas, *mouth, *out * 0.42 * power, 0.11, flickers(s.now + n as f32, t.id), false);
             }
         }
         _ => {
-            let way = ahead * (t.stats.range - 0.3) * (0.25 + 0.75 * power) - Vec3::Y * (first.y - foot.y - 0.12);
+            let far = (t.stats.range - 0.3) * (0.25 + 0.75 * power);
+            let down = Vec3::Y * (first.y - foot.y - 0.12);
+            let (way, late) = (ahead * far - down, late * far - down);
             let flicker = flickers(s.now, t.id);
             if t.level >= TOP {
-                twists(s, first, way, power);
+                twists(s, first, way, late, power);
                 jet(s.canvas, first, way * 0.36, 0.24, flicker, false);
             } else {
-                for (mouth, _) in &mouths {
-                    let way = way + (first - *mouth) * 0.6;
-                    let n = many(s.fx, s.dt * (78.0 + 16.0 * f32::from(t.level)) * power / mouths.len() as f32, 6);
-                    s.fx.breath(*mouth, way, t.stats.radius * 0.42, n);
-                    jet(s.canvas, *mouth, way * 0.40, 0.10 + 0.02 * f32::from(t.level) / mouths.len() as f32, flicker, false);
+                let guns = mouths.len();
+                for (n, (mouth, _)) in mouths.iter().enumerate() {
+                    let side = (first - *mouth) * 0.6;
+                    let tongue =
+                        Tongue { mouth: *mouth, way: way + side, late: late + side, wide: 0.34, big: 0.30, own: t.id * 7 + n as u32 };
+                    tongue.burns(s.canvas, s.now, power, (6 + 2 * u32::from(t.level)) / guns as u32);
+                    // what tears itself off
+                    let n = many(s.fx, s.dt * 14.0 * power / guns as f32, 2);
+                    s.fx.breath(*mouth, way + side, t.stats.radius * 0.5, n);
+                    jet(s.canvas, *mouth, way * 0.40, 0.10 + 0.02 * f32::from(t.level) / guns as f32, flicker, false);
                 }
             }
         }
@@ -203,10 +222,11 @@ fn catches(fx: &mut Effects, mouth: Vec3, out: Vec3, large: f32, blue: bool) {
     for which in 0..2 {
         let turn = fx.chance() * TAU;
         fx.bit(Bit {
-            at: mouth + out * 0.05,
-            speed: out * (0.9 + 0.8 * which as f32) * large + Vec3::Y * 0.2,
-            life: 0.32,
-            size: (0.05, 0.26 * large),
+            // (it swells before the mouth, not over the gun)
+            at: mouth + out * 0.08,
+            speed: out * (1.7 + 0.9 * which as f32) * large + Vec3::Y * 0.2,
+            life: 0.28,
+            size: (0.03, 0.20 * large),
             colour: colour.with_alpha(0.8),
             look: Look::Blaze,
             turn,
@@ -214,7 +234,13 @@ fn catches(fx: &mut Effects, mouth: Vec3, out: Vec3, large: f32, blue: bool) {
             ..default()
         });
     }
-    fx.bit(Bit { at: mouth, life: 0.12, size: (0.10, 0.27 * large), colour: if blue { PALE } else { rgb(2.2, 1.3, 0.5) }, ..default() });
+    fx.bit(Bit {
+        at: mouth + out * 0.06,
+        life: 0.12,
+        size: (0.08, 0.18 * large),
+        colour: if blue { PALE } else { rgb(2.2, 1.3, 0.5) },
+        ..default()
+    });
 }
 
 /// The last of it: a curl of smoke at the mouth.
@@ -259,17 +285,74 @@ fn puff(fx: &mut Effects, from: Vec3, way: Vec3, life: f32, size: f32, colour: L
     });
 }
 
+/// The end of a flame gets so much of the way to where its mouth points now, in each second.
+const LAGS: f32 = 11.0;
+
+/// A flame that hangs on its mouth: it goes where that turns to, its end a little later, like water from a hose.
+struct Tongue {
+    mouth: Vec3,
+    /// To its end, as the mouth points now.
+    way: Vec3,
+    /// And as it did a moment ago.
+    late: Vec3,
+    /// How far to the side it spreads at its end, and how large its flames are there.
+    wide: f32,
+    big: f32,
+    /// Other flames flicker otherwise.
+    own: u32,
+}
+
+impl Tongue {
+    /// The middle of it, `part` of its way.
+    fn at(&self, part: f32) -> Vec3 {
+        // (as long as ever where it bends)
+        let way = self.way.lerp(self.late, part);
+        self.mouth + way.normalize_or_zero() * self.way.length() * part
+    }
+
+    /// Flame `k` of `n`: how far it has burnt down, how far it has come, and a number of its own.
+    fn puff(&self, k: u32, n: u32, now: f32) -> (f32, f32, u32) {
+        let on = now * 1.9 + (k as f32 + 0.4 * luck(self.own * 3 + k)) / n as f32;
+        // fast out of the mouth, and then the air stops it
+        (on.fract(), 1.0 - (1.0 - on.fract()).powf(1.7), self.own * 131 + k * 17 + on as u32 * 57)
+    }
+
+    fn burns(&self, canvas: &mut Canvas, now: f32, power: f32, n: u32) {
+        let side = self.way.cross(Vec3::Y).normalize_or_zero();
+        for k in 0..n {
+            let (age, part, own) = self.puff(k, n, now);
+            let off = (side * (luck(own) - 0.5) * 2.0 + Vec3::Y * 0.5 * luck(own + 1)) * self.wide * part;
+            self.flame(canvas, self.at(part) + off, age, part, own, power);
+        }
+    }
+
+    fn flame(&self, canvas: &mut Canvas, at: Vec3, age: f32, part: f32, own: u32, power: f32) {
+        let size = (0.05 + self.big * part.powf(0.8) * (0.75 + 0.5 * luck(own + 2))) * (0.6 + 0.4 * power);
+        let along = (self.at(part + 0.05) - self.at(part)).normalize_or_zero() * 0.26 * (1.0 - 0.7 * age);
+        // (it is as long as that to both sides, and nothing of it lies behind the mouth)
+        let along = along * (part * self.way.length() / 0.26).min(1.0);
+        canvas.blaze(at, size, luck(own + 3) * TAU, along, age * 0.92, own, BURNS.with_alpha(0.75));
+        canvas.spot(true, at, size * 1.5, FIRE * (0.26 * (1.0 - age * 1.2).max(0.0)));
+    }
+}
+
 /// The inferno: its turbine twists the flame into a rope with two strands.
-fn twists(s: &mut Stage, mouth: Vec3, way: Vec3, power: f32) {
+fn twists(s: &mut Stage, mouth: Vec3, way: Vec3, late: Vec3, power: f32) {
     let side = way.cross(Vec3::Y).normalize_or_zero();
     let up = side.cross(way).normalize_or_zero();
-    let wide = way.length() * 0.30;
-    for _ in 0..many(s.fx, s.dt * 125.0 * power, 7) {
-        let strand = if s.fx.chance() < 0.5 { 0.0 } else { TAU / 2.0 };
-        let a = s.now * 15.0 + strand + s.fx.between(-0.5, 0.5);
-        let off = (side * a.cos() + up * a.sin() * 0.6) * wide;
-        let (life, size) = (s.fx.between(0.46, 0.62), s.fx.between(0.30, 0.46));
-        puff(s.fx, mouth + off * 0.12, way + off, life, size, BURNS.with_alpha(0.72));
+    let rope = Tongue { mouth, way, late, wide: 0.30 * way.length(), big: 0.34, own: s.t.id * 7 };
+    let n = 20;
+    for k in 0..n {
+        let (age, part, own) = rope.puff(k, n, s.now);
+        // (it turns on while the strands run out)
+        let a = s.now * 9.0 - part * 7.5 + (k % 2) as f32 * TAU / 2.0;
+        let off = (side * a.cos() + up * a.sin() * 0.7) * rope.wide * part.powf(0.7) * (1.0 - 0.35 * part);
+        rope.flame(s.canvas, rope.at(part) + off, age, part, own, power);
+    }
+    for _ in 0..many(s.fx, s.dt * 18.0 * power, 2) {
+        let (life, size) = (s.fx.between(0.46, 0.62), s.fx.between(0.24, 0.36));
+        let off = s.fx.any() * 0.2;
+        puff(s.fx, mouth, way + off, life, size, BURNS.with_alpha(0.6));
     }
     if s.fx.chance() < s.dt * 9.0 {
         soot(s.fx, mouth + way * 0.95, way.normalize_or_zero() * 0.5 + Vec3::Y * 0.9, 0.42);
@@ -298,8 +381,9 @@ fn breathes(s: &mut Stage, mouth: Vec3, ahead: Vec3, power: f32) {
     let flicker = flickers(now, t.id);
     for _ in 0..many(s.fx, s.dt * 150.0 * power, 8) {
         let off = s.fx.any() * s.fx.chance() * t.stats.radius * 0.42 * far * 0.75;
-        let (life, size) = (s.fx.between(0.5, 0.75), s.fx.between(0.42, 0.78));
-        puff(s.fx, mouth + ahead * 0.05, at(1.0) - mouth + off, life, size, BURNS.with_alpha(0.56));
+        // (it is as large as it has come far, or it would hide its head)
+        let (life, size) = (s.fx.between(0.5, 0.75), s.fx.between(0.42, 0.78) * (0.35 + 0.65 * power));
+        puff(s.fx, mouth + ahead * (0.05 + 0.2 * (1.0 - power)), at(1.0) - mouth + off, life, size, BURNS.with_alpha(0.56));
     }
     // white hot where it leaves the throat, and it is not a beam: what burns there flows with the rest
     for _ in 0..many(s.fx, s.dt * 46.0 * power, 4) {
@@ -425,55 +509,104 @@ fn leaps(fx: &mut Effects, from: Vec3, to: Vec3) {
     });
 }
 
-/// A stream along the ground feeds a wall from one side of their way to the other. It opens from its middle.
+/// So far to each side of its middle a wall goes.
+const HALF: f32 = 0.56;
+
+/// Each of the mouths feeds its own half of a wall that stands across their way: low and without a gap, so that
+/// one sees who walks through. It opens from its middle.
 fn keeps_wall(s: &mut Stage, mouths: &[Vec3], wall: Pos, way: Pos, power: f32, blue: bool) {
     let (t, now, dt) = (s.t, s.now, s.dt);
     let foot = world(wall, height(s.b.sim.setup.map.cell(Hex::at(wall))) + 0.03);
     let across = Vec3::new(way.across().x, 0.0, way.across().y);
     let along = Vec3::new(way.x, 0.0, way.y);
     let (there, open) = ((power * 2.5).min(1.0), ((power - 0.35) / 0.65).max(0.0));
-    let flame = if blue { VIOLET_FIRE } else { FIRE };
     // whoever is in it feeds it
-    let fed = if t.on.is_empty() { 1.0 } else { 1.25 };
+    let fed = if t.on.is_empty() { 1.0 } else { 1.2 };
     let flicker = flickers(now, t.id);
+    let middle = mouths.iter().sum::<Vec3>() / mouths.len().max(1) as f32;
+    let place = |x: f32| foot + across * HALF * x * open;
+    // the end of it that is nearer to the tower
+    let near = if (middle - foot).dot(across) < 0.0 { -1.0 } else { 1.0 };
 
-    for mouth in mouths.iter().copied() {
-        let feed = (foot + Vec3::Y * 0.08 - mouth) * there;
+    for (n, mouth) in mouths.iter().copied().enumerate() {
+        // Which half is on its side. If the wall goes straight away from the tower, both feed it at its near end.
+        let half = (mouth - middle).with_y(0.0).normalize_or_zero().dot(across);
+        let end = near * 0.9 * (1.0 - half.abs());
         if blue {
-            torch(s.canvas, mouth, feed, now, flicker);
-        } else {
-            jet(s.canvas, mouth, feed * 0.6, 0.12, flicker, false);
-            let n = many(s.fx, dt * 34.0 / mouths.len() as f32, 3);
-            s.fx.breath(mouth, feed, 0.10, n);
+            // these cross before the tower, and each goes on to the other end
+            torch(s.canvas, mouth, (place(end - 0.92 * half) + Vec3::Y * 0.08 - mouth) * there, now, flicker);
+            continue;
         }
+        let feed = (place(end + 0.5 * half) + Vec3::Y * 0.06 - mouth) * there;
+        let tongue = Tongue { mouth, way: feed, late: feed, wide: 0.10, big: 0.13, own: t.id * 7 + n as u32 + wall.x as u32 };
+        tongue.burns(s.canvas, now, 1.0, 6);
+        jet(s.canvas, mouth, feed * 0.6, 0.10, flicker, false);
+    }
+    if blue {
+        // where the two of them meet
+        let knot = middle + (foot - middle).with_y(0.0).normalize_or_zero() * 0.05;
+        s.canvas.spot(true, knot, 0.13 + 0.02 * flicker, PALE * (0.9 * there));
+        s.canvas.stamp(true, Look::Star, knot, 0.24, now * 2.0, BLUE * (1.6 * there * flicker));
     }
     if open <= 0.0 {
         return;
     }
-    for _ in 0..many(s.fx, dt * if blue { 30.0 } else { 46.0 } * open, 6) {
-        let (side, deep) = (s.fx.chance() - 0.5, (s.fx.chance() - 0.5) * 0.22);
-        let at = foot + (across * side * 1.05 + along * deep) * open;
-        // (waves run through it)
-        let wave = 0.88 + 0.16 * (side * 7.0 + now * 5.0).sin();
-        let size = (0.36 + 0.2 * s.fx.chance() - side.abs() * 0.22) * wave * fed * (0.5 + 0.5 * open);
-        if blue { blue_lick(s.fx, at, size * 1.15) } else { s.fx.lick(at, size) }
-    }
     if blue {
-        // needles of it stand in a row, white at the foot
-        let n = 7;
-        for k in 0..n {
-            let side = (k as f32 + 0.5) / n as f32 - 0.5;
-            let at = foot + across * side * 1.05 * open;
-            let beat = 0.85 + 0.15 * (now * 23.0 + k as f32 * 2.4).sin();
-            let tall = (0.80 - side.abs() * 0.6) * beat * fed * open;
-            needle(s.canvas, at, tall, beat);
-        }
-        s.canvas.strip(true, foot - across * 0.52 * open, foot + across * 0.52 * open, 0.12, BLUE * 1.2, BLUE * 1.2);
+        hisses(s, place, (across, along), open, fed);
+        return;
     }
-    s.canvas.pool(true, foot + Vec3::Y * 0.02, 0.4 + 0.7 * open, flame * if blue { 0.65 } else { 0.55 } * flicker);
-    if s.fx.chance() < dt * 5.0 * fed {
-        let at = foot + across * (s.fx.chance() - 0.5) * open + Vec3::Y * 0.3;
-        s.fx.sparks(at, 1, 0.8, if blue { BLUE } else { FIRE });
+    // the bed of it: a glowing seam, and flames all along it, those behind between those in front
+    let seam = |wide: f32, colour: LinearRgba, canvas: &mut Canvas| canvas.strip(true, place(-1.0), place(1.0), wide, colour, colour);
+    seam(0.42, FIRE * (0.9 * flicker), s.canvas);
+    seam(0.10, rgb(1.5, 0.62, 0.10), s.canvas);
+    const N: u32 = 11;
+    for row in 0..2 {
+        for k in 0..N - row {
+            let own = k * 31 + row * 7 + t.id;
+            let on = now * (1.5 + 0.5 * luck(own)) + luck(own + 1);
+            let (part, own) = (on.fract(), own + on as u32 * 101);
+            let x = (k as f32 + 0.5 + 0.5 * row as f32) / N as f32 * 2.0 - 1.0;
+            // (a wave runs through it)
+            let wave = 0.9 + 0.14 * (x * 5.0 - now * 6.0).sin();
+            let size = (0.13 + 0.05 * luck(own)) * wave * fed * (0.6 + 0.4 * open);
+            let at = place(x + 0.05 * (luck(own + 2) - 0.5)) + along * (0.05 - 0.10 * row as f32) + Vec3::Y * size * (0.7 + 0.5 * part);
+            s.canvas.blaze(at, size, 0.0, Vec3::Y * size * 0.8, 0.08 + 0.84 * part, own, BURNS.with_alpha(0.85));
+        }
+    }
+    for x in [-0.5, 0.5] {
+        s.canvas.pool(true, place(x) + Vec3::Y * 0.02, 0.30 + 0.45 * open, FIRE * (0.4 * flicker));
+    }
+    if s.fx.chance() < dt * 6.0 * fed {
+        let at = place(s.fx.between(-1.0, 1.0)) + Vec3::Y * 0.3;
+        s.fx.sparks(at, 1, 0.8, FIRE);
+    }
+}
+
+/// The blue wall: one hissing line, white where it leaves the ground, with sharp points all along it.
+fn hisses(s: &mut Stage, place: impl Fn(f32) -> Vec3, (across, along): (Vec3, Vec3), open: f32, fed: f32) {
+    let now = s.now;
+    for (wide, colour) in [(0.42, BLUE * 0.7), (0.15, rgb(0.16, 0.45, 2.4)), (0.05, PALE * 1.4)] {
+        s.canvas.strip(true, place(-1.0), place(1.0), wide, colour, colour);
+    }
+    const N: u32 = 13;
+    for k in 0..N {
+        let x = (k as f32 + 0.5) / N as f32 * 2.0 - 1.0;
+        let beat = 0.86 + 0.14 * (now * 37.0 + k as f32 * 2.4).sin();
+        // (long and short in turn, and a wave of light runs from the middle to both ends)
+        let light = 0.7 + 0.6 * (0.5 + 0.5 * (x.abs() * 5.0 - now * 9.0).sin()).powi(3);
+        let tall = if k % 2 == 0 { 0.46 } else { 0.32 } * beat * fed * open;
+        needle(s.canvas, place(x) + along * if k % 2 == 0 { 0.02 } else { -0.03 }, tall, light);
+    }
+    s.canvas.pool(true, place(0.0) + Vec3::Y * 0.02, 0.4 + 0.6 * open, VIOLET_FIRE * 0.7);
+    if s.fx.chance() < s.dt * 10.0 * open {
+        let x = s.fx.between(-0.9, 0.9);
+        blue_lick(s.fx, place(x), 0.24 * fed);
+    }
+    if s.fx.chance() < s.dt * 14.0 {
+        // it cuts
+        let x = s.fx.between(-0.9, 0.9);
+        let speed = across * s.fx.between(-0.8, 0.8) + Vec3::Y * s.fx.between(1.2, 2.2);
+        s.fx.bit(Bit { at: place(x), speed, fall: 6.0, life: 0.35, size: (0.045, 0.02), colour: PALE * 1.6, streak: 0.05, ..default() });
     }
 }
 
@@ -485,7 +618,7 @@ fn blue_lick(fx: &mut Effects, at: Vec3, size: f32) {
         speed: Vec3::Y * 0.8,
         life,
         size: (size * 0.75, size * 0.45),
-        colour: BURNS_BLUE.with_alpha(0.55),
+        colour: BURNS_BLUE.with_alpha(0.40),
         look: Look::Blaze,
         turn,
         streak: size * 0.55,
@@ -516,8 +649,11 @@ fn needle(canvas: &mut Canvas, at: Vec3, tall: f32, beat: f32) {
 
 /// A cutting torch: a thin blue flame with bright knots in it, closer together the further they are.
 fn torch(canvas: &mut Canvas, mouth: Vec3, way: Vec3, now: f32, flicker: f32) {
-    canvas.ray(mouth, mouth + way * 1.05, 0.20, VIOLET_FIRE * 1.5 * flicker);
-    canvas.ray(mouth, mouth + way, 0.06, PALE * 0.6);
+    // (it opens a little, and then it is as sharp as a knife)
+    let open = mouth + way * 0.22;
+    canvas.taper(mouth, open, (0.06, 0.17), VIOLET_FIRE * 2.0 * flicker, BLUE * 2.2 * flicker);
+    canvas.taper(open, mouth + way, (0.17, 0.02), BLUE * 2.2 * flicker, VIOLET_FIRE * 1.6 * flicker);
+    canvas.taper(mouth, mouth + way * 0.8, (0.05, 0.01), PALE * 1.3, PALE * 0.6);
     let mut part = 0.10;
     for k in 0..6 {
         let size = 0.085 - 0.009 * k as f32;
@@ -525,4 +661,23 @@ fn torch(canvas: &mut Canvas, mouth: Vec3, way: Vec3, now: f32, flicker: f32) {
         part += 0.17 - 0.014 * k as f32;
     }
     canvas.spot(true, mouth, 0.12, VIOLET_FIRE * 1.2 * flicker);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_flame_hangs_on_its_mouth_and_its_end_comes_after_it() {
+        let t = Tongue { mouth: Vec3::Y, way: Vec3::NEG_Z * 2.0, late: Vec3::X * 2.0, wide: 0.3, big: 0.3, own: 4 };
+        assert_eq!(t.at(0.0), Vec3::Y);
+        // near the mouth it goes where that points, and at its end where it did
+        assert!((t.at(0.05) - t.at(0.0)).normalize().dot(Vec3::NEG_Z) > 0.99);
+        assert!(t.at(1.0).distance(Vec3::Y + Vec3::X * 2.0) < 0.001);
+        assert!((1..10).all(|i| (t.at(i as f32 / 10.0).distance(Vec3::Y) - i as f32 / 5.0).abs() < 0.001), "as long as ever");
+        for k in 0..8 {
+            let (age, part, _) = t.puff(k, 8, 3.21);
+            assert!((0.0..1.0).contains(&age) && part >= age && part <= 1.0);
+        }
+    }
 }
