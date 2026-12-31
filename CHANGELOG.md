@@ -10,6 +10,12 @@ that of its release.
 - **New music** for the menu, the deep, the ice and the bosses. After a boss the music of the place goes on
   where it was, and the notes that call a wave are in tune with it.
 
+### Changed
+
+- **Towers take aim.** Their barrels follow the next target up and down too while they load, and every
+  shot, beam, bomb and mine leaves the right barrel along it. Guns side by side, the three of the Trident, the
+  five of the Hydra and the three rays of the Prism each turn to a target of their own, and drones look at theirs.
+
 ## 0.2.0 - 2026-12-31
 
 ### New

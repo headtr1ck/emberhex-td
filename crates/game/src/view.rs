@@ -11,6 +11,7 @@ use game3_sim::map::Cell;
 use game3_sim::powers::Power;
 use game3_sim::sim::{Breed, Built, DT, Event, Group, Phase, RISING, Shot, ShotKind, Wave};
 
+use crate::aim::{self, Arm, FLIES, Mount, Muzzle};
 use crate::battle::{Advance, Battle};
 use crate::board::{BIOMES, OnField, deep, den, height, into_ground, middle_of_reactor, world};
 use crate::canvas::{Canvas, Look};
@@ -26,32 +27,29 @@ use crate::sound::Sounds;
 pub const HIGH: f32 = 0.9;
 
 #[derive(Resource, Default)]
-struct Shown {
-    towers: HashMap<u32, Entity>,
+pub(crate) struct Shown {
+    pub(crate) towers: HashMap<u32, Entity>,
     creatures: HashMap<u32, Entity>,
-    others: HashMap<u32, Entity>,
+    pub(crate) others: HashMap<u32, Entity>,
     /// Shots that are a rocket or a bomb from the model of their tower.
     flights: HashMap<u32, Flight>,
+    /// Where all other shots and the mines left their tower, and which way.
+    pub(crate) starts: HashMap<u32, (Vec3, Vec3)>,
     battle: u32,
 }
 
 #[derive(Component)]
-struct TowerView {
+pub(crate) struct TowerView {
     level: u8,
-    yaw: f32,
-    kick: f32,
+    pub(crate) kick: f32,
     age: f32,
-    muzzle: usize,
     turn: f32,
 }
 
 /// The named points found in a tower's model.
 #[derive(Component, Default)]
 pub(crate) struct Parts {
-    head: Option<Entity>,
-    barrels: Option<(Entity, Vec3)>,
     spins: Vec<Entity>,
-    muzzles: Vec<(Step, u8, Entity)>,
     steps: Vec<(Entity, Step)>,
     /// The flames of the flamethrower.
     fires: Vec<Entity>,
@@ -69,6 +67,8 @@ pub(crate) struct Tube {
     number: u8,
     pub(crate) node: Entity,
     rest: Transform,
+    /// Where it is in the world, in the picture that is drawn now.
+    pub(crate) now: Transform,
     /// From its tail to its tip.
     long: f32,
     pub(crate) wears: (Handle<Mesh>, Handle<StandardMaterial>),
@@ -88,7 +88,7 @@ struct Flight {
 
 /// When a part of a tower is there: see `docs/models.md`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-enum Step {
+pub(crate) enum Step {
     Always,
     /// From this level on.
     From(u8),
@@ -127,7 +127,7 @@ impl Step {
         }
     }
 
-    fn there(self, level: u8, form: u8) -> bool {
+    pub(crate) fn there(self, level: u8, form: u8) -> bool {
         match self {
             Self::Always => true,
             Self::From(n) => level >= n,
@@ -141,14 +141,8 @@ impl Step {
 }
 
 impl Parts {
-    /// Where shots come from now: a form or a level that brings muzzles of its own uses only those.
-    fn muzzles(&self, level: u8, form: u8) -> impl Iterator<Item = Entity> {
-        let best = self.muzzles.iter().map(|m| m.0).filter(|s| s.there(level, form)).max();
-        self.muzzles.iter().filter(move |m| Some(m.0) == best).map(|m| m.2)
-    }
-
     /// The tubes that are fired from now, in their order, and where they get new rockets from. (They are sorted.)
-    fn tubes(&mut self, level: u8, form: u8) -> (&mut [Tube], f32, f32) {
+    pub(crate) fn tubes(&mut self, level: u8, form: u8) -> (&mut [Tube], f32, f32) {
         let best = self.tubes.iter().map(|t| t.step).filter(|s| s.there(level, form)).max();
         let load = self.loads.iter().find(|l| Some(l.0) == best).map_or((0.0, 0.0), |l| (l.1, l.2));
         let from = self.tubes.iter().position(|t| Some(t.step) == best).unwrap_or(0);
@@ -211,10 +205,10 @@ fn find_parts(
     children: Query<&Children>,
     names: Query<(&Name, &Transform)>,
     worn: Query<(&Mesh3d, &MeshMaterial3d<StandardMaterial>)>,
-    mut views: Query<&mut Parts>,
+    parents: Query<&ChildOf>,
+    mut views: Query<(&mut Parts, &mut Mount)>,
 ) {
-    let Ok(mut parts) = views.get_mut(ready.entity) else { return };
-    let mut muzzles = vec![];
+    let Ok((mut parts, mut mount)) = views.get_mut(ready.entity) else { return };
     let mut tips = HashMap::new();
     for e in children.iter_descendants(ready.entity) {
         let Ok((name, at)) = names.get(e) else { continue };
@@ -233,18 +227,22 @@ fn find_parts(
         if step != Step::Always && last {
             parts.steps.push((e, step));
         } else if name == "head" {
-            parts.head = Some(e);
+            mount.head = Some((e, at.translation));
         } else if name == "barrels" {
-            parts.barrels = Some((e, at.translation));
+            mount.barrels = Some((e, *at));
         } else if let Some((_, n)) = name.rsplit_once("muzzle_") {
             let n = n.parse::<u8>().unwrap_or(0);
-            muzzles.push((step, n, e));
+            mount.muzzles.push(Muzzle { step, number: n, node: e, arm: None, rest: *at, now: *at });
             tips.insert((step, n), at.translation);
+        } else if let Some(up) = [("rear", true), ("front", false)].iter().find(|(end, _)| name.ends_with(end)) {
+            mount.hinges.push((step, up.1, at.translation));
+        } else if name.rsplit_once("arm_").is_some_and(|(_, n)| number(n)) {
+            mount.arms.push(Arm { node: e, rest: *at, turned: (0.0, 0.0) });
         } else if let Some((_, n)) = name.rsplit_once("tube_") {
             let wears = children.iter_descendants(e).find_map(|c| worn.get(c).ok());
             if let (Ok(number), Some((mesh, material))) = (n.parse(), wears) {
                 let wears = (mesh.0.clone(), material.0.clone());
-                parts.tubes.push(Tube { step, number, node: e, rest: *at, long: 0.0, wears, full: 1.0 });
+                parts.tubes.push(Tube { step, number, node: e, rest: *at, now: *at, long: 0.0, wears, full: 1.0 });
             }
         } else if name == "load" || name.ends_with("_load") {
             parts.loads.push((step, at.translation.z, -at.translation.y));
@@ -261,8 +259,24 @@ fn find_parts(
             parts.fires.push(e);
         }
     }
-    muzzles.sort();
-    parts.muzzles = muzzles;
+    // where each muzzle is on what turns it, and each arm on the barrels
+    let Mount { head, barrels, arms, muzzles, .. } = &mut *mount;
+    let turning = [head.map(|h| h.0), barrels.map(|b| b.0)];
+    let rest = |e: Entity, arms: &[Entity]| {
+        let mut place = names.get(e).map_or(default(), |n| *n.1);
+        let up = parents.iter_ancestors(e).take_while(|p| *p != ready.entity && !turning.contains(&Some(*p)) && !arms.contains(p));
+        up.filter_map(|p| names.get(p).ok()).for_each(|(_, on)| place = *on * place);
+        place
+    };
+    for arm in arms.iter_mut() {
+        arm.rest = rest(arm.node, &[]);
+    }
+    let nodes: Vec<Entity> = arms.iter().map(|a| a.node).collect();
+    for m in muzzles.iter_mut() {
+        m.arm = parents.iter_ancestors(m.node).find_map(|p| nodes.iter().position(|a| *a == p));
+        m.rest = rest(m.node, &nodes);
+    }
+    muzzles.sort_by_key(|m| (m.step, m.number));
     parts.tubes.sort_by_key(|t| (t.step, t.number));
     for t in &mut parts.tubes {
         t.long = tips.get(&(t.step, t.number)).map_or(0.0, |tip| tip.distance(t.rest.translation));
@@ -306,6 +320,7 @@ fn furnish(mut commands: Commands, battle: Option<Res<Battle>>, mut shown: ResMu
                     OnField,
                     Turning(0.7),
                     Parts::default(),
+                    Mount::default(),
                     WorldAssetRoot(m.scene.clone()),
                     Transform::from_translation(world(map.reactor.centre(), 0.0)),
                 ))
@@ -347,12 +362,13 @@ fn towers(
         let at = world(t.at, height(map.cell(t.hex)));
         let Some(e) = shown.towers.get(&t.id) else {
             let Some(m) = models.get(t.kind.spec().id) else { continue };
-            let view = TowerView { level: 0, yaw: yaw(t.way), kick: 0.0, age: 0.0, muzzle: 0, turn: 0.0 };
+            let view = TowerView { level: 0, kick: 0.0, age: 0.0, turn: 0.0 };
             let e = commands
                 .spawn((
                     OnField,
                     view,
                     Parts::default(),
+                    Mount { yaw: yaw(t.way), ..default() },
                     WorldAssetRoot(m.scene.clone()),
                     Transform::from_translation(at).with_scale(Vec3::splat(0.01)),
                 ))
@@ -388,20 +404,7 @@ fn towers(
             }
         }
         let idle = b.paused || t.out > 0.0;
-        if !idle {
-            view.yaw = turn(view.yaw, yaw(t.way), dt * 9.0 * f32::from(b.speed));
-        }
         view.kick = (view.kick - dt * 5.0).max(0.0);
-        if let Some(e) = parts.head
-            && let Ok((mut head, _)) = nodes.get_mut(e)
-        {
-            head.rotation = Quat::from_rotation_y(view.yaw);
-        }
-        if let Some((e, rest)) = parts.barrels
-            && let Ok((mut barrels, _)) = nodes.get_mut(e)
-        {
-            barrels.translation = rest + barrels.rotation * Vec3::Z * view.kick * if t.kind == Tower::Minelayer { 0.18 } else { 0.09 };
-        }
         let quick = match t.kind {
             Tower::Pulse if t.stats.ending == Some(Ending::BulletStorm) => 0.6 + 9.0 * view.kick + 22.0 * t.heat,
             Tower::Flamer if !t.on.is_empty() => 7.0,
@@ -683,21 +686,27 @@ fn freeze(
     }
 }
 
-/// Where a shot is so many seconds after its last step. `start` is where it hung in its tower, and which way
+/// Where a shot is so many seconds after its last step. `start` is where it left its tower, and which way
 /// it pointed there.
-fn on_its_way(s: &Shot, start: Option<(Vec3, Vec3)>, ahead: f32) -> Vec3 {
+pub(crate) fn on_its_way(s: &Shot, start: Option<(Vec3, Vec3)>, ahead: f32) -> Vec3 {
     let whole = s.from.distance(s.goal);
+    // (its first step is already behind it)
+    let first = |flown: f32| (flown - DT + ahead).max(0.0);
     let (way, age, speed, turned) = if s.kind == ShotKind::Rocket {
         let flown = (s.flown + 2.0 * ahead).min(1.0);
         let high = if s.high { HIGH } else { 0.15 };
         let up = 0.6 + (high - 0.6) * flown + 0.5 * (flown * PI).sin();
-        // (its first step is already behind it)
-        let age = (s.flown / 2.0 - DT + ahead).max(0.0);
+        let age = first(s.flown / 2.0);
         (world(s.at + (s.goal - s.at).unit() * (5.5 * ahead), up), age, 5.5, 5.5 * age / (0.75 * whole).clamp(0.5, 2.0))
     } else {
+        let age = first(s.flown * s.time);
+        if s.kind == ShotKind::Glob {
+            let from = start.map_or(world(s.from, 0.6), |f| f.0);
+            return aim::lob(from, world(s.goal, 0.05), (age / (s.time - DT)).min(1.0));
+        }
         let flown = (s.flown + ahead / s.time).min(1.0);
         let up = 0.6 * (1.0 - flown) + (flown * PI).sin() * (0.7 + whole * 0.32);
-        (world(s.from.lerp(s.goal, flown), up), (s.flown * s.time - DT + ahead).max(0.0), 4.0, flown / 0.45)
+        (world(s.from.lerp(s.goal, flown), up), age, 4.0, flown / 0.45)
     };
     // out of the tube the way it points, and from there to where it is going
     let Some((from, out)) = start else { return way };
@@ -712,9 +721,9 @@ fn others(
     mut shown: ResMut<Shown>,
     models: Res<Models>,
     mut places: Query<&mut Transform, (Without<TowerView>, Without<CreatureView>)>,
-    mut towers: Query<(&mut TowerView, &mut Parts)>,
+    mut towers: Query<(&mut TowerView, &mut Parts, &mut Mount)>,
+    guns: Query<&Mount, Without<TowerView>>,
     mut hung: Query<&mut Visibility>,
-    spots: Query<&GlobalTransform>,
     mut fx: ResMut<Effects>,
     mut sounds: ResMut<Sounds>,
     time: Res<Time>,
@@ -729,7 +738,7 @@ fn others(
         let tower = sim.tower(s.tower).zip(shown.towers.get(&s.tower).copied());
         let mut tower = tower.and_then(|(t, e)| Some((t, towers.get_mut(e).ok()?)));
         if !shown.flights.contains_key(&s.id)
-            && let Some((t, (_, parts))) = &mut tower
+            && let Some((t, (_, parts, _))) = &mut tower
         {
             let given = parts.given;
             let (tubes, ..) = parts.tubes(t.level, t.form);
@@ -757,12 +766,13 @@ fn others(
             && f.start.is_none()
         {
             // now it goes
-            let spot = spots.get(f.tube).map_or(Transform::from_translation(world(s.from, 0.6)), |g| g.compute_transform());
+            let hung_there = tower.as_ref().and_then(|(_, (_, parts, _))| parts.tubes.iter().find(|t| t.node == f.tube));
+            let spot = hung_there.map_or(Transform::from_translation(world(s.from, 0.6)), |t| t.now);
             f.start = Some(spot.with_scale(Vec3::ONE));
             if let Ok(mut v) = hung.get_mut(f.tube) {
                 *v = Visibility::Hidden;
             }
-            if let Some((t, (view, parts))) = &mut tower {
+            if let Some((t, (view, parts, _))) = &mut tower {
                 view.kick = view.kick.max(0.6);
                 // (a tower that became better meanwhile has other tubes)
                 if let Some(tube) = parts.tubes(t.level, t.form).0.iter_mut().find(|t| t.node == f.tube) {
@@ -778,6 +788,12 @@ fn others(
             }
         }
         let flight = flight.and_then(|f| Some((f.start?, f.long / 2.0)));
+        if flight.is_none() && !shown.starts.contains_key(&s.id) {
+            // it has just left a muzzle
+            let left = tower.as_ref().and_then(|(_, (_, _, mount))| mount.fired.last().map(|f| mount.muzzles[f.muzzle].now));
+            let start = left.map_or((world(s.from, 0.6), Vec3::Y), |m| (m.translation, *m.forward()));
+            shown.starts.insert(s.id, start);
+        }
         let start = flight.map(|(hung, half)| (hung.translation + hung.forward() * half, *hung.forward()));
         let at = on_its_way(s, start, ahead);
         // it looks where it goes, but takes a moment to turn there
@@ -798,10 +814,30 @@ fn others(
         }
     }
     shown.flights.retain(|id, _| sim.shots.iter().any(|s| s.id == *id));
+    shown.starts.retain(|id, _| sim.shots.iter().any(|s| s.id == *id) || sim.mines.iter().any(|m| m.id == *id));
     for m in &sim.mines {
-        let t = 1.0 - (m.arming / 0.6).clamp(0.0, 1.0);
         let low = height(sim.setup.map.cell(game3_sim::hex::Hex::at(m.at)));
-        let at = world(m.from.lerp(m.at, t), low + (t * PI).sin() * 0.8 + 0.5 * (1.0 - t));
+        let lies = world(m.at, low);
+        if m.from == m.at && !shown.starts.contains_key(&m.id) {
+            // a bomb that fell there and stays
+            shown.starts.insert(m.id, (lies, Vec3::Y));
+        }
+        if !shown.starts.contains_key(&m.id) {
+            if m.arming > FLIES {
+                continue; // it is still on its slip, which turns there
+            }
+            let tower = shown.towers.get(&m.tower).and_then(|e| towers.get_mut(*e).ok()).zip(sim.tower(m.tower));
+            let left = tower.and_then(|((mut view, _, mut mount), t)| {
+                view.kick = 1.0;
+                let from = mount.next(t).map(|m| (m.now.translation, *m.now.forward()));
+                mount.turn += 1;
+                from
+            });
+            shown.starts.insert(m.id, left.unwrap_or((world(m.from, 0.5), Vec3::Y)));
+        }
+        let from = shown.starts[&m.id].0;
+        let t = 1.0 - (m.arming / FLIES).clamp(0.0, 1.0);
+        let at = from.lerp(lies, t) + Vec3::Y * (t * PI).sin() * 0.6 * from.distance(lies).min(1.0);
         seen.push((m.id, "mine", Transform::from_translation(at).with_rotation(Quat::from_rotation_y(m.id as f32 + (1.0 - t) * 6.0))));
     }
     for d in &sim.drones {
@@ -809,14 +845,21 @@ fn others(
         let up = if d.target.is_some() { 1.1 } else { 0.75 } + (time.elapsed_secs() * 3.0 + d.id as f32).sin() * 0.03;
         let old = shown.others.get(&d.id).and_then(|e| places.get(*e).ok()).map_or(up, |t| t.translation.y);
         let up = old + (up - old) * (dt * 4.0).min(1.0);
-        let look = Quat::from_rotation_y(yaw(b.way(d.id, d.way))) * Quat::from_rotation_x(-0.18);
-        seen.push((d.id, "drone", Transform::from_translation(world(at, up)).with_rotation(look)));
-        if d.shot
-            && !b.paused
-            && let Some(c) = d.target.and_then(|id| sim.creatures.iter().find(|c| c.id == id))
-        {
-            let to = world(b.at(c.id, c.at), if c.spec().flies { HIGH } else { 0.15 });
-            fire::drones::fires(&mut fx, d, world(at, up), to);
+        let goal = d.target.and_then(|id| sim.creatures.iter().find(|c| c.id == id));
+        let goal = goal.map(|c| world(b.at(c.id, c.at), if c.spec().flies { HIGH } else { 0.15 }));
+        let mut place = Transform::from_translation(world(at, up));
+        // its nose is on its target, all the more when it fires
+        let to = (goal.unwrap_or(place.translation) - place.translation).normalize_or(Vec3::ZERO);
+        let (left, down) = if goal.is_some() { (f32::atan2(-to.x, -to.z), to.y.asin()) } else { (yaw(b.way(d.id, d.way)), -0.18) };
+        let look = Quat::from_rotation_y(left) * Quat::from_rotation_x(down);
+        let old = shown.others.get(&d.id).copied();
+        let was = old.and_then(|e| places.get(e).ok()).map_or(look, |t| t.rotation);
+        let fires = d.shot && !b.paused;
+        place.rotation = if fires { look } else { was.slerp(look, 1.0 - (-12.0 * b.passes(dt)).exp()) };
+        seen.push((d.id, "drone", place));
+        if fires && let Some(to) = goal {
+            let gun = old.and_then(|e| guns.get(e).ok()).and_then(|g| g.muzzles.first());
+            fire::drones::fires(&mut fx, d, place.transform_point(gun.map_or(Vec3::ZERO, |m| m.rest.translation)), to);
             sounds.play("drone");
         }
     }
@@ -835,7 +878,7 @@ fn others(
                     e.insert(WorldAssetRoot(m.scene.clone()));
                 }
                 if *name == "drone" {
-                    e.insert((Turning(38.0), Parts::default())).observe(find_parts);
+                    e.insert((Turning(38.0), Parts::default(), Mount::default())).observe(find_parts);
                 }
                 let e = e.id();
                 shown.others.insert(*id, e);
@@ -870,8 +913,7 @@ const HORN: f32 = 3.0;
 fn events(
     battle: Option<ResMut<Battle>>,
     shown: Res<Shown>,
-    mut views: Query<(&mut TowerView, &Parts)>,
-    spots: Query<&GlobalTransform>,
+    mut views: Query<(&mut TowerView, &Mount)>,
     mut fx: ResMut<Effects>,
     mut sounds: ResMut<Sounds>,
 ) {
@@ -882,15 +924,16 @@ fn events(
             sounds.play(name);
         }
     };
+    let mut fired: HashMap<u32, usize> = HashMap::new();
     for event in b.events.clone() {
         let mut muzzle = |tower: u32| {
             let t = b.sim.tower(tower)?;
-            let from = shown.towers.get(&tower).and_then(|e| views.get_mut(*e).ok()).and_then(|(mut v, p)| {
-                v.kick = 1.0;
-                v.muzzle += 1;
-                let n = p.muzzles(t.level, t.form).count().max(1);
-                let m = p.muzzles(t.level, t.form).nth(v.muzzle % n)?;
-                spots.get(m).ok().map(|g| g.translation())
+            let from = shown.towers.get(&tower).and_then(|e| views.get_mut(*e).ok()).and_then(|(mut v, mount)| {
+                // (what a minelayer throws leaves it later)
+                v.kick = if t.kind == Tower::Minelayer { v.kick } else { 1.0 };
+                let n = fired.entry(tower).or_default();
+                *n += 1;
+                Some(mount.fired.get(*n - 1)?.from)
             });
             Some((t, from.unwrap_or(world(t.at, 0.6))))
         };
@@ -1114,8 +1157,7 @@ fn events(
 fn draw(
     battle: Option<Res<Battle>>,
     shown: Res<Shown>,
-    views: Query<&Parts, With<TowerView>>,
-    spots: Query<&GlobalTransform>,
+    views: Query<&Mount>,
     mut canvas: ResMut<Canvas>,
     mut fx: ResMut<Effects>,
     mut sounds: ResMut<Sounds>,
@@ -1202,11 +1244,7 @@ fn draw(
             canvas.hex(true, at + Vec3::Y * 0.10, 0.44 + 0.12 * t.out.min(2.5), 0.07, theirs * blink);
             continue;
         }
-        let muzzles = shown
-            .towers
-            .get(&t.id)
-            .and_then(|e| views.get(*e).ok())
-            .map_or(vec![], |p| p.muzzles(t.level, t.form).filter_map(|m| spots.get(m).ok()).map(|g| g.translation()).collect());
+        let muzzles = shown.towers.get(&t.id).and_then(|e| views.get(*e).ok()).map_or(vec![], |m| m.mouths(t));
         let mut stage = fire::Stage { b: &b, t, at, muzzles, now, dt, going, canvas: &mut canvas, fx: &mut fx, sounds: &mut sounds };
         match t.kind {
             Tower::Laser => fire::laser::burns(&mut stage),
@@ -1245,13 +1283,11 @@ fn draw(
 
     // what is still in the air when it is all over is not left hanging there
     for s in sim.shots.iter().filter(|s| s.kind != ShotKind::Rocket && sim.phase == Phase::Fighting) {
-        canvas.pool(false, world(s.at, 0.02), 0.13, LinearRgba::new(0.0, 0.0, 0.0, 0.4));
+        let at = on_its_way(s, shown.starts.get(&s.id).copied(), b.part * DT);
+        canvas.pool(false, at.with_y(0.02), 0.13, LinearRgba::new(0.0, 0.0, 0.0, 0.4));
         if shown.flights.contains_key(&s.id) {
             continue;
         }
-        let far = s.from.distance(s.goal);
-        let up = 0.6 * (1.0 - s.flown) + (s.flown * PI).sin() * (0.7 + far * 0.32);
-        let at = world(s.at, up);
         fire::flies(&mut canvas, &mut fx, s, at, dt, going);
     }
     for m in sim.mines.iter().filter(|m| m.arming <= 0.0) {
@@ -1354,6 +1390,8 @@ fn draw(
 pub fn plugin(app: &mut App) {
     app.init_resource::<Shown>().add_systems(
         Update,
-        (furnish, towers, turning, creatures.before(Dead), dress::wear, freeze, others, events, draw.after(Dead)).chain().after(Advance),
+        (furnish, towers, aim::turns, aim::finds, turning, creatures.before(Dead), dress::wear, freeze, others, events, draw.after(Dead))
+            .chain()
+            .after(Advance),
     );
 }

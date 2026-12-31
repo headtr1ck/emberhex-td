@@ -3,6 +3,7 @@
 // what a system needs, it gets as arguments: that makes them many
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
+mod aim;
 mod battle;
 mod bloom;
 mod board;

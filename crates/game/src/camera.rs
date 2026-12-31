@@ -20,7 +20,7 @@ use crate::effects::Effects;
 use crate::save::Progress;
 
 const FOV: f32 = 26.0;
-const PITCH: f32 = 65.0;
+pub const PITCH: f32 = 65.0;
 /// What the bars at the top and the bottom take of the screen, in units of the interface.
 const TOP: f32 = 132.0;
 const BOTTOM: f32 = 96.0;
@@ -36,10 +36,10 @@ const COARSE: u32 = 880;
 /// Shows the small picture on the whole screen, and the camera that sees this and the interface.
 #[derive(Component)]
 struct Enlarged;
-/// Put this in to look at one place from close by, from the side the camera is always on: where, and from
-/// how far. Only scripts do.
+/// Put this in to look at one place from close by, from the side the camera is always on: where, from
+/// how far, and how many degrees down. Only scripts do.
 #[derive(Resource)]
-pub struct Near(pub Vec3, pub f32);
+pub struct Near(pub Vec3, pub f32, pub f32);
 
 #[derive(Component)]
 struct Key;
@@ -228,7 +228,7 @@ fn place(
         let eye = last.1 + Vec3::new(t.sin() * 13.0, 11.5, t.cos() * 13.0);
         Transform::from_translation(eye).looking_at(last.1, Vec3::Y)
     } else if let Some(near) = near {
-        let look = Quat::from_rotation_x(-PITCH.to_radians());
+        let look = Quat::from_rotation_x(-near.2.to_radians());
         Transform::from_translation(near.0 - look * Vec3::NEG_Z * near.1).with_rotation(look)
     } else {
         overview(size, scale.0, &b.sim.setup.map, progress.equipped().powers.iter().any(|p| *p > 0))
