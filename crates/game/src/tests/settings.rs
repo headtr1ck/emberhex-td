@@ -1,0 +1,71 @@
+use super::game::*;
+use crate::save::{Progress, Settings};
+use crate::ui::{Act, Screen, Setting};
+
+fn settings(progress: &Progress) -> Game {
+    let mut g = Game::with(progress);
+    g.tap(Act::Go(Screen::Settings));
+    g
+}
+
+#[test]
+fn every_switch_goes_over_and_back() {
+    let mut g = settings(&Progress::default());
+    let all = [Setting::Glow, Setting::Shadows, Setting::Smooth, Setting::Shake, Setting::Fps];
+    let now = |g: &Game| {
+        let s = g.saved().settings;
+        [s.glow, s.shadows, s.smooth, s.shake, s.fps]
+    };
+    let was = now(&g);
+    for what in all {
+        g.find(Act::Set(what, 0));
+    }
+    assert_eq!(now(&g), was.map(|on| !on));
+    for what in all {
+        g.find(Act::Set(what, 0));
+    }
+    assert_eq!(now(&g), was);
+}
+
+#[test]
+fn music_and_sounds_go_from_nothing_to_ten() {
+    let mut g = settings(&Progress { settings: Settings { music: 9, sound: 1, ..Default::default() }, ..Default::default() });
+    (0..3).for_each(|_| g.tap(Act::Set(Setting::Music, 1)));
+    (0..3).for_each(|_| g.tap(Act::Set(Setting::Sound, -1)));
+    assert_eq!((g.saved().settings.music, g.saved().settings.sound), (10, 0));
+}
+
+#[test]
+fn a_new_look_has_to_prove_that_it_works() {
+    let mut g = settings(&Progress { settings: Settings { proven: true, ..Default::default() }, ..Default::default() });
+    assert!(!g.saved().settings.trying);
+    g.tap(Act::Set(Setting::Glow, 0));
+    assert!(g.saved().settings.trying);
+    g.seconds(4.5);
+    assert!(!g.saved().settings.trying && g.saved().settings.proven);
+}
+
+#[test]
+fn the_very_first_look_has_to_prove_itself_as_well() {
+    let mut g = Game::new();
+    assert!(g.saved().settings.trying);
+    g.seconds(4.5);
+    assert!(!g.saved().settings.trying && g.saved().settings.proven);
+}
+
+#[test]
+fn a_look_that_made_the_game_fall_over_is_gone_at_the_next_start() {
+    let bad = Settings { glow: true, shadows: true, smooth: true, trying: true, proven: true, ..Default::default() };
+    let g = Game::with(&Progress { settings: bad, ..Default::default() });
+    let s = g.saved().settings;
+    assert!(!s.glow && !s.shadows && !s.smooth && !s.trying);
+}
+
+#[test]
+fn frames_are_counted_when_asked_for() {
+    let mut g = settings(&Progress::default());
+    assert!(!g.words().contains(" FPS\n") && !g.words().ends_with(" FPS"));
+    g.find(Act::Set(Setting::Fps, 0));
+    g.seconds(1.1);
+    assert!(g.words().contains("60 FPS"), "{}", g.words());
+}

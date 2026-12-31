@@ -3,5 +3,20 @@
 //! Each test is meant to have a process of its own (`cargo nextest run`): the engine keeps some things
 //! once for a process, and so does the place of the save file.
 
+mod archive;
+mod battle;
+mod briefing;
+mod device;
+mod ends;
+mod field;
 mod game;
 mod menus;
+mod places;
+mod powers;
+mod save;
+mod script;
+mod settings;
+mod shown;
+mod sound;
+mod story;
+mod workshop;

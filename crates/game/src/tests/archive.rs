@@ -1,0 +1,91 @@
+use bevy::prelude::KeyCode;
+use game3_sim::kinds::{ENEMIES, Enemy};
+use game3_sim::levels::LEVELS;
+
+use super::game::*;
+use crate::save::Progress;
+use crate::story::{NOTES, enough, lore};
+use crate::ui::{Act, Screen};
+
+fn archive(progress: &Progress) -> Game {
+    let mut g = Game::with(progress);
+    g.tap(Act::Go(Screen::Archive));
+    g
+}
+
+#[test]
+fn the_archive_is_empty_at_first() {
+    let mut g = archive(&Progress::default());
+    assert!(g.words().contains("What is said over the radio is kept here."), "{}", g.words());
+}
+
+#[test]
+fn a_talk_that_was_missed_is_new_until_it_is_heard() {
+    let mut g = archive(&Progress { heard: Default::default(), ..veteran(1) });
+    assert!(g.words().contains("NEW"), "{}", g.words());
+    let first = crate::story::before(0).unwrap();
+    g.tap(Act::Replay(first));
+    assert_eq!(g.screen(), Screen::Story);
+    g.tap(Act::Skip);
+    assert_eq!(g.screen(), Screen::Archive);
+    assert!(g.saved().heard.contains(&first));
+}
+
+#[test]
+fn every_talk_can_be_heard_again() {
+    let mut g = archive(&veteran(LEVELS.len()));
+    for (n, note) in NOTES.iter().enumerate() {
+        g.find(Act::Replay(n));
+        assert_eq!(g.screen(), Screen::Story, "{}", note.title);
+        assert!(g.words().contains(note.title));
+        // (some of them to the end)
+        let lines = if n % 6 == 0 { note.lines.len() } else { 1 };
+        (1..lines).for_each(|_| g.tap(Act::Hear));
+        assert_eq!(g.screen(), Screen::Story, "{}", note.title);
+        g.key(KeyCode::Escape);
+        assert_eq!(g.screen(), Screen::Archive, "{}", note.title);
+    }
+}
+
+#[test]
+fn every_creature_can_be_read_about() {
+    let mut progress = veteran(LEVELS.len());
+    progress.kills.insert(Enemy::Crawler.spec().id.into(), enough(Enemy::Crawler));
+    progress.kills.insert(Enemy::Hollow.spec().id.into(), enough(Enemy::Hollow));
+    let mut g = archive(&progress);
+    g.tap(Act::Shelf(false));
+    assert!(g.words().contains(&format!("{0} of {0} met", ENEMIES.len())), "{}", g.words());
+    for e in ENEMIES {
+        g.find(Act::ShowEnemy(e));
+        let words = g.words();
+        let (seen, found) = lore(e);
+        assert!(words.contains(e.spec().about) && words.contains(seen), "{words}");
+        assert_eq!(words.contains(found), matches!(e, Enemy::Crawler | Enemy::Hollow), "{words}");
+        g.press("CLOSE");
+    }
+}
+
+#[test]
+fn whoever_was_not_met_has_no_name() {
+    let mut g = archive(&veteran(1));
+    g.tap(Act::Shelf(false));
+    assert!(g.words().contains("Not met yet"), "{}", g.words());
+    assert!(!g.words().contains(Enemy::Titan.spec().name), "{}", g.words());
+}
+
+#[test]
+fn a_list_is_drawn_with_the_finger_and_turned_with_the_wheel() {
+    let mut g = archive(&veteran(LEVELS.len()));
+    let first = crate::story::before(0).unwrap();
+    let height = |g: &mut Game| g.place(Act::Replay(first)).unwrap().y;
+    let was = height(&mut g);
+    g.drag((200.0, 600.0).into(), (200.0, 400.0).into());
+    assert_eq!(g.screen(), Screen::Archive, "a drag is not a tap");
+    let drawn = height(&mut g);
+    assert!(drawn < was - 100.0, "{was} {drawn}");
+    g.point((200.0, 500.0).into());
+    g.wheel(-2.0);
+    assert!(height(&mut g) < drawn - 50.0);
+    g.wheel(100.0);
+    assert!((height(&mut g) - was).abs() < 1.0, "it stops at its top");
+}

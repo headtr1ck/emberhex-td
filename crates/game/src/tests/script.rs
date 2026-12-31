@@ -1,0 +1,66 @@
+use bevy::prelude::*;
+use game3_sim::kinds::Tower;
+use game3_sim::sim::Phase;
+
+use super::game::*;
+use crate::battle::Battle;
+use crate::save::Progress;
+use crate::ui::Screen;
+
+fn told(script: &str, progress: &Progress) -> Game {
+    set("GAME3_SCRIPT", script);
+    set("GAME3_FAST", "1");
+    Game::with(progress)
+}
+
+fn fighting(g: &mut Game) -> bool {
+    g.screen() == Screen::Battle && g.get::<Battle>().demo.is_none()
+}
+
+#[test]
+fn a_script_touches_what_it_is_told_to() {
+    // to the level map and there onto the first sector's first hexagon, by hand; then it leaves
+    let mut g =
+        told("wait 0.2; press 10 300; move 20 310; release 20 310; won 2; cinders 77; fps; dance; tap 60 860; wait 0.2; quit", &veteran(0));
+    g.until("the end", |g| g.ended.is_some());
+    assert_eq!(g.ended, Some(AppExit::Success));
+    assert_eq!((g.get::<Progress>().won(), g.get::<Progress>().cinders), (2, 77));
+}
+
+#[test]
+fn a_script_builds_and_fights() {
+    let script = "level 1; wait 0.3; give 1000; put mortar 4 2 4 1; put nothing 4 3 1 0; hex 5 2; wait 0.3; bot 20; charged; slow 0.5; shot nowhere.png; wait 0.1; fps";
+    let mut g = told(script, &veteran(5));
+    g.until("the level", fighting);
+    g.until("the slow", |g| g.get::<Time<Virtual>>().relative_speed() == 0.5);
+    let sim = &g.get::<Battle>().sim;
+    assert_eq!(sim.phase, Phase::Fighting);
+    let mortar = sim.towers.iter().find(|t| t.kind == Tower::Mortar).unwrap();
+    assert_eq!((mortar.level, mortar.form), (4, 1));
+    assert_eq!(sim.charge, [0.0; 4]);
+    g.seconds(1.0);
+}
+
+#[test]
+fn a_script_sends_whom_it_wants() {
+    let mut g = told("endless 3; wait 0.3; row 0 3 0.1 4 2 0.1; wait 0.5; kill 3 1", &veteran(5));
+    g.until("the level", fighting);
+    assert_eq!(g.get::<Battle>().record, Some(0));
+    g.until("one is dead", |g| g.get::<Battle>().sim.killed == 1);
+    assert_eq!(g.get::<Battle>().sim.creatures.len(), 4);
+}
+
+#[test]
+fn a_script_shows_them_all_one_after_the_other() {
+    let mut g = told("level 3; wait 0.3; parade 0.1", &veteran(5));
+    g.until("the level", fighting);
+    g.until("the parade", |g| g.get::<Battle>().sim.creatures.len() > 15);
+}
+
+#[test]
+fn a_crowd_comes_that_nobody_can_stop() {
+    let mut g = told("level 1; wait 0.3; crowd 30", &veteran(5));
+    g.until("the crowd", |g| fighting(g) && g.get::<Battle>().sim.creatures.len() > 10);
+    let sim = &g.get::<Battle>().sim;
+    assert_eq!((sim.phase, sim.lost()), (Phase::Fighting, 0));
+}
