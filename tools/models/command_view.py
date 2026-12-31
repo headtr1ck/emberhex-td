@@ -510,7 +510,7 @@ def make_view(quick=False):
         scene.collection.objects.link(o)
 
     # from the right and a little from behind the planet, low: long shadows, bright edges
-    sun((1.0, 0.34, 0.36), (1.0, 0.72, 0.52), 9.0, 1.5)
+    sun((1.0, 0.02, 0.36), (1.0, 0.72, 0.52), 9.0, 1.5)
     sun((-0.7, -0.6, 0.6), (0.35, 0.45, 1.0), 0.35, 20)
     ground()
     planet()

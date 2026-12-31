@@ -12,6 +12,7 @@ from kit import ROOT
 from mathutils import Matrix, Vector
 
 EYE = Vector((0, -2.9, 0.72))  # from where one looks at the table, as seen from its middle
+LAMP = Vector((-0.55, -0.35, 0.75)).normalized()  # and from where the bodies are lit, so that they have a shape
 
 
 def linear(code):
@@ -75,7 +76,7 @@ class Ink:
         for v in bm.verts:
             look = (EYE - v.co).normalized()
             rim = (1 - abs(v.normal.dot(look))) ** 1.4
-            lit = 0.34 + 0.75 * rim + 0.22 * max(0, v.normal.z)
+            lit = 0.13 + 0.80 * rim + 0.55 * max(0, v.normal.dot(LAMP)) ** 1.5
             tones.append((*[min(1, c * lit * bright + 0.35 * rim * rim) for c in colour], alpha[0] + (alpha[1] - alpha[0]) * min(1, rim + 0.25 * max(0, v.normal.z))))
         self.add([v.co.copy() for v in bm.verts], tones, [tuple(v.index for v in f.verts) for f in bm.faces])
 
@@ -189,20 +190,20 @@ def lance(root, moves):
         a = 2 * math.pi * (i + chance.uniform(-0.3, 0.3)) / 15
         r, long = chance.uniform(0.10, 0.13), chance.uniform(0.05, 0.105)
         out = Vector((math.cos(a), math.sin(a), 0))
-        lines.line([out * r + Vector((0, 0, 0.012)), out * (r + long * 0.75) + Vector((0, 0, 0.012 + long * 0.8))], 0.0022, white, fade=lambda k: 1 - 0.75 * k)
+        lines.line([out * r + Vector((0, 0, 0.012)), out * (r + long * 0.75) + Vector((0, 0, 0.012 + long * 0.8))], 0.0022, white, fade=lambda k: 1 - 0.35 * k)
     lines.object("lance_field", "glow", root)
     veil.object("lance_ground", "veil", root)
-    ship, over = Ink(), Vector((0, 0, 0.365))
+    ship, over = Ink(), Vector((0, 0, 0.248))
     from command_view import ship_parts
 
     for _, bm in ship_parts():
-        bm.transform(Matrix.Translation(over) @ Matrix.Rotation(math.radians(-16), 4, "Z") @ Matrix.Rotation(math.radians(20), 4, "X") @ Matrix.Scale(0.17, 4))
+        bm.transform(Matrix.Translation(over) @ Matrix.Rotation(math.radians(-16), 4, "Z") @ Matrix.Rotation(math.radians(20), 4, "X") @ Matrix.Scale(0.135, 4))
         ship.body(bm, cyan, 1.5, (0.5, 1.0))
     moves(ship.object("lance_ship", "ghost", root), lambda t: {"at": (0.004 * wave(t, 1), 0, 0.004 * wave(t, 2))})
     core, coat = Ink(), Ink()
-    core.tube(0.013, 0.010, 0.002, 0.325, white, 1, 1, 12)
-    coat.tube(0.034, 0.020, 0.002, 0.325, cyan, 0.62, 0.30, 20)
-    coat.tube(0.072, 0.034, 0.002, 0.29, cyan, 0.30, 0.0, 24)
+    core.tube(0.013, 0.010, 0.002, 0.222, white, 1, 1, 12)
+    coat.tube(0.034, 0.020, 0.002, 0.222, cyan, 0.62, 0.30, 20)
+    coat.tube(0.072, 0.034, 0.002, 0.20, cyan, 0.30, 0.0, 24)
     coat.ring(0.0, 0.17, 0.006, cyan, 0.75, 0.0)
 
     # it strikes twice in one round of the animation, and is never quite gone
@@ -291,7 +292,7 @@ def stasis(root, moves):
     moves(walker.object("stasis_walker", "ghost", root), comes)
 
 
-def bolt(ink, a, b, chance, colour, wide=0.0022, high=0.05, parts=9):
+def bolt(ink, a, b, chance, colour, wide=0.0036, high=0.045, parts=9):
     a, b = Vector(a), Vector(b)
     way = []
     for i in range(parts + 1):
@@ -308,7 +309,7 @@ def bolt(ink, a, b, chance, colour, wide=0.0022, high=0.05, parts=9):
 def surge(root, moves):
     """The reactor lets go, and lightning jumps from it to the towers round it."""
     gold, white = linear("ffc23c"), linear("fff6d8")
-    size = 0.150
+    size = 0.185
     lines, veil = Ink(), Ink()
     places = [p for p in hexes(1, size) if p != (0.0, 0.0)]
     field(lines, veil, 2, size, gold, lit=hexes(1, size), strong=0.45)
@@ -317,14 +318,14 @@ def surge(root, moves):
     lines.object("surge_field", "glow", root)
     veil.object("surge_ground", "veil", root)
     bodies = Ink()
-    bodies.body(model("reactor", 1500, None, 0, 0.135, (0, 0, 0.003)), gold, 1.3, (0.55, 1.0))
+    bodies.body(model("reactor", 1500, None, 0, 0.150, (0, 0, 0.003)), linear("ff8a10"), 1.35, (0.72, 1.0))
     kinds = ["tesla", "laser", "pulse", "cryo", "pulse", "tesla"]
     for i, at in enumerate(places):
         away = math.atan2(-at[0], at[1])
-        bodies.body(model(kinds[i], 560, None, away, 0.135, (*at, 0.003)), gold, 1.15, (0.45, 1.0))
+        bodies.body(model(kinds[i], 560, None, away, 0.150, (*at, 0.003)), linear("ff8a10"), 1.1, (0.62, 1.0))
     bodies.object("surge_towers", "ghost", root)
     chance = random.Random(21)
-    top = (0, 0, 0.185)
+    top = (0, 0, 0.205)
     # four bundles of lightning that take turns
     for n in range(4):
         ink, shine = Ink(), Ink()
@@ -343,9 +344,9 @@ def surge(root, moves):
         moves(shine.object(f"surge_shine_{n}", "veil", root), flash, sharp=True)
     heart = Ink()
     ball = bmesh.new()
-    bmesh.ops.create_icosphere(ball, subdivisions=2, radius=0.020)
+    bmesh.ops.create_icosphere(ball, subdivisions=2, radius=0.017)
     heart.add([v.co.copy() for v in ball.verts], [(*white, 1)] * len(ball.verts), [tuple(v.index for v in f.verts) for f in ball.faces])
-    moves(heart.object("surge_heart", "glow", root, (0, 0, 0.185)), lambda t: {"size": (1 + 0.22 * wave(t, 8) + 0.1 * wave(t, 23),) * 3})
+    moves(heart.object("surge_heart", "glow", root, (0, 0, 0.205)), lambda t: {"size": (1 + 0.22 * wave(t, 8) + 0.1 * wave(t, 23),) * 3})
     ring = Ink()
     ring.ring(0.86, 1.0, 0, gold, 0.0, 0.8, 60)
     moves(ring.object("surge_wave", "veil", root, (0, 0, 0.014)), lambda t: {"size": (0.05 + 0.31 * (t * 4 % 1),) * 2 + (1,)} if t * 4 % 1 < 0.97 else {"size": (0.001, 0.001, 1)})
@@ -396,7 +397,7 @@ def aegis(root, moves):
             if row == 3:
                 out = min(1.0, 1 - ease(0.02, 0.14, t) + ease(0.90, 1.0, t))
             out = min(1.0, max(0.0, out))
-            return {"at": (0, 0, 0.10 * out * (0.35 if row == 3 else 1.0)), "size": (1 + 0.30 * out,) * 3, "turn": (0.9 if row % 2 else -0.9) * out}
+            return {"at": (0, 0, 0.035 * out * (0.35 if row == 3 else 1.0)), "size": (1 + 0.13 * out,) * 3, "turn": (0.9 if row % 2 else -0.9) * out}
 
         moves(edges.object(f"aegis_edges_{row}", "glow", root), close)
         moves(plates.object(f"aegis_plates_{row}", "veil", root), close)

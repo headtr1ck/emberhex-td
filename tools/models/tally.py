@@ -24,6 +24,8 @@ EYE = Vector((0, 0, 1.62))
 RATE = 24
 COLOUR, PACK = 2048, 1024
 KEYS = ("open", "wide", "round", "smile", "blink", "brows", "sad")
+SHINING = ("voice", "light")
+VOICE = linear("35d0ff")  # its own colour
 body, face = [], []
 
 # ── the skeleton: where each part turns, and what it hangs from ──
@@ -81,7 +83,9 @@ def stuff(name, colour, other, worn, metal, rough, grain=7, scratches=0.0, dirt=
     dark = s.n.new("ShaderNodeAmbientOcclusion")
     dark.samples = 16
     dark.inputs["Distance"].default_value = 0.06
+    dark.only_local = True  # (what moves must leave no stain where it was)
     shade = dark.outputs["AO"]
+    shade = shade if dirt else s.remap(shade, 0, 1, 1, 1)
     tone = s.mix(s.math("MULTIPLY", s.remap(shade, 0.25, 0.9, 1, 0), dirt), tone, (0.022, 0.018, 0.016))
     rough_ = s.remap(s.noise(grain * 3, 5), 0.3, 0.7, rough - 0.08, rough + 0.12)
     if worn:
@@ -114,7 +118,8 @@ def stuff(name, colour, other, worn, metal, rough, grain=7, scratches=0.0, dirt=
 
 def materials():
     stuff("ceramic", (0.74, 0.73, 0.70), (0.66, 0.66, 0.655), (0.30, 0.30, 0.31), 0.0, 0.30, 5, 0.55, 0.65, (0.60, 0.53, 0.43))
-    stuff("lid", (0.36, 0.375, 0.40), (0.30, 0.315, 0.345), (0.62, 0.62, 0.62), 0.45, 0.36, 9, 0.4)
+    stuff("lid", (0.60, 0.605, 0.61), (0.53, 0.54, 0.555), (0.30, 0.31, 0.33), 0.0, 0.34, 9, 0.3, 0.0)
+    stuff("edge", (0.80, 0.50, 0.16), (0.66, 0.40, 0.12), None, 0.70, 0.30, 16, 0.0, 0.0)
     stuff("dark", (0.055, 0.062, 0.082), (0.034, 0.039, 0.056), (0.34, 0.35, 0.38), 0.55, 0.40, 9, 0.35)
     stuff("black", (0.012, 0.014, 0.020), (0.018, 0.020, 0.028), None, 0.1, 0.30, 9)
     stuff("steel", (0.44, 0.45, 0.48), (0.32, 0.33, 0.36), (0.72, 0.72, 0.74), 0.85, 0.30, 12, 0.3)
@@ -123,11 +128,13 @@ def materials():
     stuff("orange", (0.80, 0.22, 0.025), (0.62, 0.16, 0.02), (0.35, 0.35, 0.37), 0.1, 0.42, 14, 0.3)
     stuff("tape", (0.52, 0.45, 0.30), (0.42, 0.36, 0.24), None, 0.0, 0.85, 18)
     stuff("pencil", (0.10, 0.11, 0.16), (0.16, 0.17, 0.22), None, 0.0, 0.8, 60)
-    m = bpy.data.materials.new("light")
-    m.use_nodes = True
-    c = m.node_tree.nodes.new("ShaderNodeVertexColor")
-    c.layer_name = "Color"
-    m.node_tree.links.new(c.outputs[0], m.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
+    # `voice`: greys, which the game gives the colour of whoever speaks through it; `light`: white, whoever it is
+    for name in SHINING:
+        m = bpy.data.materials.new(name)
+        m.use_nodes = True
+        c = m.node_tree.nodes.new("ShaderNodeVertexColor")
+        c.layer_name = "Color"
+        m.node_tree.links.new(c.outputs[0], m.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
 
 
 def showing(what):
@@ -159,10 +166,9 @@ def part(bm, material, bone, smooth=True, at=None, into=None, bevel=0.0, tint=No
     bm.to_mesh(mesh)
     bm.free()
     mesh.materials.append(bpy.data.materials[material])
-    if tint:
-        paint = mesh.color_attributes.new("Color", "FLOAT_COLOR", "POINT")
-        for i, v in enumerate(mesh.vertices):
-            paint.data[i].color = (*tint(v.co), 1)
+    paint = mesh.color_attributes.new("Color", "FLOAT_COLOR", "POINT")
+    for i, v in enumerate(mesh.vertices):
+        paint.data[i].color = (*(tint(v.co) if tint else (1, 1, 1)), 1)
     o = bpy.data.objects.new(material, mesh)
     bpy.context.scene.collection.objects.link(o)
     names = bone if callable(bone) else (lambda p: {bone: 1.0})
@@ -245,30 +251,33 @@ def mask():
         p, normal = on(side * 0.082, 0.146, 0.001)
         part(rings([(-0.004, 0.0065), (0.004, 0.0065), (0.005, 0.005)], 10), "steel", "core", at=Matrix.Translation(p) @ normal.to_track_quat("Z", "Y").to_matrix().to_4x4())
 
-    # the slot its voice comes from, a gentle curve under the eye
-    bm = bmesh.new()
-    count = 16
-    rows = []
-    for w, lift in ((1.0, 0.0008), (0.93, 0.0030), (0.86, 0.0012)):
-        ring = []
-        for i in range(count + 1):
-            x = -0.074 + 0.148 * i / count
-            ring.append((x * (1 + 0.10 * (w - 0.86)), voice_line(x) - 0.0205 * w - 0.004 * (1 - w)))
-        for i in range(count + 1):
-            x = 0.074 - 0.148 * i / count
-            ring.append((x * (1 + 0.10 * (w - 0.86)), voice_line(x) + 0.0205 * w))
-        rows.append([on(x, z, lift)[0] for x, z in ring])
-    made = [[bm.verts.new(p) for p in row] for row in rows]
-    k = len(made[0])
-    for a, b in zip(made, made[1:]):
-        for i in range(k):
-            bm.faces.new((a[i], a[(i + 1) % k], b[(i + 1) % k], b[i]))
-    for i in range(count):
-        bm.faces.new((made[2][i], made[2][i + 1], made[2][k - 2 - i], made[2][k - 1 - i]))
-    for f in bm.faces:
-        if f.normal.y < 0:
-            f.normal_flip()
-    part(bm, "black", "core", keep=True)
+    # what its voice comes from: a row of slits under the eye, higher in the middle, each with a bar of light in it
+    count = 20
+    for b in range(BARS):
+        u = (b - (BARS - 1) / 2) / ((BARS - 1) / 2)
+        x0, half, high = u * SPREAD, 0.0066, slit(u)
+        z0 = voice_line(x0)
+        rows = []
+        for w, lift in ((0.0012, 0.0004), (0.0004, 0.0022), (-0.0010, 0.0004)):
+            ring = []
+            for i in range(count):
+                a = 2 * math.pi * (i + 0.5) / count
+                x, z = (half + w) * math.cos(a), (half + w) * math.sin(a)
+                ring.append(on(x0 + x, z0 + z + (high - half) * (1 if z > 0 else -1), lift)[0])
+            rows.append(ring)
+        for start, end, material in ((0, 2, "steel"), (2, 3, "black")):
+            bm = bmesh.new()
+            made = [[bm.verts.new(p) for p in ring] for ring in (rows[start : end + 1] if end < 3 else rows[2:])]
+            for a, c in zip(made, made[1:]):
+                for i in range(count):
+                    bm.faces.new((a[i], a[(i + 1) % count], c[(i + 1) % count], c[i]))
+            if material == "black":
+                bm.faces.new(made[-1])
+            for f in bm.faces:
+                f.normal_update()
+                if f.normal.y < 0:
+                    f.normal_flip()
+            part(bm, material, "core", keep=True)
 
     def ribbon(points, wide, material, lift=0.0012):
         """A flat band on the mask, for cracks and marks."""
@@ -303,10 +312,15 @@ def mask():
 
 def voice_line(x, curve=1.0):
     """The height of the middle of the bars below the eye: it curves up to the sides, like a mouth that is content."""
-    return -0.1575 + curve * 1.9 * x * x
+    return -0.1570 + curve * 2.0 * x * x
 
 
-BARS = 7
+BARS, SPREAD = 9, 0.068
+
+
+def slit(u):
+    """Half the height of a slit, u from -1 to 1 along the row."""
+    return 0.0118 + 0.0092 * (1 - u * u)
 
 
 def features(on):
@@ -314,11 +328,11 @@ def features(on):
     blocks = []  # what each piece does with a point: (object, {key: how(point) -> shift})
 
     def iris():
-        deep, blue, cyan, pale = linear("06213f"), linear("0a86e8"), linear("38d4ff"), linear("d6fbff")
+        deep, blue, cyan, pale = [(x, x, x) for x in (0.030, 0.30, 0.68, 1.0)]
         spokes = 72
         chance = random.Random(4)
         streak = [chance.uniform(0.70, 1.0) if i % 2 else chance.uniform(0.86, 1.12) for i in range(spokes)]
-        sections = [(0.1065, 0.052, deep, 0.6), (0.0985, 0.0470, blue, 0.75), (0.086, 0.0435, blue, 1.15), (0.070, 0.0415, cyan, 1.0), (0.056, 0.0405, cyan, 1.15), (0.0475, 0.0410, pale, 1.0), (0.0440, 0.0425, pale, 0.95), (0.0425, 0.0405, deep, 0.5), (0.034, 0.0385, (0.0, 0.004, 0.012), 1), (0.012, 0.0370, (0.0, 0.010, 0.026), 1)]
+        sections = [(0.1065, 0.052, deep, 0.6), (0.0985, 0.0470, blue, 0.75), (0.086, 0.0435, blue, 1.15), (0.070, 0.0415, cyan, 1.0), (0.056, 0.0405, cyan, 1.15), (0.0475, 0.0410, pale, 1.0), (0.0440, 0.0425, pale, 0.95), (0.0425, 0.0405, deep, 0.5), (0.034, 0.0385, (0.006,) * 3, 1), (0.012, 0.0370, (0.020,) * 3, 1)]
         bm = bmesh.new()
         rows, tones = [], {}
         for n, (r, y, colour, k) in enumerate(sections):
@@ -338,7 +352,7 @@ def features(on):
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
         if bm.faces[0].normal.y < 0:
             bmesh.ops.reverse_faces(bm, faces=bm.faces)
-        o = part(bm, "light", "iris", True, into=face, keep=True, tint=lambda p: tones[p.to_tuple(6)])
+        o = part(bm, "voice", "iris", True, into=face, keep=True, tint=lambda p: tones[p.to_tuple(6)])
 
         def ring(p, grow):
             """The dark in the middle and the bright ring round it grow or shrink, the outer edge stays."""
@@ -348,6 +362,17 @@ def features(on):
             return Vector((d.x * k, 0, d.z * k))
 
         blocks.append((o, {"open": lambda p: ring(p, 0.26), "round": lambda p: ring(p, -0.22), "brows": lambda p: ring(p, 0.10), "wide": lambda p: ring(p, 0.10), "smile": lambda p: ring(p, 0.12), "sad": lambda p: ring(p, 0.14)}))
+        # the edge of the dark is white-hot, whatever colour the rest has
+        bm = bmesh.new()
+        rows = [[bm.verts.new(EYE + Vector((r * math.cos(2 * math.pi * i / 48), y, r * math.sin(2 * math.pi * i / 48)))) for i in range(48)] for r, y in ((0.0482, 0.0420), (0.0462, 0.0432), (0.0438, 0.0428))]
+        for a, b in zip(rows, rows[1:]):
+            for i in range(48):
+                f = bm.faces.new((a[i], b[i], b[(i + 1) % 48], a[(i + 1) % 48]))
+                f.normal_update()
+                if f.normal.y < 0:
+                    f.normal_flip()
+        o = part(bm, "light", "iris", True, into=face, keep=True, tint=lambda p: (0.80, 0.93, 1.0))
+        blocks.append((o, blocks[-1][1]))
         # two glints, as on wet glass: they make it alive
         for x, z, r in ((-0.036, 0.042, 0.0150), (0.034, -0.034, 0.0065)):
             bm = bmesh.new()
@@ -441,8 +466,8 @@ def features(on):
         shifts = {s: {i: target(i, s) - rest[i] for i in order} for s in states}
         for e in edge_faces:
             e.material_index = 1
-        o = part(bm, "ceramic" if False else "lid", "core", True, into=face, keep=True)
-        o.data.materials.append(bpy.data.materials["brass"])
+        o = part(bm, "lid", "core", True, into=face, keep=True)
+        o.data.materials.append(bpy.data.materials["edge"])
         blocks.append((o, {s: shifts[s] for s in states}))
 
     def brow(side):
@@ -473,12 +498,12 @@ def features(on):
         blocks.append((o, {"brows": lambda p: swing(p, 0.030, 0.006, 0.003), "smile": lambda p: swing(p, 0.007, -0.004, 0.002), "sad": lambda p: swing(p, 0.004, 0.024, 0.004), "blink": lambda p: swing(p, -0.006, 0.0, 0.0), "round": lambda p: swing(p, 0.008, 0.0, 0.001)}))
 
     def bars():
-        glow = linear("6fe6ff")
+        glow = (1.0, 1.0, 1.0)
         for b in range(BARS):
             u = (b - (BARS - 1) / 2) / ((BARS - 1) / 2)
-            x0 = u * 0.057
-            half = 0.0058
-            high = 0.0050 + 0.0012 * (1 - u * u)
+            x0 = u * SPREAD
+            half = 0.0036
+            high = 0.0040 + 0.0035 * (1 - u * u)
             z0 = voice_line(x0)
             y = on(x0, z0)[0].y
             bm = bmesh.new()
@@ -488,7 +513,7 @@ def features(on):
             for i in range(4):
                 bm.faces.new((low[i], low[(i + 1) % 4], top[(i + 1) % 4], top[i]))
             bm.faces.new(top)
-            o = part(bm, "light", "core", False, into=face, tint=lambda p, y=y: glow if (p - EYE).y > y else [c * 0.45 for c in glow])
+            o = part(bm, "voice", "core", False, into=face, tint=lambda p, y=y: glow if (p - EYE).y > y else [c * 0.45 for c in glow])
 
             def tall(p, k, dx=0.0, dz=0.0, x0=x0, z0=z0, thin=0.0):
                 d = p - EYE
@@ -496,11 +521,11 @@ def features(on):
 
             middle = 1 - u * u
             blocks.append((o, {
-                "open": lambda p, m=middle, t=tall: t(p, 0.6 + 2.1 * m),
-                "wide": lambda p, m=middle, t=tall, u=u: t(p, 1.0 - 0.7 * m, u * 0.009, 0.0),
-                "round": lambda p, m=middle, t=tall, u=u: t(p, (2.0 if m > 0.8 else -0.35), -u * 0.019),
-                "smile": lambda p, t=tall, u=u: t(p, 0.15, u * 0.004, 0.0100 * (u * u - 0.35)),
-                "sad": lambda p, t=tall, u=u: t(p, -0.10, -u * 0.003, -0.0150 * (u * u - 0.35)),
+                "open": lambda p, m=middle, t=tall: t(p, (0.3 + 1.75 * m) if m > 0.2 else 0.9),
+                "wide": lambda p, m=middle, t=tall, u=u: t(p, 1.7 - 1.3 * m, 0.0, 0.0),
+                "round": lambda p, m=middle, t=tall, u=u: t(p, (1.75 if m > 0.6 else -0.45)),
+                "smile": lambda p, t=tall, u=u: t(p, 0.15, 0.0, 0.0085 * (u * u - 0.35)),
+                "sad": lambda p, t=tall, u=u: t(p, -0.10, 0.0, -0.0120 * (u * u - 0.35)),
                 "brows": lambda p, m=middle, t=tall: t(p, 0.25 * m),
             }))
 
@@ -538,7 +563,7 @@ def gimbals():
         long = i % 5 == 0
         a = Matrix.Translation(EYE) @ Matrix.Rotation(math.radians(6 * i), 4, "Y")
         if long:
-            part(box((0.0042, 0.004, 0.022), (0, behind + 0.0045, 0.316)), "light", "dial", False, a, tint=lambda p: linear("4fdcff"))
+            part(box((0.0042, 0.004, 0.022), (0, behind + 0.0045, 0.316)), "voice", "dial", False, a, tint=lambda p: (1.0, 1.0, 1.0))
         else:
             part(box((0.0022, 0.003, 0.012), (0, behind + 0.0040, 0.322)), "black", "dial", False, a)
     for i in range(3):
@@ -577,8 +602,8 @@ def abacus():
         frame.translation = EYE
         # two bars from corner to corner, the rod for the beads, a white cover on the outside
         for y in (-0.015, 0.015):
-            part(cable([(-0.16, y, INNER + 0.014), (0, y, INNER + 0.014), (0.16, y, INNER + 0.014)], 0.0068, 8, 1), "steel", "hoop", at=frame)
-        part(box((0.216, 0.052, 0.010), (0, 0, INNER + 0.029)), "ceramic" if s != 3 else "lid", "hoop", False, frame, bevel=0.004)
+            part(cable([(-0.16, y, INNER + 0.002), (0, y, INNER + 0.002), (0.16, y, INNER + 0.002)], 0.0075, 8, 1), "steel", "hoop", at=frame)
+        part(box((0.236, 0.050, 0.024), (0, 0, INNER + 0.0205)), "ceramic" if s != 3 else "lid", "hoop", False, frame, bevel=0.004)
         part(cable([(-0.150, 0, ROD), (0, 0, ROD), (0.150, 0, ROD)], 0.0042, 8, 1), "brass", "hoop", at=frame)
         for b in range(BEADS):
             x = bead_at(s, b, resting(s, b))
@@ -842,7 +867,7 @@ def paint(objects):
     bpy.ops.object.mode_set(mode="OBJECT")
     # what is lit by itself needs no place; the mask gets more than the rest
     for o in objects:
-        lit = {i for i, m in enumerate(o.data.materials) if m.name == "light"}
+        lit = {i for i, m in enumerate(o.data.materials) if m.name in SHINING}
         uv = o.data.uv_layers["bake"].data
         for p in o.data.polygons:
             if p.material_index in lit:
@@ -895,13 +920,15 @@ def paint(objects):
     l.new(split.outputs[1], shader.inputs["Roughness"])
     l.new(split.outputs[2], shader.inputs["Metallic"])
     m.use_backface_culling = True
-    bpy.data.materials["light"].use_backface_culling = True
+    for name in SHINING:
+        bpy.data.materials[name].use_backface_culling = True
     for o in objects:
-        lights = [i for i, each in enumerate(o.data.materials) if each.name == "light"]
-        which = [1 if p.material_index in lights else 0 for p in o.data.polygons]
+        names = [each.name for each in o.data.materials]
+        used = [n for n in SHINING if n in names]
+        which = [1 + used.index(names[p.material_index]) if names[p.material_index] in used else 0 for p in o.data.polygons]
         o.data.materials.clear()
-        o.data.materials.append(m)
-        o.data.materials.append(bpy.data.materials["light"])
+        for each in (m, *(bpy.data.materials[n] for n in used)):
+            o.data.materials.append(each)
         o.data.polygons.foreach_set("material_index", which)
 
 
@@ -911,8 +938,8 @@ def finish(path):
     about = json.loads(data[20 : 20 + size])
     for m in about["materials"]:
         m.pop("extensions", None)
-        if m["name"] == "light":
-            m["pbrMetallicRoughness"] = {"metallicFactor": 0, "roughnessFactor": 1}
+        if m["name"] in SHINING:
+            m["pbrMetallicRoughness"] = {"metallicFactor": 0, "roughnessFactor": 1} | ({"baseColorFactor": [*VOICE, 1]} if m["name"] == "voice" else {})
             m["extensions"] = {"KHR_materials_unlit": {}}
         else:
             m["occlusionTexture"] = {"index": m["pbrMetallicRoughness"]["metallicRoughnessTexture"]["index"]}
@@ -961,7 +988,7 @@ def main():
     animate(frame)
     print(triangles([hard]), "+", triangles([soft]), "triangles")
     out = ROOT / "assets/models/tally.glb"
-    bpy.ops.export_scene.gltf(filepath=str(out), export_format="GLB", export_image_format="JPEG", export_jpeg_quality=88, export_image_quality=88, export_animation_mode="ACTIONS", export_optimize_animation_size=True, export_vertex_color="ACTIVE", export_all_vertex_colors=False, export_morph_normal=False, export_try_sparse_sk=False)
+    bpy.ops.export_scene.gltf(filepath=str(out), export_format="GLB", export_image_format="JPEG", export_jpeg_quality=82, export_image_quality=82, export_animation_mode="ACTIONS", export_optimize_animation_size=True, export_vertex_color="ACTIVE", export_all_vertex_colors=False, export_morph_normal=False, export_try_sparse_sk=False)
     finish(out)
 
 

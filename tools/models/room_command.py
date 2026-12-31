@@ -24,10 +24,10 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 EYE, DOWN = Vector((0, -4.2, 1.72)), -13.0
-NEAR, NEAR_DOWN = Vector((0, -2.42, 1.70)), -10.5
+NEAR, NEAR_DOWN = Vector((0, -2.42, 1.74)), -10.5
 SEAT = Vector((0, -3.3, 0))  # what the consoles curve round
-TABLE = Vector((0, -1.3, 1.08))
-STAND = Vector((0, 0, 0))
+TABLE = Vector((0, -1.3, 1.05))
+STAND, HANGS = Vector((0, 0, 0)), Vector((0, 0, 0.05))  # where a person stands, and the floor below Tally
 SECONDS, RATE = 12, 24
 SIZE = 2048
 pieces = []
@@ -86,13 +86,15 @@ def materials():
     stuff("hull", (0.085, 0.105, 0.150), (0.050, 0.062, 0.095), (0.34, 0.36, 0.40), 0.35, 0.46, 5, seams=(0.44, 0.31))
     stuff("rib", (0.115, 0.135, 0.185), (0.070, 0.085, 0.125), (0.42, 0.43, 0.46), 0.4, 0.42, 4)
     stuff("dark", (0.030, 0.034, 0.048), (0.016, 0.019, 0.029), (0.20, 0.21, 0.24), 0.3, 0.42, 8)
-    stuff("desk", (0.060, 0.068, 0.092), (0.040, 0.046, 0.066), (0.30, 0.31, 0.34), 0.2, 0.38, 9)
+    stuff("desk", (0.022, 0.026, 0.044), (0.014, 0.017, 0.030), (0.20, 0.21, 0.25), 0.0, 0.60, 9)
     stuff("steel", (0.42, 0.43, 0.46), (0.28, 0.29, 0.32), (0.75, 0.75, 0.77), 0.9, 0.34, 12)
     stuff("brass", (0.72, 0.47, 0.17), (0.46, 0.28, 0.10), (0.95, 0.74, 0.40), 0.95, 0.30, 14)
     stuff("rubber", (0.016, 0.017, 0.021), (0.028, 0.028, 0.032), None, 0.0, 0.62, 20, relief=0.2)
     stuff("leather", (0.115, 0.045, 0.026), (0.060, 0.022, 0.014), (0.30, 0.165, 0.10), 0.0, 0.48, 9, relief=0.5, edge=0.02)
     stuff("white", (0.62, 0.63, 0.62), (0.48, 0.49, 0.50), (0.20, 0.21, 0.23), 0.0, 0.38, 6)
     stuff("yellow", (0.72, 0.36, 0.030), (0.52, 0.24, 0.02), (0.16, 0.16, 0.17), 0.0, 0.45, 8)
+    stuff("blue", (0.040, 0.105, 0.235), (0.024, 0.066, 0.160), (0.34, 0.36, 0.40), 0.1, 0.40, 5)
+    stuff("orange", (0.68, 0.190, 0.028), (0.48, 0.120, 0.018), (0.30, 0.29, 0.29), 0.0, 0.42, 6)
     stuff("red", (0.52, 0.045, 0.030), (0.34, 0.03, 0.02), (0.5, 0.3, 0.25), 0.0, 0.40, 8)
     stuff("paper", (0.78, 0.70, 0.46), (0.70, 0.62, 0.40), None, 0.0, 0.9, 5, dirt=0.2)
     stuff("ink", (0.05, 0.05, 0.10), None, None, 0.0, 0.9)
@@ -106,8 +108,9 @@ def materials():
     light_of("green", linear("5dff9a"), 3.0)
     light_of("alarm", linear("ff4a2c"), 4.0)
     light_of("lamp", linear("ffd9a0"), 14.0)
-    off = stuff("glass", (0.010, 0.014, 0.024), (0.016, 0.020, 0.034), None, 0.0, 0.10, 3, dirt=0.1)
-    off.set(rough=0.08)
+    off = stuff("glass", (0.006, 0.009, 0.018), (0.010, 0.014, 0.026), None, 0.0, 0.10, 3, dirt=0.1)
+    off.b.inputs["Specular IOR Level"].default_value = 0.06
+    off.set(rough=0.35)
     s = Shader("screen")
     t = s.n.new("ShaderNodeTexImage")
     t.image = screens()
@@ -410,21 +413,29 @@ def window():
             middle = (low + high) / 2
             towards = Vector((EYE.x, EYE.y, middle.z)) - middle
             towards.z = 0
-            along, out, across = beam(low - (high - low) * 0.04, high + (high - low) * 0.22, 0.135, 0.20, towards, ends=(1.15, 0.95))
+            along, out, across = beam(low - (high - low) * 0.04, high + (high - low) * 0.22, 0.175, 0.22, towards, ends=(1.15, 0.95))
             # an inner flange, lighter, with holes and bolts
-            beam(low + out * 0.115, high + (high - low) * 0.20 + out * 0.11, 0.058, 0.05, towards, "dark")
+            beam(low + out * 0.115, high + (high - low) * 0.20 + out * 0.11, 0.075, 0.06, towards, "blue")
             long = (high - low).length
             count = 11
             for k in range(count):
-                p = low + along * long * (k + 0.5) / count + out * 0.102
-                bolts([p + across * 0.048, p - across * 0.048], out, 0.0085)
+                p = low + along * long * (k + 0.5) / count + out * 0.112
+                bolts([p + across * 0.060, p - across * 0.060], out, 0.0100)
             # light in a groove along the side that looks to the middle
             inward = across * (-1 if across.x * side > 0 else 1)
-            beam(low + along * 0.25 + out * 0.03 + inward * 0.069, high + out * 0.03 + inward * 0.066, 0.012, 0.008, inward, "cyan" if i == 0 else "cyan_dim")
+            beam(low + along * 0.25 + out * 0.03 + inward * 0.092, high + out * 0.03 + inward * 0.086, 0.018, 0.010, inward, "cyan" if i == 0 else "cyan_dim")
             # stiffeners that go out to the glass
             for k in range(4):
                 p = low.lerp(high, 0.12 + 0.25 * k)
-                put(box((0.17, 0.05, 0.035), (0, 0, 0)), "rib", frame(p + out * 0.02, across, along))
+                put(box((0.23, 0.07, 0.05), (0, 0, 0), 0.9), "rib", frame(p + out * 0.02, across, along))
+        # a gusset in the upper corner of the middle pane, so that the opening has eight corners
+        low, high = posts[0]
+        a, b = low.lerp(high, 0.80), high + Vector((-side * 0.40, -0.02, 0.0))
+        beam(a, b, 0.12, 0.16, (0, -1, -0.2), "orange")
+        beam(a + Vector((0, -0.09, -0.01)), b + Vector((0, -0.09, -0.01)), 0.045, 0.03, (0, -1, -0.2), "rib")
+        bolts([a.lerp(b, k) + Vector((0, -0.088, 0)) for k in (0.12, 0.30, 0.70, 0.88)], (0, -1, -0.2), 0.010)
+        shape = [a, high, b]
+        plate([p + Vector((0, 0.03, 0)) for p in (shape if side < 0 else shape[::-1])], 0.03, "rib")
         for (a0, a1), (b0, b1) in zip(posts, posts[1:]):
             face = (Vector((0, -2.5, 1.5)) - (a0 + b1) / 2)
             beam(a0, b0, 0.16, 0.16, face)
@@ -499,7 +510,7 @@ def dashboard():
 
 
 PROFILE = [(2.42, 0.10), (2.30, 0.80), (2.335, 0.862), (2.73, 0.968), (2.86, 1.285), (2.80, 1.325), (2.83, 1.362), (3.04, 1.350), (3.10, 1.28), (3.02, 0.0)]
-SKIN = ["hull", "rubber", "desk", "dark", "rib", "rib", "rib", "rib", "hull"]
+SKIN = ["hull", "rubber", "desk", "dark", "blue", "blue", "blue", "blue", "hull"]
 START, END = 9.0, 128.0
 
 
@@ -538,7 +549,7 @@ def consoles():
         f = bm.faces.new([bm.verts.new(p) for p in shape])
         solid = bmesh.ops.extrude_face_region(bm, geom=[f])
         bmesh.ops.translate(bm, vec=inward * 0.035, verts=[v for v in solid["geom"] if isinstance(v, bmesh.types.BMVert)])
-        put(bm, "rib")
+        put(bm, "orange")
         bolts([SEAT + Vector((side * math.sin(math.radians(START)) * r, math.cos(math.radians(START)) * r, z)) + inward * 0.036 for r, z in ((2.90, 1.25), (2.97, 1.25), (2.78, 0.96), (2.97, 0.6))], inward, 0.010)
 
         # the upright: screens between columns of small things
@@ -649,7 +660,7 @@ def table():
 def overhead():
     """Panels over one's head, full of switches, and the cables that hang from them."""
     chance = random.Random(17)
-    a, b = Vector((0, -1.62, 2.150)), Vector((0, -2.62, 2.34))
+    a, b = Vector((0, -1.62, 2.110)), Vector((0, -2.62, 2.32))
     up = a - b
 
     def at(x, k, lift=0.0):
@@ -691,12 +702,32 @@ def overhead():
         beam((side * 0.62, a.y + 0.05, a.z + 0.07), (side * 0.60, 0.9, 2.86), 0.06, 0.08, (0, 0, -1))
         # cables, each hanging as it likes
         for n in range(6):
-            x0, x1 = side * chance.uniform(0.36, 0.62), side * chance.uniform(0.60, 0.95)
-            y1 = chance.uniform(0.2, 0.95)
-            drop = chance.uniform(0.02, 0.17)
-            mid = Vector(((x0 + x1) / 2, (a.y + y1) / 2, 2.38 - drop))
+            p = Vector((side * chance.uniform(0.40, 0.80), a.y + 0.10, a.z + 0.05))
+            q = Vector((side * chance.uniform(0.56, 1.05), chance.uniform(0.3, 1.0), 2.84))
+            sag = chance.uniform(0.10, 0.34)
+            way = [p.lerp(q, k / 8) - Vector((0, 0, sag * 4 * (k / 8) * (1 - k / 8))) for k in range(9)]
             r = chance.choice([0.007, 0.010, 0.014])
-            put(cable([(x0, a.y + 0.08, a.z + 0.06), Vector((x0, a.y + 0.3, a.z + 0.02 - drop * 0.4)), mid, (x1, y1 - 0.25, 2.55), (x1, y1, 2.85)], r, 7, 6), chance.choice(["rubber", "rubber", "dark", "yellow", "red"] if r < 0.012 else ["rubber", "rib"]), smooth=True)
+            put(cable(way, r, 7, 3), chance.choice(["rubber", "rubber", "dark", "yellow", "red"]) if r < 0.012 else "rubber", smooth=True)
+        # a rail to hold on to, that comes down to the console in front of the ribs, with a grip and a line of light
+        way = [(0.45, -1.60, 2.20), (0.475, -1.50, 2.02), (0.525, -1.28, 1.84), (0.585, -0.98, 1.62), (0.63, -0.70, 1.42), (0.64, -0.60, 1.30)]
+        way = [Vector((side * x, y, z)) for x, y, z in way]
+        put(cable(way, 0.026, 10, 6), "dark", smooth=True, dense=1.2)
+        put(cable([p + Vector((-side * 0.026, -0.012, 0)) for p in way], 0.0050, 6, 6), "cyan", smooth=True)
+        put(cable([way[2].lerp(way[3], k) for k in (0.0, 0.25, 0.5, 0.75, 1.0)], 0.0335, 12, 3), "orange", smooth=True, dense=1.2)
+        for q in (way[1], way[2].lerp(way[3], -0.10), way[3].lerp(way[4], 0.10), way[4]):
+            along = (way[3] - way[2]).normalized()
+            put(rings([(-0.014, 0.036), (0.014, 0.036)], 12), "steel", Matrix.Translation(q) @ along.to_track_quat("Z", "Y").to_matrix().to_4x4(), smooth=True, small=True)
+        # a small screen that hangs from the lip and is turned to the seat
+        spot = Vector((side * 0.585, -1.42, 1.955))
+        back = (EYE - spot).normalized()
+        right = Vector((0, 0, 1)).cross(back).normalized()
+        m = frame(spot, right, back.cross(right))
+        put(box((0.30, 0.205, 0.05), (0, 0, -0.027), 1.0), "blue", m)
+        put(box((0.27, 0.030, 0.030), (0, 0.115, -0.03)), "orange", m)
+        screen(m, 0.245, 0.150, 3 if side < 0 else 4)
+        for k in range(4):
+            button(m @ Matrix.Translation(((k - 1.5) * 0.022, -0.088, 0)), 0.012, ["gold", "cyan", "glass", "alarm"][k], 0.006)
+        beam(spot - back * 0.05, (side * 0.62, -1.55, 2.24), 0.035, 0.035, (0, -1, 0), "steel")
         # small lamps on the lip that light the consoles
         put(rings([(0, 0.035), (0.05, 0.028), (0.075, 0.012)], 14), "rib", Matrix.Translation((side * 0.98, a.y + 0.02, a.z - 0.075)), smooth=True)
         put(rings([(-0.004, 0.028), (0.002, 0.028)], 14), "lamp", Matrix.Translation((side * 0.98, a.y + 0.02, a.z - 0.075)))
@@ -762,12 +793,12 @@ def of_the_station():
     """What there is only in the station, where Tally is."""
     now["group"] = "only_station"
     # where Tally hangs from
-    put(rings([(0, 0.20), (0.05, 0.20), (0.07, 0.17), (0.10, 0.17)], 6), "rib", Matrix.Translation((0, 0.32, 2.80)))
-    put(rings([(0, 0.135), (0.02, 0.135)], 24), "brass", Matrix.Translation((0, 0.32, 2.785)), smooth=True)
-    beam((-0.72, 0.32, 2.88), (0.72, 0.32, 2.88), 0.16, 0.10, (0, 0, -1), "dark")
+    put(rings([(0, 0.20), (0.05, 0.20), (0.07, 0.17), (0.10, 0.17)], 6), "rib", Matrix.Translation((0, 0.32, 2.85)))
+    put(rings([(0, 0.135), (0.02, 0.135)], 24), "brass", Matrix.Translation((0, 0.32, 2.835)), smooth=True)
+    beam((-0.72, 0.32, 2.94), (0.72, 0.32, 2.94), 0.16, 0.10, (0, 0, -1), "dark")
     m = Matrix.Translation((TABLE.x, TABLE.y, TABLE.z - 0.0035)) @ Matrix.Rotation(math.radians(38), 4, "Z") @ Matrix.Translation((0, 0.468, 0))
     mug(m @ Matrix.Rotation(math.radians(-60), 4, "Z"), True)
-    plant(Matrix.Translation(on(-1, 13.0, 6, 0.45).translation))
+    plant(Matrix.Translation(on(-1, 10.3, 6, 0.30).translation))
     note(on(1, 11.4, 3, 0.80, 0.030), ["4012", "+ 1"], 0.12)
     now["group"] = "room"
 
@@ -799,19 +830,22 @@ def lights():
         o.location = at
         o.rotation_euler = (Vector(to) - Vector(at)).to_track_quat("-Z", "Y").to_euler()
         scene.collection.objects.link(o)
+        return o
 
     # the sun beside the giant, low and gold, through the right half of the window
-    area((6.4, 7.5, 4.6), (-0.5, -1.6, 1.0), 1.0, (1.0, 0.66, 0.36), 2600, 60)
+    area((6.4, 7.5, 4.6), (-0.5, -1.6, 1.0), 1.0, (1.0, 0.62, 0.30), 4200, 60)
     # the sky and the violet ground
-    area((0, 4.5, 3.4), (0, -2, 1.0), 5.0, (0.34, 0.40, 1.0), 260)
+    sky = area((0, 4.5, 3.4), (0, -2, 1.0), 5.0, (0.26, 0.32, 1.0), 150)
+    sky.visible_glossy = False  # (or the table and the desks shine like water, with words lying over them)
+    area((0, 3.4, 5.0), (0, -1.6, 1.0), 1.4, (0.30, 0.38, 1.0), 26)
     area((0, 3.4, -1.6), (0, -0.6, 1.8), 3.0, (1.0, 0.30, 0.08), 90)
     # from behind the seat, so that what faces one is not black
-    area((-1.2, -5.6, 2.6), (0.2, -0.5, 1.0), 1.6, (0.42, 0.58, 1.0), 62)
-    area((1.8, -5.0, 2.7), (0.3, 0.8, 1.5), 0.8, (1.0, 0.72, 0.45), 26)
+    area((-1.2, -5.6, 2.6), (0.2, -0.5, 1.0), 1.6, (0.26, 0.42, 1.0), 40)
+    area((1.8, -5.0, 2.7), (0.3, 0.8, 1.5), 0.8, (1.0, 0.72, 0.45), 9)
     # the table's own light, and two pools on the consoles
-    area((0, -1.3, 1.11), (0, -1.3, 3), 0.55, (0.25, 0.80, 1.0), 13)
+    area((0, -1.3, 1.08), (0, -1.3, 3), 0.55, (0.25, 0.80, 1.0), 13)
     for side in (-1, 1):
-        area((side * 0.98, -1.60, 2.06), (side * 0.95, -0.9, 0.9), 0.05, (1.0, 0.70, 0.36), 9, 110)
+        area((side * 0.98, -1.60, 2.06), (side * 0.95, -0.9, 0.9), 0.05, (1.0, 0.66, 0.30), 16, 120)
     world = bpy.data.worlds.new("dark")
     world.use_nodes = True
     world.node_tree.nodes["Background"].inputs[0].default_value = (0.10, 0.12, 0.35, 1)
@@ -977,7 +1011,42 @@ def bake(whole, hidden, samples):
     bpy.ops.object.bake(type="COMBINED", use_clear=True)
     for o in hidden:
         o.hide_render = False
-    return np.array(image.pixels[:], np.float32).reshape(SIZE, SIZE, 4)
+    return cleaned(np.array(image.pixels[:], np.float32).reshape(SIZE, SIZE, 4))
+
+
+def cleaned(values):
+    """The baked picture without its grain, through Blender's denoiser."""
+    values[..., 3] = 1
+    noisy, clean = CACHE / "noisy.exr", CACHE / "clean.exr"
+    i = bpy.data.images.new("noisy", SIZE, SIZE, float_buffer=True, is_data=True)
+    i.pixels.foreach_set(values.ravel())
+    i.filepath_raw, i.file_format = str(noisy), "OPEN_EXR"
+    i.save()
+    i = bpy.data.images.load(str(noisy))
+    i.colorspace_settings.name = "Non-Color"
+    tree = bpy.data.node_groups.new("clean", "CompositorNodeTree")
+    tree.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+    source, filter_, out = tree.nodes.new("CompositorNodeImage"), tree.nodes.new("CompositorNodeDenoise"), tree.nodes.new("NodeGroupOutput")
+    source.image = i
+    tree.links.new(source.outputs[0], filter_.inputs[0])
+    tree.links.new(filter_.outputs[0], out.inputs[0])
+    scene = bpy.data.scenes.new("clean")
+    scene.compositing_node_group = tree
+    scene.render.engine = "CYCLES"
+    scene.cycles.samples = 1
+    scene.render.resolution_x = scene.render.resolution_y = SIZE
+    scene.render.image_settings.file_format = "OPEN_EXR"
+    scene.view_settings.view_transform = "Standard"
+    eye = bpy.data.objects.new("eye", bpy.data.cameras.new("eye"))
+    scene.collection.objects.link(eye)
+    scene.camera = eye
+    scene.render.filepath = str(clean)
+    bpy.ops.render.render(write_still=True, scene=scene.name)
+    i = bpy.data.images.load(str(clean))
+    i.colorspace_settings.name = "Non-Color"
+    done = np.array(i.pixels[:], np.float32).reshape(SIZE, SIZE, 4)
+    bpy.data.scenes.remove(scene)
+    return done
 
 
 # ── what is exported ──
@@ -1161,12 +1230,12 @@ def alive():
     # a hand that goes round on one screen, a line that runs through another
     hand = Ink()
     m = on(-1, (9.9 + 16.6) / 2, 3, 0.50, 0.0205)
-    hand.add([(-0.0015, -0.095, 0), (0.0015, -0.095, 0), (0.0015, 0.095, 0), (-0.0015, 0.095, 0), (-0.022, -0.095, 0), (-0.022, 0.095, 0)], [(*cyan, 0.9)] * 4 + [(*cyan, 0.0)] * 2, [(0, 1, 2, 3), (4, 0, 3, 5)])
+    hand.add([(-0.0015, -0.095, 0), (0.0015, -0.095, 0), (0.0015, 0.095, 0), (-0.0015, 0.095, 0), (-0.030, -0.095, 0), (-0.030, 0.095, 0)], [(*cyan, 0.45)] * 4 + [(*cyan, 0.0)] * 2, [(0, 1, 2, 3), (4, 0, 3, 5)])
     turn = empty("scan", m)
     moves(hand.object("scan_line", "veil", turn), lambda t: {"at": (-0.125 + 0.275 * (t * 3 % 1), 0, 0), "size": (1, 1, 1) if t * 3 % 1 < 0.97 else (0.001, 1, 1)}, sharp=True)
     beat = Ink()
     m = on(1, (9.9 + 16.6) / 2, 3, 0.53, 0.0205)
-    beat.add([(-0.0015, -0.09, 0), (0.0015, -0.09, 0), (0.0015, 0.09, 0), (-0.0015, 0.09, 0), (-0.03, -0.09, 0), (-0.03, 0.09, 0)], [(*gold, 0.75)] * 4 + [(*gold, 0.0)] * 2, [(0, 1, 2, 3), (4, 0, 3, 5)])
+    beat.add([(-0.0015, -0.09, 0), (0.0015, -0.09, 0), (0.0015, 0.09, 0), (-0.0015, 0.09, 0), (-0.03, -0.09, 0), (-0.03, 0.09, 0)], [(*gold, 0.40)] * 4 + [(*gold, 0.0)] * 2, [(0, 1, 2, 3), (4, 0, 3, 5)])
     turn = empty("pulse", m)
     moves(beat.object("pulse_line", "veil", turn), lambda t: {"at": (-0.120 + 0.27 * (t * 6 % 1), 0, 0), "size": (1, 1, 1) if t * 6 % 1 < 0.95 else (0.001, 1, 1)}, sharp=True)
 
@@ -1225,7 +1294,7 @@ def main():
     scene.camera = camera
     whole, unseen = seen_only(whole)
     unwrap(whole)
-    baked = bake(whole, [], 48 if quick else 900)
+    baked = bake(whole, [], 64 if quick else 260)
     np.save(CACHE / "baked.npy", baked)
     for o in list(bpy.data.objects):
         if o.type in ("LIGHT", "CAMERA") or o is unseen:
@@ -1275,16 +1344,16 @@ def main():
     camera_point("camera_near", NEAR, NEAR_DOWN)
     back = Matrix.Rotation(math.pi, 4, "Z")
     empty("stand", Matrix.Translation(STAND) @ back)
-    empty("tally", Matrix.Translation(STAND) @ back)
+    empty("tally", Matrix.Translation(HANGS) @ back)
     bench = empty("bench", TABLE)
     bench.scale = (0.5,) * 3
     empty("fx_0", TABLE + Vector((-0.30, -0.12, 0.06)))
     empty("fx_1", TABLE + Vector((0.30, -0.12, 0.06)))
-    for i, (at, colour, power) in enumerate((((-1.35, -2.1, 2.55), (1.0, 0.90, 0.78), 130.0), ((0.0, -1.05, 1.20), (0.25, 0.80, 1.0), 12.0), ((1.35, 1.05, 2.35), (1.0, 0.66, 0.34), 170.0))):
+    for i, (at, colour, power) in enumerate((((-1.35, -2.1, 2.55), (1.0, 0.92, 0.82), 210.0), ((0.0, -1.05, 1.20), (0.25, 0.80, 1.0), 16.0), ((1.35, 1.05, 2.35), (1.0, 0.66, 0.34), 170.0))):
         empty(f"lamp_{i}", Vector(at), r=colour[0], g=colour[1], b=colour[2], power=power)
     scene.frame_start, scene.frame_end = 0, SECONDS * RATE
     out = ROOT / "assets/models/room_command.glb"
-    bpy.ops.export_scene.gltf(filepath=str(out), export_format="GLB", export_image_format="JPEG", export_jpeg_quality=88, export_image_quality=88, export_animation_mode="NLA_TRACKS", export_optimize_animation_size=True, export_vertex_color="ACTIVE", export_all_vertex_colors=False, export_extras=True, export_apply=False)
+    bpy.ops.export_scene.gltf(filepath=str(out), export_format="GLB", export_image_format="JPEG", export_jpeg_quality=86, export_image_quality=86, export_animation_mode="NLA_TRACKS", export_optimize_animation_size=True, export_vertex_color="ACTIVE", export_all_vertex_colors=False, export_extras=True, export_apply=False)
     finish(out)
 
 
