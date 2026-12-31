@@ -227,9 +227,9 @@ fn shine(canvas: &mut Canvas, beam: &Beam, style: Style, tint: LinearRgba, now: 
         let part = if speed > 0.0 { part } else { 1.0 - part };
         part.powi(3) * ((1.0 - part) * 5.0).min(1.0) * (on(i) * long * 5.0).min(1.0)
     };
-    canvas.ribbon(steps, |i| (from.lerp(to, on(i)), wide * (3.8 + 3.4 * swell(i)), tint * (0.32 + 0.25 * heat + 0.35 * swell(i))));
-    canvas.ribbon(steps, |i| (from.lerp(to, on(i)), wide * (1.5 + 2.4 * swell(i)), tint * (1.3 + 0.6 * swell(i))));
-    canvas.ribbon(steps, |i| (from.lerp(to, on(i)), wide * (0.6 + 1.5 * swell(i)), core * (1.8 + 1.4 * swell(i))));
+    canvas.glow(steps, |i| (from.lerp(to, on(i)), wide * (3.8 + 3.4 * swell(i)), tint * (0.32 + 0.25 * heat + 0.35 * swell(i))));
+    canvas.glow(steps, |i| (from.lerp(to, on(i)), wide * (1.5 + 2.4 * swell(i)), tint * (1.3 + 0.6 * swell(i))));
+    canvas.glow(steps, |i| (from.lerp(to, on(i)), wide * (0.6 + 1.5 * swell(i)), core * (1.8 + 1.4 * swell(i))));
     // threads that wind round it: none at first, two in the end
     let threads = match style {
         Style::Plain(n) => usize::from(n) - 1,
@@ -246,7 +246,7 @@ fn shine(canvas: &mut Canvas, beam: &Beam, style: Style, tint: LinearRgba, now: 
             from.lerp(to, x) + (side * cos + up * sin) * radius
         };
         let light = tint * (0.8 + 0.5 * heat);
-        canvas.ribbon(steps, |i| (point(i), 0.022, light));
+        canvas.glow(steps, |i| (point(i), 0.022, light));
     }
 }
 

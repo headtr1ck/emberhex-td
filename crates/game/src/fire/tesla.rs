@@ -227,14 +227,14 @@ pub fn fires(fx: &mut Effects, t: &Built, from: Vec3, points: &[Vec3]) {
                 continue;
             }
             let (sheath, core) = (tint * (2.6 * now) + MAGENTA * after, WHITE * (3.6 * now));
-            canvas.ribbon(s.way.len() - 1, |i| (s.way[i], s.width * (1.5 + 1.2 * now), sheath));
+            canvas.glow(s.way.len() - 1, |i| (s.way[i], s.width * (1.5 + 1.2 * now), sheath));
             if now > 0.08 {
-                canvas.ribbon(s.way.len() - 1, |i| (s.way[i], s.width * 0.55, core));
+                canvas.glow(s.way.len() - 1, |i| (s.way[i], s.width * 0.55, core));
             }
             for f in &s.forks {
                 let c = MAGENTA * (3.0 * now + 0.6 * after);
                 let left = |i: usize| 1.0 - i as f32 / f.len() as f32;
-                canvas.ribbon(f.len() - 1, |i| (f[i], s.width * 0.9 * left(i), c * left(i)));
+                canvas.glow(f.len() - 1, |i| (f[i], s.width * 0.9 * left(i), c * left(i)));
             }
         }
         // where it came from
@@ -263,7 +263,7 @@ pub fn fires(fx: &mut Effects, t: &Built, from: Vec3, points: &[Vec3]) {
                             + Vec3::Y * (up * 0.50 - 0.10)
                     };
                     let glow = light.mix(&WHITE, 0.4) * (0.6 + 1.0 * luck(own + 3 * bar));
-                    canvas.ribbon(6, |i| (point(i), 0.034, glow));
+                    canvas.glow(6, |i| (point(i), 0.034, glow));
                 }
                 // which began with a blow
                 let blow = since / 0.30;

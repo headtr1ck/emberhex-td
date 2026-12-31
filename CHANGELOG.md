@@ -28,6 +28,10 @@ that of its release.
   it and shatter, and a deep freeze covers everything with ice at once. Poison is wet, drips and boils, and acid,
   plague and nerve gas each look like themselves. A relay sends calm sparks to its neighbours, which answer when
   they fire.
+- **Bombs, rockets and mines go from the tube to the crater in one motion.** The mortar blows a ring of smoke
+  and its bomb trails fire, until the ground is thrown up; rockets are pushed out, catch fire and draw a
+  ribbon of smoke; mines tumble, dig themselves in, click and blink. Every path and every ending has a tail
+  and a blast of its own, from the corkscrews of the Hornets to the dome of light of the Cataclysm.
 
 ### Changed
 

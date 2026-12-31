@@ -268,7 +268,7 @@ fn lance(fx: &mut Effects, from: Vec3, to: Vec3, wide: f32, life: f32, rich: usi
                 let last = 0.45 + 0.75 * luck(seed + i as u32 / 3);
                 tint * (1.7 * come * out * (1.0 - 0.6 * x) * (1.0 - part / last).max(0.0))
             };
-            canvas.ribbon(steps, |i| (point(i), 0.035 + 0.03 * wide, bright(i)));
+            canvas.glow(steps, |i| (point(i), 0.035 + 0.03 * wide, bright(i)));
         }
         for k in 0..hoops {
             let x = (k as f32 + 0.35) / hoops as f32;
@@ -314,8 +314,8 @@ fn twins(fx: &mut Effects, from: Vec3, other: Vec3, to: Vec3) {
             };
             // (slim where it leaves the gun, and it runs out in a point)
             let thin = |i: usize| (0.4 + i as f32 * 0.2).min((steps - i) as f32 / steps as f32 * 4.0).min(1.0);
-            canvas.ribbon(steps, |i| (point(i), (0.05 + 0.06 * light(i).0) * thin(i), tint * light(i).1));
-            canvas.ribbon(steps, |i| (point(i), 0.035 * light(i).0 * thin(i), WHITE * (2.6 * light(i).0)));
+            canvas.glow(steps, |i| (point(i), (0.05 + 0.06 * light(i).0) * thin(i), tint * light(i).1));
+            canvas.glow(steps, |i| (point(i), 0.035 * light(i).0 * thin(i), WHITE * (2.6 * light(i).0)));
         }
     });
 }

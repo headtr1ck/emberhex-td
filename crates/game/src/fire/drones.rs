@@ -126,7 +126,7 @@ fn dart(canvas: &mut Canvas, from: Vec3, to: Vec3, part: f32, long: f32, width: 
     // (one that has not quite left the gun is as slim as it is short)
     let width = width * (tail.distance(tip) / long).min(1.0);
     const N: usize = 7;
-    canvas.ribbon(N, |i| {
+    canvas.glow(N, |i| {
         let x = i as f32 / N as f32;
         (tail.lerp(tip, x), width * 2.1 * x * (1.0 - x * x * x), MINT.mix(&PALE, x * x) * (0.4 + 3.2 * x))
     });
@@ -205,7 +205,7 @@ fn harpoon(fx: &mut Effects, from: Vec3, to: Vec3) {
             from.lerp(to, x) + (side * cos + up * sin) * (0.02 + 0.09 * part) * (x * 6.0).min(1.0)
         };
         let light = MINT * (1.3 * (1.0 - part).powi(2));
-        canvas.ribbon(steps, |i| (point(i), 0.032, light));
+        canvas.glow(steps, |i| (point(i), 0.032, light));
     });
     fx.after(fly, move |fx| {
         hit(fx, to, 2.0);

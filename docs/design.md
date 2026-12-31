@@ -265,6 +265,10 @@ the front of its breath; poison swells at the nozzle before it is shot. Their fo
 first and in colour second. A relay stays faint, since it only helps: a rim of light at the foot of whoever is
 better for it, and a spark now and then.
 
+**What is thrown** goes from the tube to the crater without a gap: the bomb or rocket that hung there is the one that
+flies, draws a ribbon behind it (`fire/smoke.rs`) and bursts as its tower was made, even if that is gone by then. What it
+throws up is earth more than fire, and soon over, so that creatures and health bars stay in sight.
+
 **The dead** are thrown by what killed them, and fall limp. From the moment one
 lies still it is an empty shell, which fades within 45 seconds: it turns grey, then takes the colour
 of the ground, sinks in and breaks up. The next wave sweeps away what is left; after the last wave all
