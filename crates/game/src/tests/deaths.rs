@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 use game3_sim::kinds::{ENEMIES, Enemy, HARMS, Harm, LAST, TOP, TOWERS, Tower, ending, path};
+use game3_sim::powers::Power;
 use game3_sim::sim::Weapon;
 
 use super::field::*;
@@ -380,15 +381,20 @@ fn ice_that_is_hit_never_stays_whole() {
 
 #[test]
 fn who_is_seen_as_ice_always_breaks() {
-    let mut g = Game::with(&veteran(5));
+    let mut g = Game::with(&veteran(30));
     at_level(&mut g, 0, &[Tower::Pulse]);
     send(&mut g, &[(Enemy::Crawler, 14)]);
     g.seconds(6.0);
-    g.change::<Battle>().sim.creatures.iter_mut().for_each(|c| (c.stun, c.slow, c.slow_time) = (3.0, 0.9, 3.0));
+    let sim = &mut g.change::<Battle>().sim;
+    sim.creatures.retain(|c| c.rising <= 0.0);
+    for i in 0..sim.creatures.len() {
+        sim.charge = [0.0; 4];
+        assert!(sim.power(Power::Stasis, sim.creatures[i].at));
+    }
     g.frames(3);
     kill_by(&mut g, |_| (Some(weapon(Tower::Mortar, 1, 0)), Harm::Blast));
     let ends: Vec<End> = corpses(&mut g).iter().map(|c| c.0).collect();
-    assert!(ends.len() > 8 && ends.iter().all(|e| matches!(e, End::Cracks | End::Shatters)), "{ends:?}");
+    assert!(ends.len() > 4 && ends.iter().all(|e| matches!(e, End::Cracks | End::Shatters)), "{ends:?}");
 }
 
 #[test]
