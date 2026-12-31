@@ -114,8 +114,10 @@ impl Canvas {
     /// long as that is.
     pub fn blaze(&mut self, at: Vec3, size: f32, turn: f32, along: Vec3, part: f32, which: u32, colour: LinearRgba) {
         const EACH: u32 = 32;
-        let n = (which % 2) * EACH + ((part * EACH as f32) as u32).min(EACH - 1);
-        let (u, v, w) = ((n % 8) as f32 / 8.0, (n / 8) as f32 / 8.0, 1.0 / 8.0);
+        // four films, and each of them also as in a mirror
+        let n = (which % 4) * EACH + ((part * EACH as f32) as u32).min(EACH - 1);
+        let (u, v, w, h) = ((n % 8) as f32 / 8.0, (n / 8) as f32 / 16.0, 1.0 / 8.0, 1.0 / 16.0);
+        let (u, w) = if which & 4 == 0 { (u, w) } else { (u + w, -w) };
         let (sin, cos) = turn.sin_cos();
         let (mut r, mut u2) = ((self.right * cos + self.up * sin) * size, (self.up * cos - self.right * sin) * size);
         let to = self.eye - at;
@@ -126,7 +128,7 @@ impl Canvas {
             (r, u2) = (way * (size + flat.length()), way.cross(to.normalize_or_zero()) * size);
         }
         let at = at + to.normalize_or_zero() * size * 0.9;
-        let uv = [[u, v + w], [u + w, v + w], [u + w, v], [u, v]];
+        let uv = [[u, v + h], [u + w, v + h], [u + w, v], [u, v]];
         self.fire.quad([at - r - u2, at + r - u2, at + r + u2, at - r + u2], uv, [colour; 4]);
     }
 

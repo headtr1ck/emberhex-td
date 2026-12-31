@@ -21,6 +21,7 @@ use crate::fire;
 use crate::models::{Models, stride};
 use crate::save::Progress;
 use crate::sound::Sounds;
+use crate::strike;
 
 /// How high flyers fly; the models have it built in.
 pub const HIGH: f32 = 0.9;
@@ -1077,14 +1078,8 @@ fn events(
             }
             Event::Struck { at, radius } => {
                 let ground = world(at, 0.05);
-                let sky = ground + Vec3::Y * 18.0;
-                fx.beam(vec![sky, ground], radius * 1.5, CYAN * 1.3, 0.55);
-                fx.beam(vec![sky, ground], radius * 0.6, rgb(0.7, 0.95, 1.0) * 2.4, 0.4);
-                fx.explosion(ground + Vec3::Y * 0.15, radius * 1.25, CYAN);
-                fx.flames(ground, 8, radius * 0.9, FIRE);
-                fx.wave(ground, 0.2, radius * 2.6, CYAN * 2.6, 0.5);
-                fx.flash(ground, radius * 4.5, CYAN * 1.0, 0.5);
-                fx.shake = 0.9;
+                let form = strike::next(&mut fx);
+                strike::strike(&mut fx, ground, radius, form);
                 play("lance");
             }
             Event::Warded => {

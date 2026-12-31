@@ -8,7 +8,7 @@ What makes fire look like fire is how it moves: hot gas rolls up into vortices, 
 from white over yellow and orange to a dark red, and what isn't burnt is left as soot. So it isn't
 painted but computed: a puff of burning fuel in a small flow simulation (two dimensions, vortices kept
 alive, as in Fedkiw, Stam and Jensen, "Visual Simulation of Smoke", 2001), seen by its own light and
-through its soot. The sheet has eight by eight pictures: two puffs, each from its first moment to its last
+through its soot. The sheet has eight by sixteen pictures: four puffs, each from its first moment to its last
 in 32 pictures. See `Look::Blaze` in crates/game/src/canvas.rs.
 """
 from pathlib import Path
@@ -101,8 +101,8 @@ def seen(heat, soot, part):
     return np.concatenate([colour, alpha[..., None]], -1)
 
 
-sheet = np.zeros((SIZE * 8, SIZE * 8, 4), np.float32)
-for which, seed in enumerate((5, 23)):
+sheet = np.zeros((SIZE * 16, SIZE * 8, 4), np.float32)
+for which, seed in enumerate((5, 23, 41, 77)):
     for i, (heat, soot) in enumerate(puff(seed)):
         picture = seen(heat, soot, i / (FRAMES - 1))
         picture[..., :3] *= picture[..., 3:]
