@@ -16,6 +16,12 @@ that of its release.
   turns to gold, a saw blade that jumps on and on, molten drops, small kegs with a burning fuse, and serpents
   that bite. The flak bursts in black puffs and glitter, throws splinters or a net, or walks up to those on
   the ground. Who dies burning by a Powder Keg goes up like one.
+- **Fire, frost and poison come alive.** A small flame waits at every flamethrower. The fire builds up from
+  there and dies back again. The dragon breathes, the furnace rolls fire over the ground, wildfire is seen to leap,
+  and the blue flame really is one. Cryo emitters breathe slowly: frost grows over the ground, crystals stand up in
+  it and shatter, and a deep freeze covers everything with ice at once. Poison is wet, drips and boils, and acid,
+  plague and nerve gas each look like themselves. A relay sends calm sparks to its neighbours, which answer when
+  they fire.
 - **Each weapon has a death of its own.** The laser cuts them in two, the railgun tears them along its line, a
   mine flips them onto their back, flyers that flak has hit spiral down, who burns runs on for a few steps,
   and poison swells them until they burst. Of a Cataclysm only the shadow is left, burnt into the ground.
@@ -23,9 +29,18 @@ that of its release.
 
 ### Changed
 
+- **Towers take aim.** Their barrels follow the next target up and down too while they load, and every
+  shot, beam, bomb and mine leaves the right barrel along it. Guns side by side, the three of the Trident, the
+  five of the Hydra and the three rays of the Prism each turn to a target of their own, and drones look at theirs.
+- **The next wave waits for you.** It comes 15 seconds after hardly anybody is left of the last one, and never
+  while an alpha or a boss is still there. Whoever wants it sooner can call it as soon as all are out.
 - Creatures really walk out of their caves and hives, onto the first hex and not over it. Nothing hits
   them while they still are inside.
 - One sees more of the battle behind the menu.
+- The archive says that armour grows with the waves.
+- Choices between paths are closer: Gatling, Ricochet, Hornets, Ring of Fire, Storm, Far Sight, Long Winter and
+  Plague are stronger, Hellfire, Eruption, Wall of Fire and Nerve Gas weaker.
+- Siphons, mantas, geodes and brood mothers are less harsh, plated alphas a little faster. All levels are tuned anew.
 
 ## 0.2.0 - 2026-12-31
 

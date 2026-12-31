@@ -127,7 +127,10 @@ fn all_ways(first: usize) {
     }
     g.seconds(8.0);
     assert_eq!(corpses(&mut g).len(), 0, "some never come to rest");
-    assert!(shells(&mut g).iter().all(|s| s.at.is_finite() && s.above.is_finite() && s.tall < 2.5));
+    let left = shells(&mut g);
+    // (no bone is drawn out; how high it is says little, since a leg may hang over a shaft)
+    let odd: Vec<_> = left.iter().filter(|s| !(s.at.is_finite() && s.above.is_finite() && s.reach < 1.6)).collect();
+    assert!(odd.is_empty(), "{odd:?}");
     seen.sort_by_key(|e| *e as u8);
     seen.dedup();
     assert!(seen.len() >= 15, "only {seen:?}");

@@ -14,9 +14,11 @@ Built with `make()`. Named points (`pivot()`), all optional except `head` for to
 | Name | What the game does with it |
 |---|---|
 | `head` | Turns it about the vertical to aim |
-| `barrels` (child of `head`) | Kicks it back along its own forward when firing |
+| `barrels` (child of `head`) | The gun, at its hinge: turns there up and down to aim, and is kicked back along its own forward when firing. All that belongs to the gun hangs below it |
+| `rear`, `front` (children of `barrels`) | Where the gun turns instead when it points up, or down: the further from the hinge, the higher that lifts it. Give them (`hinges()` in `machines.py`, for each step that brings muzzles) if it would cut into its housing or its foot anywhere between 30 degrees down and 80 up |
+| `arm_0`, `arm_1`, … | Barrels that aim on their own on the `barrels`, each at its hinge: where they lie side by side (so that both meet the target) or shoot at several at once |
 | `spin` | Turns it steadily about its own vertical while working |
-| `muzzle_0`, `muzzle_1`, … | Where shots come from |
+| `muzzle_0`, `muzzle_1`, … | Where shots come from. Its forward is where they go, so it points along its barrel (`muzzle()` in `machines.py`). The game turns the tower until the line from it meets the target |
 | `tube_0`, `tube_1`, … | A rocket or a bomb that is really fired, lying along +y: see below |
 | `load` | Where a new one waits: so far behind its tube (-y), so far below it (-z) |
 | `level_2`, `level_3`, `level_4` | Hides everything below it until the tower has that level |
@@ -30,7 +32,7 @@ Level 5 is the last step: paths 0 and 1 have two endings each, path 2 has one.
 These can also be `head_level_2`, `barrels_until_4`, `head_form_1` and so on, where they move with
 those. A form or a level may bring its own muzzles, rotors and flames: `form_1_muzzle_0`,
 `level_3_muzzle_0`, `form_2_spin`, `form_0_fire`, `end_0_1_muzzle_0`, `end_0_1_spin`. If it has muzzles, only those are used:
-those of the ending before those of the form.
+those of the ending before those of the form. A `rear` and a `front` hold for the muzzles of the same step (`form_1_rear`).
 
 **What is seen in a tube is what flies.** A shot takes the next tube in turn: what hangs there is gone from the
 model at that moment and is itself the shot, as large as it was and from where it was, and turns to its goal.

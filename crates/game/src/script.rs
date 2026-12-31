@@ -8,8 +8,8 @@
 //! more of them, one behind the other), `wound PART` leaves all alphas that much of their health and `burn N` sets them on
 //! fire for N seconds, `kill HARM COLD` lets the first one die of a harm (its number), `kill ID LEVEL FORM COLD HARM` as if
 //! that tower had done it, or `kill lance`, `until COL ROW` waits until one is at a hex, `weak` leaves none of them any
-//! health, `strike COL ROW N` the lance's fireball in its Nth shape, `look COL ROW FAR` looks at a hex
-//! from close by, `skip N` lets N seconds of the game go by at once, `fired` waits until a tower fires,
+//! health, `strike COL ROW N` the lance's fireball in its Nth shape, `look COL ROW FAR DOWN` looks at a hex
+//! from close by (so many degrees down, or as usual), `skip N` lets N seconds of the game go by at once, `fired` waits until a tower fires,
 //! `fps` prints how fast it runs, and with `GAME3_FAST` how long the graphics chip needs for each step.
 //! `GAME3_SIZE=1280x2856` gives the window that size.
 
@@ -29,7 +29,7 @@ use game3_sim::strengths::ADVISED;
 
 use crate::battle::{Battle, Begin};
 use crate::board::{height, on_map, world};
-use crate::camera::Near;
+use crate::camera::{Near, PITCH};
 use crate::effects::Effects;
 use crate::menus::Nav;
 use crate::save::Progress;
@@ -305,7 +305,10 @@ fn play(
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(String::from(words[1])));
             script.wait = 0.4;
         }
-        "look" => commands.insert_resource(Near(world(Hex::new(number(1) as i32, number(2) as i32).centre(), 0.0), number(3))),
+        "look" => {
+            let down = if words.len() > 4 { number(4) } else { PITCH };
+            commands.insert_resource(Near(world(Hex::new(number(1) as i32, number(2) as i32).centre(), 0.0), number(3), down));
+        }
         "strike" => {
             let ground = world(Hex::new(number(1) as i32, number(2) as i32).centre(), 0.05);
             strike::strike(&mut fx, ground, Power::Lance.radius(1), strike::FORMS[number(3) as usize % strike::FORMS.len()]);

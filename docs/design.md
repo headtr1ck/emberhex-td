@@ -142,8 +142,8 @@ Armour comes off every solid shot and half of it off a blast; energy, fire and p
    the *plated* one, slow under thick armour; the *drifting* one, which flies and is slower still; the
    *brooding* one, which lets go of five young with every quarter of its health; and the *mending* one,
    which gets back 2% of its health a second unless it burns or is poisoned. They differ within a level.
-   The next wave comes by itself 15 seconds after the last creature of this one, or when it is called;
-   there is nothing to be had for hurrying.
+   The next wave waits until no more than three of this one are left, and no alpha or boss; then it comes by
+   itself after 15 seconds. It can be called as soon as all are out, but there is nothing to be had for hurrying.
 3. Every enemy that gets through costs reactor integrity. At zero the mission is lost.
 4. One star for surviving, a second if the reactor lost nothing, and a third if there were never more
    towers than the level's number as well. That asks for thought, not for haste: there is no clock.
@@ -256,6 +256,12 @@ Each writes a glTF file for the game and pictures to judge it by.
 each path and ending, so that they are told apart without their colour. The quick shots of the pulse gun and the flak are one
 drawing each, from the muzzle to what lingers, made of a few dozen strips: turquoise slugs, dashes, arrows and serpents, and
 coals, drops and kegs for those that burn; brass tracers for the flak, and its bursts in black puffs, splinters or a net.
+
+**What burns, freezes and boils** has a beginning and an end. A flamethrower builds up from the small flame at its
+mouth and dies back to it; a cryo emitter breathes out every three seconds, and frost grows over the ground behind
+the front of its breath; poison swells at the nozzle before it is shot. Their forms differ in shape and movement
+first and in colour second. A relay stays faint, since it only helps: a rim of light at the foot of whoever is
+better for it, and a spark now and then.
 
 **The dead** die as the weapon kills that hit them last: the last beat of its shot, in its colours. From the
 moment one lies still it is an empty shell, which fades within 45 seconds: it turns grey, then takes the colour

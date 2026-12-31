@@ -284,6 +284,8 @@ pub struct Seen {
     /// How high its lowest corner is above the ground, and its highest.
     pub above: f32,
     pub tall: f32,
+    /// How far it stretches from its middle.
+    pub reach: f32,
     pub half: Option<usize>,
 }
 
@@ -293,7 +295,8 @@ impl Heap {
         self.shells.iter().map(|s| {
             let high = || s.corners.iter().map(|c| c.at.y - c.low);
             let (above, tall) = (high().fold(9.0, f32::min), high().fold(-9.0, f32::max));
-            Seen { kind: s.kind, at: s.at, gone: s.gone, hurries: s.haste.is_some(), above, tall, half: s.half }
+            let reach = s.corners.iter().map(|c| c.at.distance(s.at)).fold(0.0, f32::max);
+            Seen { kind: s.kind, at: s.at, gone: s.gone, hurries: s.haste.is_some(), above, tall, reach, half: s.half }
         })
     }
     /// A shell lies somewhere else.

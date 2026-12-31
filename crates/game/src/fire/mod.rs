@@ -2,12 +2,13 @@
 //! muzzles are and calls these.
 
 use bevy::prelude::*;
-use game3_sim::hex::Pos;
+use game3_sim::hex::{Hex, Pos};
 use game3_sim::kinds::*;
+use game3_sim::map::Map;
 use game3_sim::sim::{Built, Event, Shot, ShotKind, Sim};
 
 use crate::battle::Battle;
-use crate::board::world;
+use crate::board::{height, on_map, world};
 use crate::canvas::Canvas;
 use crate::effects::*;
 use crate::sound::Sounds;
@@ -71,6 +72,17 @@ pub fn aim(b: &Battle, at: Pos) -> Vec3 {
     world(at, if up { HIGH } else { 0.12 })
 }
 
+/// The ground below or above that place, for what lies on it.
+pub fn floor(map: &Map, at: Vec3) -> Vec3 {
+    at.with_y(height(map.cell(Hex::at(on_map(at)))) + 0.03)
+}
+
+/// The same for the same number, and any other for another.
+pub fn luck(n: u32) -> f32 {
+    let n = (n ^ 0x9e37).wrapping_mul(0x9e37_79b1);
+    ((n ^ (n >> 15)).wrapping_mul(0x85eb_ca77) >> 8) as f32 / (1u32 << 24) as f32
+}
+
 /// A tower fired, and this is heard of it. `hung` says that its shot is one that hung in it.
 pub fn fired(shot: &mut Fired, hung: bool) -> Option<&'static str> {
     match shot.t.kind {
@@ -112,10 +124,10 @@ pub fn burst(fx: &mut Effects, by: Ending, at: Vec3, radius: f32) {
     }
 }
 
-/// A shot in the air that has no model.
-pub fn flies(canvas: &mut Canvas, fx: &mut Effects, s: &Shot, at: Vec3, dt: f32, going: bool) {
+/// A shot in the air that has no model, and how much of its way it has flown.
+pub fn flies(canvas: &mut Canvas, fx: &mut Effects, s: &Shot, at: Vec3, flown: f32, dt: f32, going: bool) {
     match s.kind {
-        ShotKind::Glob => toxin::flies(canvas, at),
+        ShotKind::Glob => toxin::flies(canvas, fx, s, flown, dt, going),
         _ => mortar::flies(canvas, fx, s, at, dt, going),
     }
 }

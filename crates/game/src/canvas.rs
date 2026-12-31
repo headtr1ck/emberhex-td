@@ -85,6 +85,16 @@ impl Canvas {
         self.right * right + self.up * up
     }
 
+    /// What is right and what is up in the picture.
+    pub fn sides(&self) -> (Vec3, Vec3) {
+        (self.right, self.up)
+    }
+
+    /// A face with sharp edges that stands in the field like any other thing: what is before it hides it.
+    pub fn face(&mut self, light: bool, corners: [Vec3; 4], colours: [LinearRgba; 4]) {
+        self.sheet(light).quad(corners, SOLID, colours);
+    }
+
     /// A soft spot that faces the eye.
     pub fn spot(&mut self, light: bool, at: Vec3, size: f32, colour: LinearRgba) {
         let (r, u) = (self.right * size, self.up * size);
@@ -100,7 +110,7 @@ impl Canvas {
     }
 
     /// A soft spot as wide and as high as that, whichever way it is turned.
-    pub fn face(&mut self, at: Vec3, wide: Vec3, high: Vec3, colour: LinearRgba) {
+    pub fn soft_face(&mut self, at: Vec3, wide: Vec3, high: Vec3, colour: LinearRgba) {
         let at = at + (self.eye - at).normalize_or_zero() * 0.1;
         self.light.quad([at - wide - high, at + wide - high, at + wide + high, at - wide + high], Look::Soft.corners(), [colour; 4]);
     }

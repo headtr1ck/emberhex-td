@@ -190,6 +190,7 @@ fn numbers(
                     (Phase::Before, _) => ("START".into(), INK),
                     _ if sim.wave == sim.setup.waves.len() => ("LAST WAVE".into(), DIM),
                     (_, Some(s)) => (format!("NEXT WAVE IN {s}"), INK),
+                    _ if sim.can_call() => ("CALL THE NEXT WAVE".into(), INK),
                     _ => ("THEY ARE COMING".into(), DIM),
                 }
             }
@@ -652,7 +653,7 @@ pub fn traits(enemy: Enemy) -> Vec<(String, Color)> {
         all.push(("Flies".into(), OURS));
     }
     if s.armour > 0.0 {
-        all.push((format!("Armour {:.0}", s.armour), DIM));
+        all.push((format!("Armour {:.0}, more each wave", s.armour), DIM));
     }
     if s.speed >= 1.3 {
         all.push(("Fast".into(), THEIRS));

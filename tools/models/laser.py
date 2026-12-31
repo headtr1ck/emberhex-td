@@ -90,6 +90,7 @@ def first(parent):
         add(between((x * 0.058, 0.10, -0.030), (x * 0.055, 0.375, -0.020), 0.011, 0.010, 8), "hull", parent, smooth="round")
     lens(parent, 0.375, 0.060)
     pivot("muzzle_0", (0, 0.42, 0), parent)
+    hinges("", parent, rear=0.21, front=0.05)
 
 
 def second(parent):
@@ -102,6 +103,7 @@ def second(parent):
         add(box((0.12, 0.050, 0.030), (x * 0.190, -0.15, 0.0)), "dark", parent, bevel=0.004)
         feeder(parent, (x * 0.255, 0.05, 0.010), (0, 0.545, 0), 0.026)
     pivot("level_2_muzzle_0", (0, 0.60, 0), parent)
+    hinges("level_2_", parent, rear=0.28, front=0.10)
 
 
 def third(parent):
@@ -117,6 +119,7 @@ def third(parent):
             add(plate([(0, 0.0), (0.20 - 0.030 * k, -0.075), (0.215 - 0.030 * k, -0.045), (0, 0.045)][::-1], 0.085), "hull", parent, bevel=0.004, matrix=move(x * 0.145, -0.185 - k * 0.062, -0.055) @ Matrix.Diagonal((x, 1, 1, 1)))
     lens(parent, 0.600, 0.115)
     pivot("level_3_muzzle_0", (0, 0.65, 0), parent)
+    hinges("level_3_", parent, rear=0.28, front=0.21)
 
 
 # ── the final forms ──
@@ -135,12 +138,13 @@ def prism(parent):
     for x, y in stone:
         out = Vector((x, y)) - middle
         add(box((0.062, 0.070, 0.235), (0, out.length - 0.022, up)), "pale", parent, bevel=0.009, matrix=move(*middle) @ Matrix.Rotation(math.atan2(-out.x, out.y), 4, "Z"))
-    for turn, stuff, long in ((36, "violet_ray", 0.52), (0, "pink_ray", 0.54), (-36, "blue_ray", 0.52)):
-        at = move(0, 0.17, up + 0.010) @ spin_z(turn)
+    for n, (turn, stuff, long) in enumerate(((36, "violet_ray", 0.52), (0, "pink_ray", 0.54), (-36, "blue_ray", 0.52))):
         near = 0.215 / math.cos(math.radians(turn))
-        add(lathe([(near - 0.03, 0.036), (long - 0.10, 0.036), (long, 0.005)], 8), stuff, parent, smooth="round", matrix=at)
-        add(lathe([(near - 0.03, 0.054), (near + 0.050, 0.054)], 10), "dark", parent, smooth="round", matrix=at)
-    pivot("form_0_muzzle_0", (0, 0.56, up + 0.010), parent)
+        ray = arm(f"form_0_arm_{n}", move(0, 0.17, up + 0.010) @ spin_z(turn) @ move(0, near - 0.03), parent)
+        at = move(0, 0.03 - near)
+        add(lathe([(near - 0.03, 0.036), (long - 0.10, 0.036), (long, 0.005)], 8), stuff, ray, smooth="round", matrix=at)
+        add(lathe([(near - 0.03, 0.054), (near + 0.050, 0.054)], 10), "dark", ray, smooth="round", matrix=at)
+        pivot(f"form_0_muzzle_{n}", at @ Vector((0, long, 0)), ray)
 
 
 def focus(parent):
@@ -163,6 +167,7 @@ def focus(parent):
     for x in (-1, 1):
         add(profile([(-0.20, -0.04), (-0.12, -0.05), (0.13, 0.05), (0.13, 0.13), (0.07, 0.13), (-0.20, 0.03)], 0.036), "pale", parent, bevel=0.007, matrix=move(x * 0.185))
     pivot("form_1_muzzle_0", (0, far + 0.12, 0.105), parent)
+    hinges("form_1_", parent, rear=0.18, front=0.05)
 
 
 def reclaimer(parent):
@@ -184,6 +189,7 @@ def reclaimer(parent):
         add(plate([(x * a, b) for a, b in hook][::x], 0.060), "pale", parent, bevel=0.009, matrix=move(0, 0, -0.035))
         add(cable([(x * 0.215, 0.350, 0.045), (x * 0.230, 0.270, 0.075), (x * 0.215, 0.130, 0.150), (x * 0.170, 0.03, 0.190)], 0.022, 8, 4), "ember", parent, smooth=True)
     pivot("form_2_muzzle_0", (0, 0.41, 0), parent)
+    hinges("form_2_", parent, rear=0.25)
 
 
 if __name__ == "__main__":
