@@ -489,6 +489,8 @@ fn reload(
     // who fires fast has more tubes, and more time for each
     let share = (tubes.len() / t.stats.count.max(1) as usize).max(1) as f32;
     let shots = (0.9 * t.stats.rate).ceil().clamp(1.0, share);
+    // (the last tube of a salvo may be the first of the next)
+    let shots = shots * (1.0 - aim::fans(t).unwrap_or(0.0));
     for tube in tubes.iter_mut().filter(|t| t.full < 1.0) {
         tube.full = (tube.full + run * t.stats.rate / shots).min(1.0);
         let (Ok((mut at, mut seen)), Ok(spot)) = (nodes.get_mut(tube.node), spots.get(tube.node)) else { continue };
@@ -746,6 +748,13 @@ pub(crate) fn on_its_way(s: &Shot, start: Option<(Vec3, Vec3)>, ahead: f32) -> V
     straight.lerp(way, smooth(turned))
 }
 
+/// Which goal each tube of a fan takes, so that no two ways cross: both are given by where they point to.
+pub fn suits(tubes: &[Vec3], goals: &[Vec3]) -> Vec<usize> {
+    let ahead = tubes.iter().sum::<Vec3>();
+    let left = |ways: &[Vec3]| ways.iter().map(|w| ahead.cross(*w).y.atan2(ahead.dot(*w))).collect::<Vec<f32>>();
+    aim::share(&left(tubes), &left(goals))
+}
+
 /// Rockets and bombs are the ones that hung in their tower; mines and drones have models of their own.
 fn others(
     mut commands: Commands,
@@ -769,6 +778,7 @@ fn others(
     let shown = &mut *shown;
     shown.landed.clear();
     let mut seen: Vec<(u32, &str, Transform)> = vec![];
+    let new: Vec<&Shot> = sim.shots.iter().filter(|s| !shown.flights.contains_key(&s.id)).collect();
     for s in sim.shots.iter().filter(|_| sim.phase == Phase::Fighting) {
         // the next tube is its own, as soon as there is one
         let tower = sim.tower(s.tower).zip(shown.towers.get(&s.tower).copied());
@@ -784,7 +794,16 @@ fn others(
             let from = if tubes.is_empty() {
                 other.map(|(long, wears)| (None, fire::mortar::size(&make), long, wears))
             } else {
-                let tube = &tubes[given % tubes.len()];
+                // (of a salvo that empties all of them each takes the one that points to its goal)
+                let salvo: Vec<&&Shot> = new.iter().filter(|x| x.tower == s.tower).collect();
+                let own = if salvo.len() == tubes.len() && aim::fans(t).is_some() {
+                    let ways: Vec<Vec3> = tubes.iter().map(|t| t.now.forward().with_y(0.0)).collect();
+                    let goals: Vec<Vec3> = salvo.iter().map(|s| world(s.goal, 0.0) - world(t.at, 0.0)).collect();
+                    suits(&ways, &goals).iter().position(|g| salvo[*g].id == s.id).unwrap_or(given)
+                } else {
+                    given
+                };
+                let tube = &tubes[own % tubes.len()];
                 let from = (Some(tube.node), 1.0, tube.long, tube.wears.clone());
                 parts.given += 1;
                 Some(from)
