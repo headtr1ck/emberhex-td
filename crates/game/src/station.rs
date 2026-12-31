@@ -20,6 +20,7 @@ use game3_sim::powers::Power;
 use crate::canvas::Look;
 use crate::effects::{Bit, Effects, rgb};
 use crate::hologram::Hologram;
+use crate::lying;
 use crate::models::Models;
 use crate::story::{Voice, Who};
 use crate::ui::NIGHT;
@@ -365,9 +366,12 @@ fn serve(
                 let Some(m) = models.get(e.spec().id) else { continue };
                 let clip = models.file(e.spec().id).and_then(|h| gltfs.get(h)).and_then(|g| g.named_animations.get("death")).cloned();
                 let graph = clip.map(AnimationGraph::from_clip).map(|(g, node)| (graphs.add(g), node));
-                let size = 1.0 / length(e);
-                let place = Transform::from_scale(Vec3::splat(size));
-                let new = (WorldAssetRoot(m.scene.clone()), place, Visibility::Inherited, ChildOf(bench));
+                let new = (WorldAssetRoot(m.scene.clone()), lying::lies(e), Visibility::Inherited, ChildOf(bench));
+                // the doctor has opened those with a back for it
+                if let Some(cut) = set.points.get("cut").copied() {
+                    let seen = if lying::cut(e).is_some() { Visibility::Inherited } else { Visibility::Hidden };
+                    commands.entity(cut).insert((ChildOf(bench), lying::cut(e).unwrap_or_default(), seen));
+                }
                 let lie = move |ready: On<WorldInstanceReady>,
                                 mut commands: Commands,
                                 children: Query<&Children>,
@@ -385,22 +389,6 @@ fn serve(
             }
         };
         set.thing = Some((thing, new));
-    }
-}
-
-/// How long a creature is as it was made (see `docs/models.md`).
-fn length(e: Enemy) -> f32 {
-    match e {
-        Enemy::Swarmling | Enemy::Shard => 0.3,
-        Enemy::Skitterer => 0.5,
-        Enemy::Spore | Enemy::Mender => 0.6,
-        Enemy::Crawler | Enemy::Wraith | Enemy::Husk | Enemy::Geode => 0.7,
-        Enemy::Magmite | Enemy::Warden => 0.8,
-        Enemy::Shellback | Enemy::Manta | Enemy::Brood => 0.9,
-        Enemy::Siphon => 1.0,
-        Enemy::Burrower => 1.6,
-        Enemy::Queen => 1.7,
-        Enemy::Titan | Enemy::Hulk | Enemy::Hollow => 2.0,
     }
 }
 

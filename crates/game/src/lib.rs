@@ -18,6 +18,7 @@ mod fire;
 mod fps;
 mod hologram;
 mod hud;
+mod lying;
 mod menus;
 mod models;
 mod powers;
