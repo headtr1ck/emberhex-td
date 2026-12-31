@@ -1,5 +1,12 @@
 # Emberhex TD
 
+[![Check](https://github.com/headtr1ck/emberhex-td/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/headtr1ck/emberhex-td/actions/workflows/check.yml)
+[![Release](https://img.shields.io/github/v/release/headtr1ck/emberhex-td?color=ff8a2a)](https://github.com/headtr1ck/emberhex-td/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/headtr1ck/emberhex-td/total?color=ff8a2a)](https://github.com/headtr1ck/emberhex-td/releases)
+[![Android 12+](https://img.shields.io/badge/Android-12%2B-3ddc84?logo=android&logoColor=white)](#on-the-phone)
+[![Bevy 0.20](https://img.shields.io/badge/Bevy-0.20-232326?logo=bevy&logoColor=white)](https://bevy.org)
+[![Licence: MIT](https://img.shields.io/github/license/headtr1ck/emberhex-td?color=blue)](LICENSE)
+
 A tower defense game for Android, on hexagons. No ads, nothing to buy.
 
 Your drill has come down on a world whose creatures carry **ember** in their bodies, the very ore
