@@ -1,4 +1,4 @@
-# Emberhex
+# Emberhex TD
 
 A tower defense game for Android, on hexagons. No ads, nothing to buy.
 

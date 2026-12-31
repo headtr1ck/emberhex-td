@@ -78,7 +78,7 @@ public class MainActivity extends Activity {
 
         page.addView(button("Share the report", () -> {
             Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain");
-            send.putExtra(Intent.EXTRA_SUBJECT, "Emberhex crash");
+            send.putExtra(Intent.EXTRA_SUBJECT, "Emberhex TD crash");
             send.putExtra(Intent.EXTRA_TEXT, report);
             startActivity(Intent.createChooser(send, null));
         }));

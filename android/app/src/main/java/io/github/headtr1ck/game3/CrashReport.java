@@ -47,9 +47,9 @@ final class CrashReport {
         StringBuilder out = new StringBuilder();
         try {
             String version = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
-            out.append("Emberhex, now ").append(version).append('\n');
+            out.append("Emberhex TD, now ").append(version).append('\n');
         } catch (Exception e) {
-            out.append("Emberhex\n");
+            out.append("Emberhex TD\n");
         }
         out.append(Build.MODEL).append(", Android ").append(Build.VERSION.RELEASE).append(", ").append(Build.ID).append('\n');
         if (exit != null) {

@@ -444,9 +444,21 @@ pub fn fixed(node: Node) -> Node {
     Node { flex_shrink: 0.0, ..node }
 }
 
+/// The name of the game in large letters, the kind of game beside it in the colour of ember.
+fn name(p: &mut ChildSpawnerCommands, art: &Art, size: f32) {
+    let shadow = || TextShadow { offset: Vec2::new(0.0, 4.0), color: Color::srgba(0.0, 0.0, 0.0, 0.7) };
+    p.spawn((Node { align_items: AlignItems::FlexEnd, ..row(8.0) }, Pickable::IGNORE)).with_children(|r| {
+        let (word, kind) = crate::NAME.split_once(' ').unwrap_or((crate::NAME, ""));
+        r.spawn((art.strong(word.to_uppercase(), size, INK), shadow()));
+        // a smaller letter stands higher in its line: this puts both on the same ground
+        let ground = Node { margin: UiRect::bottom(px(size * 0.1)), ..default() };
+        r.spawn((art.strong(kind, size * 0.6, THEIRS), shadow(), ground));
+    });
+}
+
 fn loading(p: &mut ChildSpawnerCommands, art: &Art) {
     p.spawn((middle(Node { flex_grow: 1.0, ..column(22.0) }), Pickable::IGNORE)).with_children(|c| {
-        c.spawn(art.strong(crate::NAME, 46.0, INK));
+        name(c, art, 46.0);
         c.spawn((Node { width: px(220), height: px(6), ..default() }, BackgroundColor(RAISED))).with_children(|b| {
             b.spawn((LoadBar, Node { width: percent(0), height: percent(100), ..default() }, BackgroundColor(OURS)));
         });
@@ -455,7 +467,7 @@ fn loading(p: &mut ChildSpawnerCommands, art: &Art) {
 
 fn menu(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress) {
     p.spawn((Node { align_items: AlignItems::Center, margin: UiRect::top(px(34)), ..column(0.0) }, Pickable::IGNORE)).with_children(|t| {
-        t.spawn((art.strong(crate::NAME, 58.0, INK), TextShadow { offset: Vec2::new(0.0, 4.0), color: Color::srgba(0.0, 0.0, 0.0, 0.7) }));
+        name(t, art, 55.0);
         t.spawn((
             art.text("They carry the ember. We need it.", 17.0, THEIRS),
             TextShadow { offset: Vec2::new(0.0, 2.0), color: Color::BLACK },
@@ -915,7 +927,7 @@ fn settings(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Ve
         }
         let build = option_env!("GAME3_BUILD").unwrap_or("local");
         l.spawn(art.text(
-            format!("{}, build {build}. Free and open source under the MIT license: github.com/headtr1ck/game3", crate::NAME),
+            format!("{}, build {build}. Free and open source under the MIT license: github.com/headtr1ck/emberhex-td", crate::NAME),
             13.0,
             DIM,
         ));

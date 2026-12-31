@@ -30,7 +30,7 @@ use bevy::render::RenderPlugin;
 use bevy::window::{PresentMode, WindowMode};
 use bevy::winit::{UpdateMode, WinitSettings};
 
-pub const NAME: &str = "EMBERHEX";
+pub const NAME: &str = "Emberhex TD";
 
 #[bevy_main]
 pub fn main() {
@@ -39,7 +39,7 @@ pub fn main() {
 
 fn run() -> AppExit {
     let window = Window {
-        title: "Emberhex".into(),
+        title: NAME.into(),
         // the shape of a phone held upright, when run on the desktop
         resolution: (412, 915).into(),
         mode: if cfg!(target_os = "android") { WindowMode::BorderlessFullscreen(MonitorSelection::Primary) } else { WindowMode::Windowed },
