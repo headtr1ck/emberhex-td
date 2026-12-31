@@ -676,7 +676,8 @@ fn creatures(
             // from here on it is a corpse
             let e = shown.creatures.remove(id);
             let was = e.and_then(|e| views.get(e).ok());
-            let death = Death { id: *id, enemy: *enemy, at: *at, way: *way, harm: *harm, by: *by, cold: *cold };
+            let iced = was.as_ref().is_some_and(|w| w.1.iced);
+            let death = Death { id: *id, enemy: *enemy, at: *at, way: *way, harm: *harm, by: *by, cold: *cold, iced };
             let corpse = corpses::begin(&mut fx, &b, &death, was.map(|w| *w.2), was.and_then(|w| w.1.player));
             if let (Some(e), Some(corpse)) = (e, corpse) {
                 commands.entity(e).try_remove::<CreatureView>().try_insert(corpse);

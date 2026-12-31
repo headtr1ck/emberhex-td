@@ -17,6 +17,8 @@ use crate::view::HIGH;
 
 /// So long it stands there as ice before it breaks or falls.
 pub const FROZEN: f32 = 0.28;
+/// So many of those that something hard hits in the cold break.
+pub const BREAKS: f32 = 0.6;
 /// So long a boss takes to die.
 pub const BOSS_DIES: f32 = 2.9;
 /// When its limbs come off, one after the other and ever faster, and when all is still before the end.
@@ -121,7 +123,7 @@ impl End {
             _ => {}
         }
         // what is frozen breaks when something hard hits it, but not always: or one would never see what it was
-        if cold && !matches!(by.kind, Tower::Railgun | Tower::Laser | Tower::Tesla | Tower::Cryo) && luck < 0.6 {
+        if cold && !matches!(by.kind, Tower::Railgun | Tower::Laser | Tower::Tesla | Tower::Cryo) && luck < BREAKS {
             return if luck < 0.35 { End::Cracks } else { End::Shatters };
         }
         match by.kind {

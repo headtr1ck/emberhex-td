@@ -379,6 +379,19 @@ fn ice_that_is_hit_never_stays_whole() {
 }
 
 #[test]
+fn who_is_seen_as_ice_always_breaks() {
+    let mut g = Game::with(&veteran(5));
+    at_level(&mut g, 0, &[Tower::Pulse]);
+    send(&mut g, &[(Enemy::Crawler, 14)]);
+    g.seconds(6.0);
+    g.change::<Battle>().sim.creatures.iter_mut().for_each(|c| (c.stun, c.slow, c.slow_time) = (3.0, 0.9, 3.0));
+    g.frames(3);
+    kill_by(&mut g, |_| (Some(weapon(Tower::Mortar, 1, 0)), Harm::Blast));
+    let ends: Vec<End> = corpses(&mut g).iter().map(|c| c.0).collect();
+    assert!(ends.len() > 8 && ends.iter().all(|e| matches!(e, End::Cracks | End::Shatters)), "{ends:?}");
+}
+
+#[test]
 fn blue_fire_peels_them_away_until_nothing_is_left() {
     let mut g = dead(&[(Enemy::Shellback, 1)], 4.0, weapon(Tower::Flamer, LAST, ending(1, 1)), Harm::Fire);
     g.seconds(0.4);

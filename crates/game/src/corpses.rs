@@ -22,7 +22,7 @@ use game3_sim::sim::{Event, Phase, Weapon};
 use crate::battle::Battle;
 use crate::board::{Land, height, world};
 use crate::canvas::{Canvas, Look};
-use crate::deaths::{self, BOSS_DIES, End, HALVES, Hole, MANY, SMALL};
+use crate::deaths::{self, BOSS_DIES, BREAKS, End, HALVES, Hole, MANY, SMALL};
 use crate::effects::*;
 use crate::models::{Models, Moves};
 use crate::ragdoll::{Body, GRAVITY, Limb, Pillar, Solid};
@@ -256,6 +256,8 @@ pub struct Death {
     pub harm: Harm,
     pub by: Option<Weapon>,
     pub cold: bool,
+    /// It was seen as ice, and not only slowed by the cold.
+    pub iced: bool,
 }
 
 /// What is seen at the moment of death, and how it goes on from there. `place` is where its model
@@ -263,7 +265,9 @@ pub struct Death {
 pub fn begin(fx: &mut Effects, b: &Battle, death: &Death, place: Option<Transform>, player: Option<Entity>) -> Option<Corpse> {
     let (enemy, spec) = (death.enemy, death.enemy.spec());
     let lance = b.events.iter().any(|e| matches!(e, Event::Struck { at, radius } if at.distance(death.at) < radius + 1.0));
-    let end = End::of(enemy, death.by, death.harm, death.cold, lance, fx.chance());
+    // (what is ice always breaks when it is hit)
+    let luck = fx.chance() * if death.iced { BREAKS } else { 1.0 };
+    let end = End::of(enemy, death.by, death.harm, death.cold, lance, luck);
     // when many die at once, each of them does so more simply
     let end = if fx.falling >= MANY { end.plain() } else { end };
     fx.falling += 1;
