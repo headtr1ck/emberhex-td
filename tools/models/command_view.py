@@ -1,9 +1,9 @@
-"""What is seen through the window of the command cockpit: the moon's hexagon canyons with rivers of ember far
-below, a ringed giant, stars, and the ship Long Patience.
+"""What is seen through the great window of the command bridge: the edge of the small moon with its thin glowing air,
+hexagon plains with veins of ember, a volcano, our turrets and what they shoot at; a ringed giant, two moons, stars.
 
-It is a real scene, rendered once in all directions the window shows, and then painted onto a few curved surfaces
-at different distances (`room_command.py`), which shift against each other when the camera moves. Directions are
-azimuth (to the right) and elevation in degrees, as seen from the commander's seat, looking along +y.
+It is a real scene, rendered once in all directions the window shows, and then painted onto one large curved surface
+(`room_command.py`). Directions are azimuth (to the right) and elevation in degrees, as seen from the commander's seat,
+looking along +y. The turrets and creatures are the game's own models.
 """
 import math
 import random
@@ -19,13 +19,28 @@ from mathutils import Matrix, Vector, noise
 
 SIZE = 2048
 WIDE, DENSE = 50.0, 2.4  # how far to the side it goes, and how much denser the middle is painted than the sides
-LOW, HIGH = -19.0, 14.0
-FLOOR = 0.27  # below that part of the picture lies the ship
-SHIP = (-7.9, 1.3, 4.0, 8.6)  # the window of directions the ship is painted from: azimuth, then elevation
-SHIP_AT = (0.0, 0.0, 0.52, FLOOR - 0.01)  # and where in the picture
-FAR = 45.0  # how far away the ship's small model is
-DIP = -2.0  # the horizon of a small moon lies lower than one looks
+LOW, HIGH = -25.0, 15.0
 CACHE = ROOT / "target/scratch/command"
+MOON, WIDTH = (4.0, -42.0), 35.0  # where the middle of the moon is, and half as wide as it looks
+ROUND = 27.0  # its radius; a hexagon is 0.8 wide, as large beside the towers as in the game
+VOLCANO = (7.9, -8.35)
+# who stands where on it: the model, azimuth and elevation, which way it looks (0: away from us, 90: to the right), how
+# large, how high in the air, the pose of its walk
+HOME = [("reactor", 0.1, -11.3, 180, 1.35, 0, None), ("nest", 9.3, -10.6, 0, 1.75, 0, None), ("cave", -8.6, -11.6, 200, 1.0, 0, None), ("rift", 21.0, -14.0, 160, 1.0, 0, None)]
+TURRETS = [
+    ("tesla", 2.2, -10.4, 90, 1.25, 0, None), ("railgun", 3.3, -12.5, 75, 1.45, 0, None), ("pulse", 5.0, -12.6, 60, 1.35, 0, None),
+    ("mortar", 1.2, -9.9, 90, 1.35, 0, None), ("cryo", 3.5, -9.75, 95, 1.2, 0, None), ("rockets", 5.7, -9.5, 110, 1.35, 0, None),
+    ("flak", 7.0, -12.9, 45, 1.3, 0, None), ("pulse", -2.6, -11.6, -80, 1.35, 0, None), ("laser", -4.6, -12.8, -70, 1.4, 0, None), ("tesla", -10.6, -14.4, 60, 1.3, 0, None),
+    ("railgun", 13.4, -14.2, 80, 1.4, 0, None), ("rockets", 16.8, -15.8, 60, 1.4, 0, None), ("cryo", -15.0, -17.5, 60, 1.3, 0, None), ("dronepad", 1.6, -12.2, 0, 1.3, 0, None),
+]
+CREATURES = [
+    ("shellback", 8.0, -10.9, -95, 1.15, 0, 6), ("crawler", 7.2, -11.15, -100, 1.2, 0, 5), ("crawler", 6.75, -11.45, -95, 1.2, 0, 14), ("skitterer", 6.25, -11.15, -85, 1.2, 0, 9),
+    ("crawler", 5.7, -11.25, -80, 1.2, 0, 2), ("shellback", 5.0, -11.0, -75, 1.15, 0, 12), ("skitterer", 4.35, -10.85, -90, 1.2, 0, 3), ("crawler", 3.8, -11.05, -110, 1.2, 0, 8), ("skitterer", 3.1, -11.35, -110, 1.2, 0, 12),
+    ("manta", 6.3, -9.9, -95, 1.25, 1.3, 4), ("manta", 7.5, -9.6, -100, 1.2, 1.9, 12), ("manta", 4.4, -9.4, -90, 1.2, 1.7, 8), ("titan", 4.6, -8.2, -115, 1.9, 0, 10),
+    ("crawler", -7.4, -12.2, 100, 1.2, 0, 4), ("skitterer", -6.7, -12.5, 100, 1.2, 0, 7), ("crawler", -6.0, -12.4, 95, 1.2, 0, 11), ("crawler", 18.8, -14.6, -90, 1.2, 0, 4), ("shellback", 17.5, -14.3, -100, 1.2, 0, 4), ("manta", -9.0, -11.0, 100, 1.2, 1.8, 6),
+]
+# shots: from a turret to a creature, how high above the ground they begin, the colour, how thick
+SHOTS = [(0, 6, 0.95, (0.45, 0.80, 1.0), 0.030), (1, 5, 0.62, (0.60, 0.85, 1.0), 0.045), (2, 3, 0.55, (1.0, 0.62, 0.18), 0.030), (5, 9, 0.60, (1.0, 0.50, 0.14), 0.030), (8, 14, 0.62, (0.25, 0.85, 1.0), 0.035)]
 
 
 def across(azimuth):
@@ -33,7 +48,7 @@ def across(azimuth):
 
 
 def upward(elevation):
-    return FLOOR + (1 - FLOOR) * (np.asarray(elevation) - LOW) / (HIGH - LOW)
+    return (np.asarray(elevation) - LOW) / (HIGH - LOW)
 
 
 def direction(azimuth, elevation):
@@ -129,14 +144,23 @@ class Shader:
         return self
 
 
-def in_haze(s, thick, near, far):
-    """The further away, the more of the moon's thin violet air lies before it."""
-    d = s.n.new("ShaderNodeCameraData").outputs["View Distance"]
-    k = s.remap(s.math("SUBTRACT", 1.0, s.math("EXPONENT", s.math("MULTIPLY", d, -1 / thick))), 0.0, 1.0, 0.0, 0.93)
+def in_haze(s, near, far):
+    """Towards the edge of the moon more and more of its thin violet air lies before the ground."""
+    edge = s.n.new("ShaderNodeVectorMath")
+    edge.operation = "DOT_PRODUCT"
+    where = s.n.new("ShaderNodeNewGeometry")
+    out = s.n.new("ShaderNodeVectorMath")
+    out.operation = "NORMALIZE"
+    minus = s.n.new("ShaderNodeVectorMath")
+    minus.operation = "SUBTRACT"
+    s.l.new(where.outputs["Position"], minus.inputs[0])
+    minus.inputs[1].default_value = middle()
+    s.l.new(minus.outputs[0], out.inputs[0])
+    s.l.new(out.outputs[0], edge.inputs[0])
+    s.l.new(where.outputs["Incoming"], edge.inputs[1])
+    k = s.math("MULTIPLY", s.math("POWER", s.math("SUBTRACT", 1.0, s.math("ABSOLUTE", edge.outputs["Value"])), 3.0), 0.80)
     air = s.n.new("ShaderNodeEmission")
-    at = s.n.new("ShaderNodeSeparateXYZ")
-    s.l.new(s.n.new("ShaderNodeNewGeometry").outputs["Position"], at.inputs[0])
-    s.l.new(s.mix(s.remap(s.math("DIVIDE", at.outputs[0], s.math("MAXIMUM", at.outputs[1], 0.1)), -0.35, 0.5, 0, 1, True), near, far), air.inputs[0])
+    s.l.new(s.mix(k, near, far), air.inputs[0])
     both = s.n.new("ShaderNodeMixShader")
     s.l.new(k, both.inputs[0])
     s.l.new(s.b.outputs[0], both.inputs[1])
@@ -144,111 +168,303 @@ def in_haze(s, thick, near, far):
     s.l.new(both.outputs[0], s.out.inputs[0])
 
 
+def middle():
+    return direction(*MOON) * (ROUND / math.sin(math.radians(WIDTH)))
+
+
+def standing(azimuth, elevation):
+    """The place on the moon one sees in this direction, and what is up there."""
+    d, m = direction(azimuth, elevation), middle()
+    b = d.dot(m)
+    p = d * (b - math.sqrt(max(0, b * b - m.length_squared + ROUND**2)))
+    return p, (p - m).normalized()
+
+
+def plain():
+    """The frame of the hexagons: laid out flat from a place in the middle of what one sees, then bent round the moon."""
+    _, up = standing(3.0, -12.0)
+    right = Vector((0, 0, 1)).cross(up).normalized()
+    right = -right if right.x < 0 else right
+    return right, up.cross(right) * (1 if up.cross(right).y > 0 else -1), up
+
+
+def bent(x, y, z):
+    right, ahead, up = plain()
+    r = math.hypot(x, y)
+    a = r / ROUND
+    way = (right * x + ahead * y) / max(1e-9, r)
+    return middle() + (up * math.cos(a) + way * math.sin(a)) * (ROUND + z)
+
+
+def flat_at(p):
+    """The other way round: where a place on the moon is on the flat plain."""
+    right, ahead, up = plain()
+    n = (p - middle()).normalized()
+    a = math.acos(max(-1, min(1, n.dot(up))))
+    way = n - up * n.dot(up)
+    way = way.normalized() if way.length > 1e-9 else right
+    return a * ROUND * way.dot(right), a * ROUND * way.dot(ahead)
+
+
+def lie(x, y):
+    """How the land lies: how high, and whether ember runs there."""
+    p = Vector((x * 0.115 + 1.7, y * 0.115 + 5.2, 0.3))
+    w = Vector((noise.noise(p * 1.5), noise.noise(p * 1.5 + Vector((9, 2, 4))), 0)) * 0.8
+    river = abs(noise.noise((p + w) * 0.9))
+    hill = noise.fractal(p * 1.3, 0.9, 2.1, 4)
+    return hill, river
+
+
 def ground():
-    """Hexagon columns down to the horizon. Where the noise runs low there is a canyon, with ember on its floor."""
-    size, high = 0.16, 1.0
-    bend = (high / (1 / math.cos(math.radians(DIP)) - 1))  # the moon's radius, for the horizon to dip that much
-    reach = math.sqrt(2 * bend * high) * 1.15
-    rows = []
+    """Hexagon columns all round what one sees of the moon. Where ember runs they are sunk or gone."""
+    size = 0.80
     step = size * math.sqrt(3) / 2
-    for j in range(int(1.6 / step), int(reach / step)):
-        y = j * step
-        half = y * math.tan(math.radians(WIDE + 4)) if y < 14 else min(y * math.tan(math.radians(WIDE + 4)), 14 + y * 0.75)
-        n = int(half / size)
+    rows = []
+    n = int(33 / step)
+    for j in range(-n, n + 1):
         for i in range(-n, n + 1):
-            rows.append(((i + (j % 2) / 2) * size, y))
-    at = np.array(rows)
-    print(len(at), "hexes, moon's radius", round(bend), "horizon at", round(reach))
-
-    def height(x, y):
-        p = Vector((x * 0.30 + 3.1, y * 0.30 + 7.7, 0.3))
-        w = Vector((noise.noise(p * 1.3), noise.noise(p * 1.3 + Vector((9, 2, 4))), 0)) * 0.7
-        river = abs(noise.noise((p + w) * 0.85))
-        second = abs(noise.noise((p + w) * 1.55 + Vector((31, 17, 5)))) * 1.25
-        deep = min(river, second)
-        hill = noise.fractal(p * 0.9, 0.9, 2.1, 4)
-        if deep < 0.085:
-            return -0.50
-        shelf = min(1.0, (deep - 0.085) / 0.15)
-        return -0.27 + 0.27 * round(shelf * 3) / 3 + 0.20 * max(-0.6, hill) * shelf
-
+            x, y = (i + (j % 2) / 2) * size, j * step
+            if math.hypot(x, y) < 33:
+                rows.append((x, y))
     chance = random.Random(4)
-    h = np.array([height(x, y) + chance.uniform(-0.013, 0.013) for x, y in at])
+    busy = [flat_at(standing(a, e)[0]) for _, a, e, *_ in HOME + TURRETS + CREATURES]
+    vents = flat_at(standing(*VOLCANO)[0])
+    verts, faces, tones, places = [], [], [], []
+    ember = []
     turn = [math.radians(30 + 60 * k) for k in range(6)]
-    ring = np.array([(math.cos(a), math.sin(a)) for a in turn]) * size / math.sqrt(3)
-    levels = [(0.965, -1.2), (0.965, -0.012), (0.89, 0.0)]
-    verts = np.zeros((len(at), 18, 3))
-    for k, (r, z) in enumerate(levels):
-        verts[:, k * 6 : k * 6 + 6, :2] = at[:, None, :] + ring[None] * r
-        verts[:, k * 6 : k * 6 + 6, 2] = h[:, None] + z
-    verts = verts.reshape(-1, 3)
-    verts[:, 2] -= high + (verts[:, 0] ** 2 + verts[:, 1] ** 2) / (2 * bend)
-    faces = []
-    for k in range(2):
-        for i in range(6):
-            j = (i + 1) % 6
-            faces.append((k * 6 + i, k * 6 + j, k * 6 + 6 + j, k * 6 + 6 + i))
-    quads = (np.array(faces)[None] + np.arange(len(at))[:, None, None] * 18).reshape(-1, 4)
-    tops = (np.arange(12, 18)[None] + np.arange(len(at))[:, None] * 18)
+    for x, y in rows:
+        hill, river = lie(x, y)
+        quiet = min(math.hypot(x - a, y - b) for a, b in busy)
+        near_vent = math.hypot(x - vents[0], y - vents[1])
+        h = 0.16 * round(max(-1.0, min(2.5, hill * 3.2)) * 2) / 2 + chance.uniform(-0.025, 0.025)
+        if quiet < 1.1:
+            h = chance.uniform(-0.012, 0.012)
+        if river < 0.036 and quiet > 1.1:
+            h = -0.55
+        elif river < 0.07 and quiet > 1.0:
+            h = min(h, -0.10 + chance.uniform(-0.05, 0.03))
+        base = len(verts)
+        for r, z in ((0.965, -0.9), (0.965, h - 0.050), (0.88, h)):
+            for a in turn:
+                px, py = x + size / math.sqrt(3) * r * math.cos(a), y + size / math.sqrt(3) * r * math.sin(a)
+                verts.append(bent(px, py, z))
+                places.append((px / 3.4, py / 3.4 + (0.05 if z < h - 0.1 else 0)))
+        t = chance.random()
+        tones += [t] * 18
+        hot = 1.0 if (river < 0.075 and quiet > 1.0) or near_vent < 3.0 else 0.0
+        ember += [hot] * 18
+        for k in range(2):
+            for i in range(6):
+                q = (i + 1) % 6
+                faces.append((base + k * 6 + i, base + k * 6 + q, base + k * 6 + 6 + q, base + k * 6 + 6 + i))
+        faces.append(tuple(range(base + 12, base + 18)))
     mesh = bpy.data.meshes.new("ground")
-    mesh.vertices.add(len(verts))
-    mesh.vertices.foreach_set("co", verts.astype(np.float32).ravel())
-    mesh.loops.add(quads.size + tops.size)
-    mesh.loops.foreach_set("vertex_index", np.concatenate([quads.ravel(), tops.ravel()]).astype(np.int32))
-    mesh.polygons.add(len(quads) + len(tops))
-    mesh.polygons.foreach_set("loop_start", np.concatenate([np.arange(len(quads)) * 4, quads.size + np.arange(len(tops)) * 6]).astype(np.int32))
-    mesh.update(calc_edges=True)
-    mesh.shade_flat()
+    mesh.from_pydata(verts, [], faces)
+    layer = mesh.uv_layers.new(name="ground")
+    for l in mesh.loops:
+        layer.data[l.index].uv = places[l.vertex_index]
+    mesh.update()
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(mesh)
     o = bpy.data.objects.new("ground", mesh)
     bpy.context.collection.objects.link(o)
-    tone = mesh.attributes.new("tone", "FLOAT", "POINT")
-    tone.data.foreach_set("value", np.repeat(np.array([chance.random() for _ in at]), 18).astype(np.float32))
-
+    mesh.attributes.new("tone", "FLOAT", "POINT").data.foreach_set("value", np.array(tones, np.float32))
+    mesh.attributes.new("hot", "FLOAT", "POINT").data.foreach_set("value", np.array(ember, np.float32))
     s = Shader("ground")
     t = s.n.new("ShaderNodeAttribute")
     t.attribute_name = "tone"
-    colour = s.mix(t.outputs["Fac"], (0.085, 0.048, 0.135), (0.175, 0.105, 0.235))
-    colour = s.mix(s.remap(s.noise(14, 6), 0.35, 0.7), colour, (0.055, 0.032, 0.085))
-    crack = s.remap(s.cells(7), 0.0, 0.035, 1, 0)
-    crack = s.math("MULTIPLY", crack, s.remap(s.noise(0.9, 3), 0.56, 0.66))
-    s.set(colour=colour, rough=0.8, normal=s.bump(s.noise(34, 8), 0.35, 0.008), glow=(1.0, 0.20, 0.02), power=s.math("MULTIPLY", crack, 2.4))
-    in_haze(s, 34, (0.050, 0.034, 0.120), (0.30, 0.125, 0.19))
+    hot = s.n.new("ShaderNodeAttribute")
+    hot.attribute_name = "hot"
+    # the game's own ground, in the colour of its first sector
+    pictures = []
+    for name in ("ground", "ground_relief"):
+        i = s.n.new("ShaderNodeTexImage")
+        i.image = bpy.data.images.load(str(ROOT / "assets/ui" / f"{name}.png"), check_existing=True)
+        if name != "ground":
+            i.image.colorspace_settings.name = "Non-Color"
+        pictures.append(i.outputs[0])
+    colour = s.mix(t.outputs["Fac"], (0.150, 0.108, 0.215), (0.235, 0.175, 0.325))
+    colour = s.mix(1.0, colour, s.mix(1.0, pictures[0], (1.75, 1.75, 1.75), "MULTIPLY"), "MULTIPLY")
+    relief = s.n.new("ShaderNodeNormalMap")
+    relief.inputs["Strength"].default_value = 1.2
+    s.l.new(pictures[1], relief.inputs["Color"])
+    crack = s.remap(s.cells(1.5), 0.0, 0.030, 1, 0)
+    crack = s.math("MULTIPLY", s.math("MULTIPLY", crack, hot.outputs["Fac"]), s.remap(s.noise(0.9, 3), 0.46, 0.60))
+    s.set(colour=colour, rough=0.8, normal=relief.outputs[0], glow=(1.0, 0.20, 0.02), power=s.math("MULTIPLY", crack, 5.0))
+    in_haze(s, (0.16, 0.08, 0.36), (0.50, 0.33, 0.95))
     mesh.materials.append(s.m)
 
-    # the ember on the canyons' floor: one sheet under it all, crusted over
-    bm = bmesh.new()
-    near = 60
-    for j in range(near + 1):
-        y = 1.0 + (reach - 1) * (j / near) ** 1.7
-        for i in range(41):
-            x = (i / 20 - 1) * y * 1.3
-            bm.verts.new((x, y, -1.32 - (x * x + y * y) / (2 * bend)))
-    bm.verts.ensure_lookup_table()
-    for j in range(near):
-        for i in range(40):
-            a = j * 41 + i
-            bm.faces.new([bm.verts[k] for k in (a, a + 1, a + 42, a + 41)])
-    mesh = bpy.data.meshes.new("ember")
-    bm.to_mesh(mesh)
-    o = bpy.data.objects.new("ember", mesh)
-    bpy.context.collection.objects.link(o)
+    # the ember below them, crusted over; where none runs it is dark
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=256, ring_count=128, radius=ROUND - 0.26, location=middle())
+    o = bpy.context.object
+    o.name = "ember"
+    bpy.ops.object.shade_smooth()
+    # (how hot it is lies in the corners of the ball, from the same noise as the rivers)
+    heat = o.data.attributes.new("hot", "FLOAT", "POINT")
+    values = []
+    for v in o.data.vertices:
+        p = o.matrix_world @ v.co
+        x, y = flat_at(p)
+        _, river = lie(x, y)
+        near_vent = math.hypot(x - vents[0], y - vents[1])
+        values.append(max(1.0 - river / 0.085, 1.2 - near_vent / 2.6, 0.0))
+    heat.data.foreach_set("value", np.array(values, np.float32))
     s = Shader("ember")
-    crust = s.remap(s.cells(11), 0.0, 0.16, 1, 0, True)
-    flow = s.remap(s.noise(3.2, 6, warp=0.6), 0.38, 0.62)
-    lit = s.math("ADD", s.math("MULTIPLY", crust, 0.9), s.math("MULTIPLY", flow, 0.55))
-    s.set(colour=(0.02, 0.01, 0.01), rough=0.9, glow=s.ramp(lit, [(0.12, (0.22, 0.012, 0.0)), (0.55, (1.0, 0.13, 0.008)), (0.95, (1.0, 0.36, 0.05))]), power=s.remap(lit, 0.0, 1.0, 0.8, 6.0))
-    in_haze(s, 60, (0.050, 0.034, 0.120), (0.30, 0.125, 0.19))
-    mesh.materials.append(s.m)
+    hot = s.n.new("ShaderNodeAttribute")
+    hot.attribute_name = "hot"
+    crust = s.remap(s.cells(2.2), 0.0, 0.16, 1, 0, True)
+    flow = s.remap(s.noise(0.9, 6, warp=0.6), 0.36, 0.62)
+    lit = s.math("MULTIPLY", s.math("ADD", s.math("MULTIPLY", crust, 0.6), s.math("MULTIPLY", flow, 0.75)), s.remap(hot.outputs["Fac"], 0.05, 0.6))
+    s.set(colour=(0.02, 0.01, 0.012), rough=0.9, glow=s.ramp(lit, [(0.10, (0.20, 0.010, 0.0)), (0.50, (1.0, 0.12, 0.006)), (0.95, (1.0, 0.40, 0.06))]), power=s.remap(lit, 0.0, 1.0, 0.0, 7.0))
+    in_haze(s, (0.16, 0.08, 0.36), (0.50, 0.33, 0.95))
+    o.data.materials.append(s.m)
 
 
-PLANET = (6.3, 4.6, 5.1)  # azimuth, elevation and radius in degrees
+def on_moon(azimuth, elevation, yaw=0.0, lift=0.0):
+    """A frame that stands on the moon there; turned by `yaw`, 0 looks away from us, 90 to the right."""
+    p, up = standing(azimuth, elevation)
+    ahead = (p.normalized() - up * p.normalized().dot(up)).normalized()
+    right = ahead.cross(up)
+    m = Matrix((right, ahead, up)).transposed().to_4x4()
+    m.translation = p + up * lift
+    return m @ Matrix.Rotation(math.radians(-yaw), 4, "Z")
+
+
+def rocks():
+    """The volcano on the horizon, and jagged rocks."""
+    s = Shader("rock")
+    colour = s.mix(s.remap(s.noise(1.6, 7), 0.35, 0.7), (0.085, 0.055, 0.105), (0.17, 0.115, 0.185))
+    s.set(colour=colour, rough=0.85, normal=s.bump(s.noise(4, 8), 0.7, 0.12))
+    in_haze(s, (0.16, 0.08, 0.36), (0.50, 0.33, 0.95))
+    v = Shader("volcano")
+    at = v.n.new("ShaderNodeSeparateXYZ")
+    v.l.new(v.at(), at.inputs[0])
+    vein = v.remap(v.cells(1.1), 0.0, 0.05, 1, 0)
+    flow = v.math("MULTIPLY", vein, v.remap(at.outputs[2], 0.3, 1.5, 0.0, 1.0))
+    v.set(colour=v.mix(v.remap(v.noise(1.6, 7), 0.35, 0.7), (0.080, 0.050, 0.095), (0.16, 0.105, 0.165)), rough=0.85, normal=v.bump(v.noise(4, 8), 0.7, 0.12), glow=(1.0, 0.22, 0.02), power=v.math("ADD", v.math("MULTIPLY", flow, 9.0), v.remap(at.outputs[2], 1.88, 2.0, 0, 10)))
+    in_haze(v, (0.16, 0.08, 0.36), (0.50, 0.33, 0.95))
+
+    def cone(m, r, high, rough, seed, stuff, top=0.0, sides=40, rows=14):
+        bm = bmesh.new()
+        made = []
+        for j in range(rows + 1):
+            k = j / rows
+            row = []
+            for i in range(sides):
+                a = 2 * math.pi * i / sides
+                w = r * ((1 - k) ** 1.45 * (1 - top) + top)
+                w *= 1 + rough * noise.fractal(Vector((math.cos(a) * 1.6 + seed, math.sin(a) * 1.6, k * 2.2)), 0.8, 2.0, 5)
+                row.append(bm.verts.new((w * math.cos(a), w * math.sin(a), high * k * (1 + 0.10 * noise.noise(Vector((math.cos(a) * 2, math.sin(a) * 2, seed))) * k) - 0.15)))
+            made.append(row)
+        for a, b in zip(made, made[1:]):
+            for i in range(sides):
+                bm.faces.new((a[i], a[(i + 1) % sides], b[(i + 1) % sides], b[i]))
+        bm.faces.new(made[-1])
+        mesh = bpy.data.meshes.new("rock")
+        bm.to_mesh(mesh)
+        o = bpy.data.objects.new("rock", mesh)
+        bpy.context.collection.objects.link(o)
+        o.matrix_world = m
+        mesh.materials.append(stuff.m)
+
+    cone(on_moon(*VOLCANO) @ Matrix.Scale(1.25, 4), 2.3, 2.15, 0.55, 3.0, v, 0.17, 72, 30)
+    chance = random.Random(12)
+    for azimuth, elevation, count in ((-3.9, -9.3, 6), (11.6, -9.0, 8), (1.6, -7.75, 5), (-6.0, -9.6, 6), (17.0, -10.8, 8), (-13.0, -13.0, 7), (10.6, -12.6, 5), (24.0, -15.0, 8)):
+        for _ in range(count):
+            m = on_moon(azimuth + chance.uniform(-0.9, 0.9), elevation + chance.uniform(-0.25, 0.25), chance.uniform(0, 360))
+            cone(m @ Matrix.Rotation(chance.uniform(-0.25, 0.25), 4, "X"), chance.uniform(0.22, 0.46), chance.uniform(0.5, 1.35), 0.9, chance.uniform(0, 50), s, 0.02, 18, 8)
+
+
+def fighters():
+    """Our turrets, and what comes."""
+    made = {}
+
+    def fetch(name, pose):
+        """One of the game's own models as it is at first, all in one object with its own materials."""
+        if (name, pose) in made:
+            return made[name, pose]
+        before = set(bpy.data.objects)
+        bpy.ops.import_scene.gltf(filepath=str(ROOT / "assets/models" / f"{name}.glb"))
+        new = [o for o in bpy.data.objects if o not in before]
+        if pose is not None:
+            frames = next((o for o in new if o.type == "ARMATURE"), None)
+            for a in bpy.data.actions:
+                if frames and a.name.startswith("walk"):
+                    frames.animation_data_create()
+                    frames.animation_data.action = a
+            bpy.context.scene.frame_set(pose)
+        bpy.context.view_layer.update()
+        graph = bpy.context.evaluated_depsgraph_get()
+
+        def later(o):
+            while o:
+                if any(w in o.name for w in ("level_", "form_", "path_", "end_")) or o.name.startswith("Icosphere"):
+                    return True
+                o = o.parent
+            return False
+
+        parts = []
+        for o in new:
+            if o.type == "MESH" and not later(o):
+                mesh = bpy.data.meshes.new_from_object(o.evaluated_get(graph))
+                mesh.transform(o.matrix_world)
+                parts.append(mesh)
+        for o in new:
+            bpy.data.objects.remove(o)
+        for a in list(bpy.data.actions):
+            bpy.data.actions.remove(a)
+        made[name, pose] = parts
+        return parts
+
+    for kind, azimuth, elevation, yaw, scale, lift, pose in HOME + TURRETS + CREATURES:
+        for mesh in fetch(kind, pose):
+            o = bpy.data.objects.new("fighter", mesh)
+            bpy.context.collection.objects.link(o)
+            o.matrix_world = on_moon(azimuth, elevation, yaw, lift) @ Matrix.Scale(scale * 0.8, 4)
+
+
+def shot_line(which):
+    """A shot from its turret to what it hits, in the measures of the scene."""
+    a, b, high, colour, thick = SHOTS[which]
+    p, up = standing(*TURRETS[a][1:3])
+    q, up2 = standing(*CREATURES[b][1:3])
+    return p + up * high * TURRETS[a][4] * 0.8, q + up2 * (CREATURES[b][5] + (0.75 if CREATURES[b][0] == "manta" else 0.22)), colour, thick
+
+
+def shots():
+    for i in range(len(SHOTS)):
+        a, b, colour, thick = shot_line(i)
+        s = Shader(f"shot_{i}")
+        s.set(colour=(0, 0, 0), glow=colour, power=9.0)
+        way = b - a
+        start = a + way.normalized() * 0.42
+        bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=thick, depth=(b - start).length, location=(start + b) / 2)
+        o = bpy.context.object
+        o.name = "shot"
+        o.rotation_mode = "QUATERNION"
+        o.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(way)
+        o.data.materials.append(s.m)
+        for at, r in ((start, thick * 2.6), (b, thick * 4.2)):
+            bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=r, location=at)
+            bpy.context.object.name = "shot"
+            bpy.context.object.data.materials.append(s.m)
+            l = bpy.data.lights.new("shot", "POINT")
+            l.color, l.energy, l.shadow_soft_size = colour, 14, 0.1
+            q = bpy.data.objects.new("shot", l)
+            q.location = at + standing(0, -11)[1] * 0.3
+            bpy.context.collection.objects.link(q)
+
+
+PLANET = (2.2, -0.2, 4.8)  # azimuth, elevation and radius in degrees
 
 
 def planet():
     away = 400.0
     at = direction(*PLANET[:2]) * away
     r = away * math.tan(math.radians(PLANET[2]))
-    lean = Matrix.Translation(at) @ Matrix.Rotation(math.radians(24), 4, "Y") @ Matrix.Rotation(math.radians(17), 4, "X")
+    lean = Matrix.Translation(at) @ Matrix.Rotation(math.radians(-23), 4, "Y") @ Matrix.Rotation(math.radians(19), 4, "X")
     bpy.ops.mesh.primitive_uv_sphere_add(segments=160, ring_count=80, radius=1)
     ball = bpy.context.object
     ball.matrix_world = lean @ Matrix.Diagonal((r, r, r * 0.955, 1))
@@ -263,8 +479,8 @@ def planet():
     swirl = s.noise(2.6, 7, flat.outputs[0], 0.62, 1.4)
     fine = s.noise(7.0, 6, flat.outputs[0], 0.6, 2.2)
     band = s.math("ADD", s.math("ADD", split.outputs[2], s.math("MULTIPLY", s.math("SUBTRACT", swirl, 0.5), 0.17)), s.math("MULTIPLY", s.math("SUBTRACT", fine, 0.5), 0.06))
-    cream, amber, rose, teal, dusk = (0.86, 0.66, 0.44), (0.62, 0.33, 0.16), (0.52, 0.22, 0.20), (0.20, 0.33, 0.42), (0.24, 0.14, 0.24)
-    stops = [(0.02, dusk), (0.12, teal), (0.22, rose), (0.30, amber), (0.37, cream), (0.43, amber), (0.48, cream), (0.53, rose), (0.57, amber), (0.65, cream), (0.72, amber), (0.79, rose), (0.87, teal), (0.97, dusk)]
+    cream, sand, violet, plum, dusk = (0.90, 0.72, 0.50), (0.78, 0.50, 0.30), (0.42, 0.22, 0.50), (0.26, 0.11, 0.30), (0.18, 0.10, 0.26)
+    stops = [(0.02, dusk), (0.12, plum), (0.20, violet), (0.28, sand), (0.36, cream), (0.42, sand), (0.47, cream), (0.52, violet), (0.57, plum), (0.62, violet), (0.67, cream), (0.74, sand), (0.80, cream), (0.88, violet), (0.97, dusk)]
     colour = s.ramp(s.remap(band, -1, 1), stops)
     s.set(colour=colour, rough=1.0)
     ball.data.materials.append(s.m)
@@ -277,7 +493,7 @@ def planet():
     edge = s.n.new("ShaderNodeLayerWeight")
     edge.inputs[0].default_value = 0.5
     rim = s.remap(edge.outputs["Facing"], 0.45, 0.9, 0.0, 0.55, True)
-    s.set(colour=(0.95, 0.75, 0.62), rough=1.0, alpha=s.math("MULTIPLY", rim, s.remap(edge.outputs["Facing"], 0.90, 1.0, 1.0, 0.0)))
+    s.set(colour=(0.80, 0.55, 1.0), rough=1.0, alpha=s.math("MULTIPLY", rim, s.remap(edge.outputs["Facing"], 0.90, 1.0, 1.0, 0.0)))
     air.data.materials.append(s.m)
     # the rings
     bm = bmesh.new()
@@ -302,6 +518,16 @@ def planet():
     thick = s.math("MULTIPLY", s.remap(bands, 0.36, 0.6, 0.10, 0.95), s.ramp(k, [(0.0, (0, 0, 0)), (0.04, (0.5,) * 3), (0.30, (0.9,) * 3), (0.575, (1,) * 3), (0.60, (0.04,) * 3), (0.64, (0.04,) * 3), (0.665, (0.85,) * 3), (0.92, (0.6,) * 3), (1.0, (0, 0, 0))]))
     s.set(colour=s.mix(bands, (0.95, 0.72, 0.52), (0.62, 0.44, 0.42)), rough=1.0, alpha=thick, glow=(0.9, 0.62, 0.45), power=0.05)
     mesh.materials.append(s.m)
+    # two small moons
+    for azimuth, elevation, wide in ((-6.6, -1.6, 0.42), (8.3, 1.9, 0.60)):
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=32, radius=300 * math.tan(math.radians(wide)), location=direction(azimuth, elevation) * 300)
+        o = bpy.context.object
+        o.name = "small_moon"
+        bpy.ops.object.shade_smooth()
+        s = Shader("small_moon")
+        crater = s.remap(s.cells(1.6, feature="F1"), 0.12, 0.30, 0, 1, True)
+        s.set(colour=s.mix(s.remap(s.noise(1.2, 6), 0.4, 0.65), (0.42, 0.33, 0.33), (0.24, 0.17, 0.22)), rough=1.0, normal=s.bump(crater, 0.8, 0.25))
+        o.data.materials.append(s.m)
 
 
 # ── the ship ──
@@ -366,65 +592,6 @@ def ship_parts():
     put("hull", box(-0.22, -0.09, 0.095, 0.08, 0.05, 0.05))
     put("hull", tube(0.22, 0.34, 0.03, 0.03, 8, -0.10, -0.09))
     return parts
-
-
-def ship_place():
-    """Where it hangs: high on the left, seen from below and a little from ahead."""
-    middle = direction((SHIP[0] + SHIP[1]) / 2, (SHIP[2] + SHIP[3]) / 2 - 0.05) * FAR
-    return Matrix.Translation(middle) @ Matrix.Rotation(math.radians(9), 4, "Y") @ Matrix.Rotation(math.radians(-28), 4, "Z") @ Matrix.Rotation(math.radians(24), 4, "X") @ Matrix.Scale(3.55, 4)
-
-
-def ship():
-    def stuff(kind):
-        s = Shader("ship_" + kind)
-        where = s.at()
-        soft = s.n.new("ShaderNodeBevel")
-        soft.inputs["Radius"].default_value = 0.02
-        plates = s.n.new("ShaderNodeTexBrick")
-        for name, value in (("Scale", 22.0), ("Mortar Size", 0.02), ("Brick Width", 0.9), ("Row Height", 0.42)):
-            plates.inputs[name].default_value = value
-        plates.inputs["Color1"].default_value, plates.inputs["Color2"].default_value, plates.inputs["Mortar"].default_value = (0.20, 0.22, 0.27, 1), (0.11, 0.12, 0.155, 1), (0.03, 0.03, 0.04, 1)
-        turn = s.n.new("ShaderNodeMapping")
-        turn.inputs["Rotation"].default_value = (math.pi / 2, 0, 0)
-        s.l.new(where, turn.inputs[0])
-        s.l.new(turn.outputs[0], plates.inputs[0])
-        s.set(colour=s.mix(s.remap(s.noise(9), 0.4, 0.7), plates.outputs[0], (0.07, 0.065, 0.08)), rough=0.5, metal=0.4, normal=s.bump(plates.outputs["Fac"], -0.4, 0.004, soft.outputs[0]))
-        if kind == "fin":
-            s.set(colour=(0.16, 0.10, 0.09), rough=0.4)
-        if kind == "lamp":
-            s.set(glow=(1.0, 0.30, 0.08), power=5.0)
-        if kind in ("deck", "drum"):
-            # a few windows with somebody awake behind them
-            grid = s.n.new("ShaderNodeMapping")
-            grid.inputs["Scale"].default_value = (1 / 0.016, 1 / 0.016, 1 / 0.024)
-            s.l.new(where, grid.inputs[0])
-            cell = s.n.new("ShaderNodeVectorMath")
-            cell.operation = "FLOOR"
-            s.l.new(grid.outputs[0], cell.inputs[0])
-            white = s.n.new("ShaderNodeTexWhiteNoise")
-            s.l.new(cell.outputs[0], white.inputs[0])
-            inside = s.n.new("ShaderNodeVectorMath")
-            inside.operation = "FRACTION"
-            s.l.new(grid.outputs[0], inside.inputs[0])
-            part = s.n.new("ShaderNodeSeparateXYZ")
-            s.l.new(inside.outputs[0], part.inputs[0])
-            shape = s.math("MULTIPLY", s.math("GREATER_THAN", part.outputs[0], 0.4), s.math("GREATER_THAN", part.outputs[2], 0.62))
-            on = s.math("MULTIPLY", shape, s.math("GREATER_THAN", white.outputs[0], 0.90 if kind == "deck" else 0.975))
-            s.set(glow=(1.0, 0.62, 0.24), power=s.math("MULTIPLY", on, 9.0))
-        return s.m
-
-    made = {kind: stuff(kind) for kind in ("hull", "drum", "deck", "fin", "lamp")}
-    out = []
-    for kind, bm in ship_parts():
-        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-        mesh = bpy.data.meshes.new(kind)
-        bm.to_mesh(mesh)
-        o = bpy.data.objects.new("ship", mesh)
-        bpy.context.collection.objects.link(o)
-        o.matrix_world = ship_place()
-        mesh.materials.append(made[kind])
-        out.append(o)
-    return out
 
 
 # ── painting ──
@@ -510,63 +677,78 @@ def make_view(quick=False):
         scene.collection.objects.link(o)
         return o
 
-    # from the right and a little from behind the planet, low: long shadows, bright edges
-    low = sun((1.0, 0.34, 0.36), (1.0, 0.72, 0.52), 9.0, 1.5)
-    high = sun((1.0, -0.62, 0.45), (1.0, 0.80, 0.62), 7.5, 1.5)
-    sun((-0.7, -0.6, 0.6), (0.35, 0.45, 1.0), 0.35, 20)
+    # from the left and rather low: long shadows on the moon, and the giant's right side in the dark
+    low = sun((-0.80, -0.50, 0.55), (1.0, 0.86, 0.76), 5.4, 1.0)
+    high = sun((-1.0, -0.75, 0.42), (1.0, 0.90, 0.78), 6.4, 1.5)
+    sun((0.9, 0.5, 0.35), (0.50, 0.38, 1.0), 1.1, 12)
     ground()
+    rocks()
+    fighters()
+    shots()
     planet()
-    # (the giant stands so far away that its sun may stand elsewhere: more of its face is lit)
-    for each, names in ((low, ("ground", "ember")), (high, ("Sphere", "Sphere.001", "rings"))):
+    # (the giant stands so far away that its sun may stand elsewhere)
+    far = [o for o in bpy.data.objects if o.name.split(".")[0] in ("Sphere", "rings", "small_moon")]
+    near = [o for o in bpy.data.objects if o.type == "MESH" and o not in far]
+    for each, things in ((low, near), (high, far)):
         lit = bpy.data.collections.new("lit")
-        for name in names:
-            lit.objects.link(bpy.data.objects[name])
+        for o in things:
+            lit.objects.link(o)
         each.light_linking.receiver_collection = lit
-    dots = 24 if quick else 50
-    land = shot("land", (-WIDE, WIDE, LOW, HIGH), dots, 48 if quick else 160)
-    for o in list(bpy.data.objects):
-        if o.type == "MESH":
-            o.hide_render = True
-    low.light_linking.receiver_collection = None
-    high.hide_render = True
-    ship()
-    boat = shot("ship", SHIP, 60 if quick else 110, 64 if quick else 200)
+    dots = 26 if quick else 60
+    land = shot("land", (-WIDE, WIDE, LOW, HIGH), dots, 40 if quick else 160)
 
     picture = np.zeros((SIZE, SIZE, 3), np.float32)
     y, x = (np.mgrid[0:SIZE, 0:SIZE] + 0.5) / SIZE
     azimuth = WIDE * np.sinh((x * 2 - 1) * DENSE) / math.sinh(DENSE)
-    elevation = LOW + (y - FLOOR) / (1 - FLOOR) * (HIGH - LOW)
+    elevation = LOW + y * (HIGH - LOW)
     seen = sample(land, (azimuth + WIDE) / (2 * WIDE), (elevation - LOW) / (HIGH - LOW))
-    # the sky behind it: blue-black, a far cloud of dust, stars
-    up = np.clip((elevation - DIP) / 16, 0, 1)[..., None]
-    sky = np.array((0.030, 0.022, 0.075)) * (1 - up) + np.array((0.0045, 0.007, 0.026)) * up
-    glow = np.exp(-np.clip(elevation - DIP, 0, 99) / 1.6)[..., None] * np.clip(0.5 + azimuth / 40, 0.15, 1)[..., None]
-    sky = sky + glow * np.array((0.30, 0.125, 0.19)) * 0.62
-    dust = sum(soft_noise(x.shape, cell, cell) * w for cell, w in ((420, 0.5), (180, 0.27), (70, 0.15), (26, 0.08)))
-    lane = np.exp(-(((elevation - 6 + azimuth * 0.42) / 5.5) ** 2))
-    cloud = np.clip((dust - 0.40) * 2.6, 0, 1) * lane
-    sky = sky + cloud[..., None] * np.array((0.050, 0.045, 0.125)) + (np.clip(dust - 0.56, 0, 1) * lane)[..., None] * np.array((0.42, 0.18, 0.30))
+    # how far each place is from the edge of the moon, in degrees
+    m = direction(*MOON)
+    az, el = np.radians(azimuth), np.radians(elevation)
+    off = np.degrees(np.arccos(np.clip(np.sin(az) * np.cos(el) * m.x + np.cos(az) * np.cos(el) * m.y + np.sin(el) * m.z, -1, 1))) - WIDTH
+    # the sky behind it: blue-black, two far clouds of dust, stars
+    sky = np.zeros((SIZE, SIZE, 3)) + np.array((0.0045, 0.0055, 0.022))
+    dust = sum(soft_noise(x.shape, cell, cell) * w for cell, w in ((420, 0.45), (180, 0.28), (70, 0.17), (26, 0.10)))
+    for (ax, ex, wx, wy, lean), tint, core in (((7.0, 5.0, 9.0, 4.0, 0.5), (0.030, 0.050, 0.150), (0.16, 0.10, 0.42)), ((9.5, -4.0, 6.0, 2.6, -0.3), (0.060, 0.022, 0.110), (0.42, 0.10, 0.26)), ((-10.0, 1.0, 11.0, 4.5, 0.4), (0.022, 0.030, 0.110), (0.10, 0.12, 0.36))):
+        u, w = azimuth - ax, elevation - ex
+        u, w = u * math.cos(lean) + w * math.sin(lean), w * math.cos(lean) - u * math.sin(lean)
+        k = np.exp(-0.5 * ((u / wx) ** 2 + (w / wy) ** 2))
+        cloud = np.clip((dust - 0.40) * 3.0, 0, 1) * k
+        sky += cloud[..., None] * np.array(tint) + (np.clip(dust - 0.54, 0, 1) ** 1.2 * k * 2.2)[..., None] * np.array(core)
     chance = np.random.default_rng(12)
     stars = np.zeros((SIZE, SIZE, 3), np.float32)
-    for _ in range(2600):
-        i, j = chance.integers(3, SIZE - 3), chance.integers(int(SIZE * FLOOR), SIZE - 3)
-        bright = 0.04 + 1.3 * chance.random() ** 14
+    for _ in range(3200):
+        i, j = chance.integers(3, SIZE - 3), chance.integers(int(SIZE * 0.3), SIZE - 3)
+        bright = 0.05 + 1.5 * chance.random() ** 13
         tint = np.array([(1, 0.82, 0.62), (0.75, 0.85, 1), (1, 1, 1)][chance.integers(3)])
-        fat = 0.62 + 0.55 * bright
+        fat = 0.62 + 0.60 * bright
         for dj in range(-3, 4):
             for di in range(-3, 4):
                 stars[j + dj, i + di] += tint * bright * math.exp(-(di * di + dj * dj) / (2 * fat * fat))
-    sky = sky + stars * (1 - 0.8 * np.exp(-np.clip(elevation - DIP, 0, 99) / 1.2))[..., None]
+    sky = sky + stars
     whole = seen[..., :3] + sky * (1 - seen[..., 3:4])
-    high = y >= FLOOR
-    picture[high] = whole[high]
-    # the ship lies below, on what is behind it, so that no edge of its small model shows a wrong colour
-    u0, v0, u1, v1 = SHIP_AT
-    inside = (x >= u0) & (x < u1) & (y >= v0) & (y < v1)
-    part = sample(boat, (x - u0) / (u1 - u0), (y - v0) / (v1 - v0))
-    solid = part[..., :3] / np.maximum(part[..., 3:4], 0.05)
-    hull = np.where(part[..., 3:4] > 0.5, solid, solid * 0.9 + 0.002)
-    picture[inside] = hull[inside]
+    # the moon's air: a bright thin line, and a glow that goes far up; it is brightest where the sun is
+    side = np.clip(0.75 - (azimuth - 2) / 40, 0.35, 1.15)[..., None]
+    out = np.maximum(off, 0)[..., None]
+    shine = (1.10 * np.exp(-out / 0.16) + 0.42 * np.exp(-out / 0.62)) * np.array((0.50, 0.36, 1.0)) + 0.13 * np.exp(-out / 2.6) * np.array((0.55, 0.26, 0.95))
+    picture = whole + shine * side * (off > 0)[..., None]
+    inner = np.minimum(off, 0)[..., None]
+    picture += (0.62 * np.exp(inner / 0.22) + 0.16 * np.exp(inner / 1.1)) * np.array((0.50, 0.36, 1.0)) * side * (off <= 0)[..., None]
+    # smoke over the volcano, lit from below
+    p, up = standing(*VOLCANO)
+    top = p + up * 2.45
+    ax, ex = math.degrees(math.atan2(top.x, top.y)), math.degrees(math.atan2(top.z, math.hypot(top.x, top.y)))
+    smoke = np.zeros((SIZE, SIZE))
+    for i in range(26):
+        k = i / 25
+        cx, cy, r = ax + 0.10 + 1.5 * k**1.6 + 0.16 * math.sin(i * 2.1), ex + 0.10 + 2.6 * k, 0.12 + 0.55 * k
+        smoke = np.maximum(smoke, np.exp(-0.5 * (((azimuth - cx) / r) ** 2 + ((elevation - cy) / (r * 0.8)) ** 2)) * (1 - k) ** 0.8)
+    rough = sum(soft_noise(x.shape, cell, cell + 3) * w for cell, w in ((44, 0.5), (20, 0.3), (9, 0.2)))
+    smoke = np.clip(smoke * (0.35 + 1.5 * (rough - 0.25)), 0, 0.9)[..., None]
+    lit = np.exp(-np.maximum(elevation - ex, 0) / 0.42)[..., None]
+    picture = picture * (1 - smoke) + smoke * (np.array((0.055, 0.035, 0.085)) + lit * np.array((1.3, 0.28, 0.05)))
+    fire = np.exp(-0.5 * (((azimuth - ax) / 0.30) ** 2 + ((elevation - ex) / 0.24) ** 2))[..., None]
+    picture = picture + fire * np.array((1.4, 0.36, 0.05))
     done = shown(picture)
     np.save(CACHE / "view.npy", done.astype(np.float32))
     i = bpy.data.images.new("view", SIZE, SIZE)

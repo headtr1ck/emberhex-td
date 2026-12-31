@@ -1,8 +1,12 @@
-"""Tally, the station's computer: one large eye in a white mask, hung in gimbal rings inside a hexagonal abacus.
+"""Tally, the station's computer: a calm face of light over its projector, with rings round it on which beads count.
 
-It hangs from an arm on the ceiling. Origin on the floor below its eye, facing +y, the eye 1.62 high. It is one
-skeleton with two meshes: `tally` (all that is hard) and `tally_face` (iris, lids, brows and the bars of its voice),
-which alone has the shape keys `open wide round smile blink brows`, and one more, `sad`.
+Origin on the floor below the face, facing +y, the face about 1.66 high. One skeleton and two meshes: `tally_face` (the
+skin and the eyes), which alone has the shape keys `open wide round smile blink brows sad`, and `tally` (rings, beads and
+the beam). All of it is of one material, `voice`: greys in one picture and in the colours of the corners, which the game
+draws as a hologram in the colour of whoever speaks. As one sees through everything, there is nothing behind anything:
+no back of the head, no hollow of the mouth, no eyeballs.
+
+The head it begins with is `stylized_head` of Blender Studio's Human Base Meshes (CC0), kept in `sources/`.
 """
 import json
 import math
@@ -15,682 +19,651 @@ import bmesh
 import bpy
 import numpy as np
 from command_holo import ease, linear, wave
-from command_view import Shader
-from kit import ROOT, box, cable, rings, triangles, use_graphics_card
+from kit import ROOT
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
-EYE = Vector((0, 0, 1.62))
-RATE = 24
-COLOUR, PACK = 2048, 1024
+
+RATE, SIZE = 24, 2048
 KEYS = ("open", "wide", "round", "smile", "blink", "brows", "sad")
-SHINING = ("voice", "light")
-VOICE = linear("35d0ff")  # its own colour
-body, face = [], []
-
-# ── the skeleton: where each part turns, and what it hangs from ──
-
-HOOP, INNER, ROD = 0.405, 0.352, 0.322  # corners of the abacus; how far its bars and the rods with the beads are from the middle
-SHOULDER, ELBOW, WRIST = Vector((0, -0.32, 2.72)), Vector((-0.34, -0.40, 2.40)), Vector((0, -0.07, 2.105))
-PIVOTS = {
-    "root": (None, Vector((0, 0, 0))),
-    "arm_1": ("root", SHOULDER),
-    "arm_2": ("arm_1", ELBOW),
-    "neck": ("root", WRIST),
-    "hoop": ("neck", EYE),
-    "dial": ("hoop", EYE + Vector((0, -0.075, 0))),
-    "gimbal": ("hoop", EYE),
-    "core": ("gimbal", EYE),
-    "iris": ("core", EYE + Vector((0, 0.045, 0))),
-}
-BEADS = 5
-COUNTED = [3, 1, 4, 2, 5, 2]  # how many beads of each side are pushed over when it does nothing
+VOICE = linear("35d0ff")  # its own colour, for whoever does not draw holograms
+LARGE = 1.72  # how much larger than the head it is made from
+EYES, FLOOR = Vector((0, 0.135, 1.665)), 1.19  # between the eyes, and the lens the beam comes from
+NECK = Vector((0, -0.02, 1.47))
+EYE, BALL = Vector((0.0440, 0.0932, 0.1726)), 0.0368  # of the head as it comes: the middle of an eye (the other is mirrored)
+AXIS = 0.02  # what the picture is wrapped round, in the head as it comes: so far in front of its middle
+WRAP = 0.125  # metres of the picture for each radian round that
+LOW, HIGH = 0.022, 0.325  # what of the head, as it comes, the picture covers
 
 
-def side_of(i):
-    """One side of the hexagon: its middle and the direction along it, in the plane of the ring."""
-    a = math.radians(60 * i)
-    return Vector((math.cos(a), 0, math.sin(a))), Vector((-math.sin(a), 0, math.cos(a)))
+def bump(x, wide):
+    return np.exp(-0.5 * (x / wide) ** 2)
 
 
-PITCH, ROOM = 0.0345, 0.232
+def soft(a, b, x):
+    k = np.clip((x - a) / (b - a), 0, 1)
+    return k * k * (3 - 2 * k)
 
 
-def bead_at(side, bead, over):
-    """Where a bead sits on its rod: with those counted (over = 1) or the others (0)."""
-    first = -ROOM / 2 + PITCH / 2 + bead * PITCH
-    return first + over * (ROOM - BEADS * PITCH)
+# ── the skin ──
+# Everything here is in the measures of the head as it comes: x to its left, y forward, z up, about 0.3 high.
 
 
-def resting(side, bead):
-    return 1.0 if bead >= BEADS - COUNTED[side] else 0.0
+class Head:
+    def __init__(self):
+        kept = np.load(ROOT / "tools/models/sources/stylized_head.npz")
+        v, f, g = kept["v"].astype(float), kept["f"].astype(int), kept["g"].astype(int)
+        v[:, 0], v[:, 1] = -v[:, 0], -v[:, 1]  # it looks along +y
+        middle = v[np.where(f < 0, f[:, :1], f)].mean(axis=1)
+        # one skin: without the neck, the hollow of the mouth, the sockets of the eyes, and the back of the head
+        gone = np.isin(g, (6, 359, 49, 48, 47, 37)) | (middle[:, 1] < -0.045)
+        f, g = f[~gone], g[~gone]
+        used = np.unique(f[f >= 0])
+        new = np.full(len(v) + 1, -1)
+        new[used] = np.arange(len(used))
+        self.v, self.f, self.g = v[used], new[f], g
+        self.sets = {k: np.unique(self.f[(g == k)][self.f[(g == k)] >= 0]) for k in np.unique(g)}
+        sides = [(q[i], q[(i + 1) % len(q)]) for q in (r[r >= 0] for r in self.f) for i in range(len(q))]
+        self.edges = np.unique(np.sort(np.array(sides), axis=1), axis=0)
+        both = {}
+        for a, b in sides:
+            both[min(a, b), max(a, b)] = both.get((min(a, b), max(a, b)), 0) + 1
+        self.rim = np.unique([k for k, n in both.items() if n == 1])
+        self.soften()
+        self.lids()
+        # its lids hang a little: it is at ease
+        self.v = self.v + 0.26 * self.blink(self.v)
+        self.lids()
+        self.jaw = self.weights()
+
+    def soften(self):
+        """From a child's head with a stern look to a calm face of no age."""
+        v = self.v
+        x, y, z = v.T.copy()
+        side = np.sign(x)
+        ear = soft(0.090, 0.100, abs(x)) * soft(0.05, 0.03, y)
+        x = np.where(ear > 0, side * (abs(x) - ear * (abs(x) - 0.093) * 0.62), x)
+        y, z = y - ear * (y - 0.02) * 0.22, z - ear * (z - 0.150) * 0.24
+        z = np.where(z > 0.2, 0.2 + (z - 0.2) * 0.88, z)
+        nose = bump(z - 0.124, 0.022) * soft(0.128, 0.150, y) * soft(0.045, 0.03, abs(x))
+        x, y = x * (1 - 0.29 * nose), y - 0.007 * nose * bump(x, 0.02)
+        z = z + 0.004 * nose
+        brow = bump(z - 0.200, 0.013)
+        z = z + 0.0075 * brow * bump(abs(x) - 0.018, 0.013) - 0.0015 * brow * bump(abs(x) - 0.075, 0.014)
+        y = y - 0.0045 * brow * bump(abs(x) - 0.030, 0.026)
+        # slimmer lips, their corners a little up, and a chin that is not a point
+        lower = bump(z - 0.078, 0.012) * bump(x, 0.034) * soft(0.10, 0.12, y)
+        z, y = z + 0.0055 * lower, y - 0.0035 * lower
+        upper = bump(z - 0.104, 0.008) * bump(x, 0.030) * soft(0.10, 0.12, y)
+        z, y = z - 0.0015 * upper, y - 0.0035 * upper
+        corner = bump(abs(x) - 0.046, 0.013) * bump(z - 0.095, 0.012) * soft(0.09, 0.11, y)
+        z, x = z + 0.0052 * corner, x + side * 0.0012 * corner
+        cheek = bump(abs(x) - 0.066, 0.020) * bump(z - 0.128, 0.022) * soft(0.06, 0.09, y)
+        y = y + 0.0035 * cheek
+        jaw = soft(0.12, 0.05, z)
+        x = x * (1 + 0.10 * jaw * soft(0.10, 0.04, z))
+        x = x * (1 - 0.30 * np.clip((z - 0.215) / 0.10, 0, 1.2) ** 2)
+        self.v = np.stack([x, y, z], axis=1)
+
+    def about_eye(self, v, side):
+        """Where points are about an eye: across it, how high as an angle, how far from its axis."""
+        d = v - np.array((side * EYE.x, EYE.y, EYE.z))
+        return d[:, 0] * side, np.arctan2(d[:, 2], d[:, 1]), np.hypot(d[:, 1], d[:, 2])
+
+    def lids(self):
+        """The upper and the lower edge of the opening, as angles, for places across the eye."""
+        self.edge = {}
+        for side in (-1, 1):
+            at = self.v[self.rim]
+            a, e, _ = self.about_eye(at, side)
+            near = np.linalg.norm(at - np.array((side * EYE.x, EYE.y, EYE.z)), axis=1) < 0.052
+            a, e = a[near], e[near]
+            inner, outer = a.min(), a.max()
+            line = e[a.argmin()] + (e[a.argmax()] - e[a.argmin()]) * (a - inner) / (outer - inner)
+            grid = np.linspace(inner, outer, 41)
+            pair = []
+            for up in (True, False):
+                pick = (e >= line) if up else (e <= line)
+                order = np.argsort(a[pick])
+                pair.append(np.interp(grid, a[pick][order], e[pick][order]))
+            self.edge[side] = (grid, *pair)
+
+    def meet(self, x):
+        """How high the lips meet, at places across the mouth."""
+        q = self.v[np.intersect1d(self.rim, self.sets[46])]
+        q = q[(q[:, 2] > 0.08) & (q[:, 1] > 0.09)]
+        q = q[np.argsort(q[:, 0])]
+        return np.interp(x, q[:, 0], q[:, 2])
+
+    def shut(self, side, a, close=0.32):
+        grid, high, low = self.edge[side]
+        u, l = np.interp(a, grid, high), np.interp(a, grid, low)
+        return u, l, l + close * (u - l)
+
+    def blink(self, v, upper=1.0, lower=1.0):
+        """How the lids move when they close: over the ball, and the skin about them follows."""
+        out = np.zeros_like(v)
+        for side in (-1, 1):
+            a, e, r = self.about_eye(v, side)
+            u, l, c = self.shut(side, a)
+            grid = self.edge[side][0]
+            beside = soft(0.016, 0.0, np.maximum(grid[0] - a, a - grid[-1])) * soft(0.070, 0.055, r) * (v[:, 1] > EYE.y)
+            above = np.clip(1 - (e - u) / 0.46, 0, 1) ** 1.5 * (e >= (u + l) / 2)
+            below = np.clip(1 - (l - e) / 0.50, 0, 1) ** 2 * (e < (u + l) / 2)
+            turn = beside * (above * (c - u) * upper + below * (c - l) * lower)
+            # (what lies between the edges, the thickness of the lids, comes to lie on the line where they meet)
+            turn = np.where((e >= (u + l) / 2) & (above > 0), np.maximum(turn, np.minimum(0, u + (c - u) * upper - e)), turn)
+            turn = np.where((e < (u + l) / 2) & (below > 0), np.minimum(turn, np.maximum(0, l + (c - l) * lower - e)), turn)
+            out[:, 1] += r * (np.cos(e + turn) - np.cos(e))
+            out[:, 2] += r * (np.sin(e + turn) - np.sin(e))
+        return out
+
+    def weights(self):
+        """How much each place goes with the jaw. The two lips are joined at their corners only."""
+        w = np.zeros(len(self.v))
+        w[self.sets[46]] = 1
+        x, y, z = self.v.T
+        fixed = (abs(x) < 0.032) & (y > 0.10) & (abs(z - 0.094) < 0.016)
+        fixed |= z < 0.05
+        first = w.copy()
+        a, b = self.edges.T
+        count = np.bincount(np.concatenate([a, b]), minlength=len(w))
+        for _ in range(26):
+            w = 0.4 * w + 0.6 * (np.bincount(a, w[b], len(w)) + np.bincount(b, w[a], len(w))) / count
+            w = np.where(fixed, first, w)
+        return w
+
+    def opened(self, degrees):
+        a = math.radians(degrees) * self.jaw
+        y, z = self.v[:, 1] - 0.005, self.v[:, 2] - 0.135
+        return np.stack([0 * a, y * np.cos(a) + z * np.sin(a) - y, -y * np.sin(a) + z * np.cos(a) - z], axis=1)
+
+    def shifts(self):
+        """What each shape key does to the skin."""
+        v = self.v
+        x, y, z = v.T
+        side = np.sign(x)
+        front = soft(0.085, 0.115, y)
+        mouth = np.exp(-0.5 * ((x / 0.042) ** 2 + ((z - 0.094) / 0.021) ** 2)) * front
+        corner = bump(abs(x) - 0.046, 0.017) * bump(z - 0.097, 0.017) * front
+        cheek = bump(abs(x) - 0.058, 0.020) * bump(z - 0.128, 0.018) * soft(0.06, 0.09, y)
+        brow = bump(z - 0.209, 0.016) * bump(abs(x) - 0.042, 0.034) * soft(0.05, 0.08, y)
+        inner = bump(z - 0.208, 0.015) * bump(abs(x) - 0.020, 0.015) * soft(0.05, 0.08, y)
+        zero = 0 * x
+
+        def move(dx, dy, dz):
+            return np.stack([dx + zero, dy + zero, dz + zero], axis=1)
+
+        return {
+            "open": self.opened(7.5) + move(-0.05 * x * mouth, 0, 0),
+            "wide": self.opened(2.2) + move(0.20 * x * mouth, -0.003 * mouth, 0.0025 * corner),
+            "round": self.opened(3.6) + move(-0.40 * x * mouth, 0.0085 * mouth, 0),
+            "smile": move(side * 0.0085 * corner, -0.0045 * corner + 0.0045 * cheek, 0.0125 * corner + 0.0055 * cheek) + self.blink(v, 0.10, 2.2),
+            "blink": self.blink(v),
+            "brows": move(0, 0.001 * brow, 0.0115 * brow) + self.blink(v, -0.17, 0),
+            "sad": move(-side * 0.002 * corner, 0, 0.0085 * inner - 0.0085 * corner) + self.blink(v, 0.16, 0),
+        }
 
 
-for s in range(6):
-    for b in range(BEADS):
-        out, along = side_of(s)
-        PIVOTS[f"bead_{s}_{b}"] = ("hoop", EYE + out * ROD + along * bead_at(s, b, resting(s, b)))
+def placed(v):
+    """From the measures of the head as it comes to where it is in the room."""
+    v = np.asarray(v, float)
+    return (v - np.array((0, 0.135, EYE.z))) * LARGE + np.array(EYES)
 
 
-# ── materials ──
+def wrapped(v):
+    """Where a place of the skin is in the picture, in metres of the head as it comes: round it, and up."""
+    return np.arctan2(v[:, 0], v[:, 1] - AXIS) * WRAP, v[:, 2]
 
 
-def stuff(name, colour, other, worn, metal, rough, grain=7, scratches=0.0, dirt=0.6, stain=None):
-    s = Shader(name)
-    tone = s.mix(s.remap(s.noise(grain, 6), 0.35, 0.68), colour, other)
-    if stain:
-        tone = s.mix(s.math("MULTIPLY", s.remap(s.noise(3.1, 5), 0.54, 0.70), 0.55), tone, stain)
-    dark = s.n.new("ShaderNodeAmbientOcclusion")
-    dark.samples = 16
-    dark.inputs["Distance"].default_value = 0.06
-    dark.only_local = True  # (what moves must leave no stain where it was)
-    shade = dark.outputs["AO"]
-    shade = shade if dirt else s.remap(shade, 0, 1, 1, 1)
-    tone = s.mix(s.math("MULTIPLY", s.remap(shade, 0.25, 0.9, 1, 0), dirt), tone, (0.022, 0.018, 0.016))
-    rough_ = s.remap(s.noise(grain * 3, 5), 0.3, 0.7, rough - 0.08, rough + 0.12)
-    if worn:
-        soft = s.n.new("ShaderNodeBevel")
-        soft.samples = 12
-        soft.inputs["Radius"].default_value = 0.006
-        dot = s.n.new("ShaderNodeVectorMath")
-        dot.operation = "DOT_PRODUCT"
-        s.l.new(soft.outputs[0], dot.inputs[0])
-        s.l.new(s.n.new("ShaderNodeNewGeometry").outputs["Normal"], dot.inputs[1])
-        rim = s.math("MULTIPLY", s.remap(dot.outputs["Value"], 0.985, 0.90), s.remap(s.noise(30, 6), 0.44, 0.58))
-        if scratches:
-            for turn, scale in (((0.3, 0.5, 0.9), 1.0), ((0.9, -0.4, -0.5), 1.7)):
-                m = s.n.new("ShaderNodeMapping")
-                m.inputs["Rotation"].default_value, m.inputs["Scale"].default_value = turn, (4 * scale, 150 * scale, 60 * scale)
-                s.l.new(s.at(), m.inputs[0])
-                line = s.math("MULTIPLY", s.remap(s.noise(1.0, 2, m.outputs[0]), 0.72, 0.75, 0, scratches), s.remap(s.noise(4.0 * scale, 2), 0.50, 0.60))
-                rim = s.math("MAXIMUM", rim, line)
-        tone = s.mix(rim, tone, worn)
-    s.set(colour=tone, rough=rough_, metal=metal)
-    pack = s.n.new("ShaderNodeCombineColor")
-    s.l.new(s.remap(shade, 0.0, 0.9, 0.15, 1.0), pack.inputs[0])
-    s.l.new(rough_, pack.inputs[1])
-    pack.inputs[2].default_value = metal
-    show = s.n.new("ShaderNodeEmission")
-    show.name = "show"
-    s.m["tone"], s.m["pack"] = tone.node.name, pack.name
-    return s
+# ── the picture: greys ──
 
 
-def materials():
-    stuff("ceramic", (0.74, 0.73, 0.70), (0.66, 0.66, 0.655), (0.30, 0.30, 0.31), 0.0, 0.30, 5, 0.55, 0.65, (0.60, 0.53, 0.43))
-    stuff("lid", (0.60, 0.605, 0.61), (0.53, 0.54, 0.555), (0.30, 0.31, 0.33), 0.0, 0.34, 9, 0.3, 0.0)
-    stuff("edge", (0.80, 0.50, 0.16), (0.66, 0.40, 0.12), None, 0.70, 0.30, 16, 0.0, 0.0)
-    stuff("dark", (0.055, 0.062, 0.082), (0.034, 0.039, 0.056), (0.34, 0.35, 0.38), 0.55, 0.40, 9, 0.35)
-    stuff("black", (0.012, 0.014, 0.020), (0.018, 0.020, 0.028), None, 0.1, 0.30, 9)
-    stuff("steel", (0.44, 0.45, 0.48), (0.32, 0.33, 0.36), (0.72, 0.72, 0.74), 0.85, 0.30, 12, 0.3)
-    stuff("brass", (0.80, 0.50, 0.16), (0.60, 0.35, 0.10), (0.98, 0.78, 0.42), 0.80, 0.27, 16, 0.3)
-    stuff("rubber", (0.020, 0.021, 0.026), (0.030, 0.030, 0.034), None, 0.0, 0.65, 30)
-    stuff("orange", (0.80, 0.22, 0.025), (0.62, 0.16, 0.02), (0.35, 0.35, 0.37), 0.1, 0.42, 14, 0.3)
-    stuff("tape", (0.52, 0.45, 0.30), (0.42, 0.36, 0.24), None, 0.0, 0.85, 18)
-    stuff("pencil", (0.10, 0.11, 0.16), (0.16, 0.17, 0.22), None, 0.0, 0.8, 60)
-    # `voice`: greys, which the game gives the colour of whoever speaks through it; `light`: white, whoever it is
-    for name in SHINING:
-        m = bpy.data.materials.new(name)
-        m.use_nodes = True
-        c = m.node_tree.nodes.new("ShaderNodeVertexColor")
-        c.layer_name = "Color"
-        m.node_tree.links.new(c.outputs[0], m.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
+class Picture:
+    """Draws on the unrolled skin. x is metres round the head from the middle of the face, z metres up."""
+
+    WIDE = 0.262  # to each side
+    FROM = 0.03  # below that share of the picture everything is white, for what has its tone from its corners
+
+    def __init__(self):
+        self.a = np.full((SIZE, SIZE), 1.0, np.float32)
+        self.x = np.linspace(-self.WIDE, self.WIDE, SIZE, dtype=np.float32)
+        self.z = np.linspace(LOW - (HIGH - LOW) * self.FROM / (1 - self.FROM), HIGH, SIZE, dtype=np.float32)
+        self.a[int(SIZE * self.FROM) - 8 :] = SKIN
+
+    def uv(self, x, z):
+        return 0.5 + 0.5 * x / self.WIDE, self.FROM + (1 - self.FROM) * (z - LOW) / (HIGH - LOW)
+
+    def part(self, x0, x1, z0, z1):
+        i0, i1 = np.searchsorted(self.x, (x0, x1))
+        j0, j1 = np.searchsorted(self.z, (z0, z1))
+        return slice(j0, j1), slice(i0, i1)
+
+    def line(self, points, wide, tone, glow=0.0, both=True):
+        """A line of light, `wide` a number or one for each point; `glow`: how far it shines on the skin beside it."""
+        points = [tuple(map(float, p)) for p in points]
+        wides = wide if isinstance(wide, (list, tuple, np.ndarray)) else [wide] * len(points)
+        for way in (points, [(-x, z) for x, z in points]) if both else (points,):
+            for (a, b), wa, wb in zip(zip(way, way[1:]), wides, wides[1:]):
+                far = max(wa, wb) + max(3 * glow, 0.001)
+                where = self.part(min(a[0], b[0]) - far, max(a[0], b[0]) + far, min(a[1], b[1]) - far, max(a[1], b[1]) + far)
+                x, z = np.meshgrid(self.x[where[1]], self.z[where[0]])
+                dx, dz = b[0] - a[0], b[1] - a[1]
+                k = np.clip(((x - a[0]) * dx + (z - a[1]) * dz) / max(1e-12, dx * dx + dz * dz), 0, 1)
+                d = np.hypot(x - a[0] - k * dx, z - a[1] - k * dz) - (wa + (wb - wa) * k)
+                t = np.clip(0.5 - d / 0.00026, 0, 1) * tone
+                if glow:
+                    t = np.maximum(t, SKIN + (tone - SKIN) * 0.40 * np.exp(-np.maximum(d, 0) / glow))
+                self.a[where] = np.maximum(self.a[where], t)
+
+    def dot(self, x, z, r, tone, hole=0.0, both=True):
+        for s in (1, -1) if both and x else (1,):
+            where = self.part(s * x - r - 0.002, s * x + r + 0.002, z - r - 0.002, z + r + 0.002)
+            xx, zz = np.meshgrid(self.x[where[1]], self.z[where[0]])
+            d = np.hypot(xx - s * x, zz - z)
+            t = np.clip(0.5 - (d - r) / 0.00026, 0, 1) * tone
+            if hole:
+                t = t * np.clip(0.5 + (d - hole) / 0.00026, 0, 1)
+            self.a[where] = np.maximum(self.a[where], t)
+
+    def tint(self, x, z, wide, high, to, k=1.0, both=True):
+        """A soft patch that is darker or lighter."""
+        for s in (1, -1) if both and x else (1,):
+            xx, zz = np.meshgrid(self.x, self.z)
+            g = np.exp(-0.5 * (((xx - s * x) / wide) ** 2 + ((zz - z) / high) ** 2)) * k
+            g[: int(SIZE * self.FROM)] = 0
+            self.a += (to - self.a) * g
+
+    def fill(self, shape, tone, blur):
+        """A patch with soft edges, inside a closed line."""
+        shape = np.asarray(shape, float)
+        far = blur * 2
+        where = self.part(shape[:, 0].min() - far, shape[:, 0].max() + far, shape[:, 1].min() - far, shape[:, 1].max() + far)
+        x, z = np.meshgrid(self.x[where[1]], self.z[where[0]])
+        inside, d = np.zeros(x.shape, bool), np.full(x.shape, 9.0)
+        for a, b in zip(shape, np.roll(shape, -1, axis=0)):
+            dx, dz = b - a
+            k = np.clip(((x - a[0]) * dx + (z - a[1]) * dz) / max(1e-12, dx * dx + dz * dz), 0, 1)
+            d = np.minimum(d, np.hypot(x - a[0] - k * dx, z - a[1] - k * dz))
+            inside ^= ((a[1] > z) != (b[1] > z)) & (x < dx * (z - a[1]) / (dz if dz else 1e-12) + a[0])
+        k = soft(-blur, blur, np.where(inside, d, -d))
+        self.a[where] += (tone - self.a[where]) * k
 
 
-def showing(what):
-    for m in bpy.data.materials:
-        if "tone" in m:
-            n, l = m.node_tree.nodes, m.node_tree.links
-            show = n["show"]
-            source = n[m[what]]
-            l.new(source.outputs[2] if what == "tone" else source.outputs[0], show.inputs["Color"])
-            l.new(show.outputs[0], n["Material Output"].inputs[0])
+SKIN = 0.50
 
 
-# ── building ──
+def drawn(head):
+    """The skin with what shines on it: lips, brows, the edges of the lids, and the fine lines of a circuit."""
+    p = Picture()
+    # planes: a little darker beside the nose, under the lip and the brow, lighter on cheekbones, nose and forehead
+    p.tint(0.027, 0.186, 0.008, 0.010, 0.22, 0.8)
+    p.tint(0.050, 0.172, 0.030, 0.017, 0.26, 0.7)
+    p.tint(0.026, 0.115, 0.007, 0.012, 0.30, 0.6)
+    p.tint(0.0, 0.0715, 0.018, 0.0045, 0.26, 0.7)
+    p.tint(0.078, 0.095, 0.018, 0.026, 0.30, 0.6)
+    p.tint(0.072, 0.140, 0.018, 0.010, 0.52, 0.6)
+    p.tint(0.0, 0.150, 0.0045, 0.030, 0.54, 0.7)
+    p.tint(0.0, 0.238, 0.040, 0.024, 0.50, 0.6)
+    p.tint(0.0, 0.050, 0.014, 0.010, 0.50, 0.5)
+    # the lips, above and below the line where they meet
+    k = np.linspace(-1, 1, 41)
+    x, z = 0.0435 * k, head.meet(0.0425 * k)
+    over = z + 0.0098 * (1 - abs(k) ** 2.2) ** 0.8 - 0.0022 * bump(k, 0.13)
+    under = z - 0.0112 * (1 - abs(k) ** 2.6) ** 0.75
+    p.fill(list(zip(x, over)) + list(zip(x[::-1], z[::-1] - 0.0005)), 0.74, 0.0012)
+    p.fill(list(zip(x, z + 0.0005)) + list(zip(x[::-1], under[::-1])), 0.90, 0.0014)
+    # the edges of the lids, brighter above; and the brows
+    for side in (1,):
+        grid, high, low = head.edge[side]
+
+        def on(a, e, more=0.0):
+            r = np.sqrt(np.maximum(1e-9, BALL**2 - a**2)) + more
+            q = np.stack([side * (EYE.x + a), EYE.y + r * np.cos(e), EYE.z + r * np.sin(e)], axis=1)
+            return list(zip(*wrapped(q)))
+
+        k = np.linspace(0, 1, 41)
+        p.line(on(grid, high + 0.04), list(0.0007 + 0.0011 * np.sin(np.pi * k**0.8)), 1.0, 0.0022)
+        p.line(on(grid, low - 0.03), list(0.0004 + 0.0004 * k), 0.80, 0.0014)
+    way = [(0.0225, 0.2085), (0.031, 0.2115), (0.042, 0.2135), (0.054, 0.2135), (0.066, 0.2100), (0.077, 0.2040), (0.083, 0.1985)]
+    p.line(smooth(way), list(np.interp(np.linspace(0, 1, 49), (0, 0.15, 0.5, 1), (0.0010, 0.0022, 0.0019, 0.0003))), 0.86, 0.002)
+
+    def trace(way, wide=0.00052, tone=0.95, end=True, start=False):
+        p.line(way, wide, tone, 0.0011)
+        if end:
+            p.dot(*way[-1], 0.0021, tone, 0.0011)
+        if start:
+            p.dot(*way[0], 0.0021, tone, 0.0011)
+
+    # the forehead: a hexagon, and lines that go up and out from it
+    c = 0.238
+    for r, w in ((0.0098, 0.0007), (0.0062, 0.0004)):
+        ring = [(r * math.sin(math.radians(60 * i)), c + r * math.cos(math.radians(60 * i))) for i in range(7)]
+        p.line(ring, w, 1.0, 0.0014, both=False)
+    p.dot(0, c, 0.0026, 1.0)
+    p.line([(0, c - 0.0098), (0, 0.2175), (0, 0.206)], [0.0006, 0.0006, 0.0002], 0.95, 0.001, both=False)
+    p.line([(0, c + 0.0098), (0, 0.300)], [0.0006, 0.0003], 0.95, 0.001, both=False)
+    trace([(0.0085, c + 0.0049), (0.014, c + 0.0105), (0.014, 0.268), (0.021, 0.275), (0.021, 0.292)])
+    trace([(0.0085, c - 0.0049), (0.0165, c - 0.0049), (0.0225, c + 0.0011), (0.0225, 0.257), (0.032, 0.2665), (0.032, 0.281)])
+    trace([(0.0055, 0.2215), (0.012, 0.2215), (0.0195, 0.229), (0.037, 0.229), (0.043, 0.235), (0.043, 0.252)])
+    trace([(0.0305, 0.238), (0.0305, 0.249), (0.0395, 0.258), (0.0395, 0.268)], start=True)
+    trace([(0.0530, 0.224), (0.0530, 0.240), (0.063, 0.250), (0.063, 0.264)], start=True)
+    # the temples, and down the cheeks to the jaw
+    trace([(0.0755, 0.262), (0.0755, 0.236), (0.092, 0.2195), (0.092, 0.186), (0.0990, 0.179)])
+    trace([(0.1010, 0.232), (0.1010, 0.197), (0.1085, 0.1895), (0.1085, 0.150), (0.088, 0.1295), (0.071, 0.1295), (0.0645, 0.123)])
+    trace([(0.1085, 0.172), (0.0985, 0.162), (0.0985, 0.147), (0.0905, 0.139), (0.078, 0.139)])
+    trace([(0.1085, 0.137), (0.0955, 0.124), (0.0955, 0.103), (0.075, 0.0825), (0.075, 0.068)])
+    trace([(0.0830, 0.1130), (0.0830, 0.104), (0.0655, 0.0865), (0.0655, 0.070), (0.056, 0.0605)], start=True)
+    trace([(0.0, 0.0580), (0.0, 0.050), (0.0085, 0.0415), (0.021, 0.0415)])
+    # it keeps count on its temple: four, and one across
+    for i in range(4):
+        p.line([(0.0705 + 0.0032 * i, 0.2235 - 0.0008 * i), (0.0712 + 0.0032 * i, 0.2325 - 0.0008 * i)], 0.0005, 0.9, both=False)
+    p.line([(0.0683, 0.2255), (0.0830, 0.2275)], 0.0005, 0.9, both=False)
+    return p
 
 
-def part(bm, material, bone, smooth=True, at=None, into=None, bevel=0.0, tint=None, keep=False):
-    if at is not None:
-        bm.transform(at)
-    if bevel:
-        sharp = [e for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle() > 0.5]
-        bmesh.ops.bevel(bm, geom=sharp, offset=bevel, segments=1, profile=0.7, affect="EDGES")
-    if not keep:
-        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    for f in bm.faces:
-        f.smooth = bool(smooth)
-    for e in bm.edges:
-        e.smooth = len(e.link_faces) == 2 and e.calc_face_angle() < 0.62
-    mesh = bpy.data.meshes.new(material)
-    bm.to_mesh(mesh)
-    bm.free()
-    mesh.materials.append(bpy.data.materials[material])
-    paint = mesh.color_attributes.new("Color", "FLOAT_COLOR", "POINT")
-    for i, v in enumerate(mesh.vertices):
-        paint.data[i].color = (*(tint(v.co) if tint else (1, 1, 1)), 1)
-    o = bpy.data.objects.new(material, mesh)
-    bpy.context.scene.collection.objects.link(o)
-    names = bone if callable(bone) else (lambda p: {bone: 1.0})
-    for v in mesh.vertices:
-        for name, weight in names(v.co).items():
-            (o.vertex_groups.get(name) or o.vertex_groups.new(name=name)).add([v.index], weight, "REPLACE")
-    (body if into is None else into).append(o)
-    return o
+def smooth(points, each=8):
+    """A soft curve through the points."""
+    p = [np.array(q, float) for q in points]
+    p = [2 * p[0] - p[1], *p, 2 * p[-1] - p[-2]]
+    out = []
+    for a, b, c, d in zip(p, p[1:], p[2:], p[3:]):
+        for i in range(each):
+            t = i / each
+            out.append(tuple(0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t**3)))
+    return [*out, tuple(p[-2])]
 
 
-def loops(rows, closed=(True, True)):
-    """A skin over rings of points, all with the same number of them."""
+# ── pieces of light ──
+
+
+class Light:
+    """Gathers what one of the two meshes is made of, with bones, tones, places in the picture and shape keys."""
+
+    def __init__(self):
+        self.v, self.f, self.tone, self.uv, self.bone, self.shift, self.normal = [], [], [], [], [], {k: [] for k in KEYS}, {}
+
+    def add(self, v, f, tone, bone, uv=None, shifts=None, normal=None):
+        n, v = len(self.v), np.asarray(v, float)
+        self.v += v.tolist()
+        self.f += [tuple(int(i) + n for i in q) for q in f]
+        self.tone += list(np.broadcast_to(tone, len(v)))
+        self.uv += [(0.5, 0.010)] * len(v) if uv is None else [tuple(q) for q in np.asarray(uv)]
+        self.bone += [bone] * len(v)
+        for k in KEYS:
+            self.shift[k] += (shifts[k] if shifts and k in shifts else np.zeros_like(v)).tolist()
+        if normal is not None:
+            for i in range(len(v)):
+                self.normal[n + i] = normal
+
+    def tube(self, points, r, tone, bone, sides=5):
+        """A closed ring of light."""
+        points = [Vector(p) for p in points]
+        n = len(points)
+        v = []
+        middle = sum(points, Vector()) / n
+        for i, p in enumerate(points):
+            along = (points[(i + 1) % n] - points[i - 1]).normalized()
+            out = (p - middle).normalized()
+            up = along.cross(out)
+            v += [p + r * (math.cos(2 * math.pi * k / sides) * out + math.sin(2 * math.pi * k / sides) * up) for k in range(sides)]
+        f = [(i * sides + k, (i + 1) % n * sides + k, (i + 1) % n * sides + (k + 1) % sides, i * sides + (k + 1) % sides) for i in range(n) for k in range(sides)]
+        self.add(v, [q[::-1] for q in f] if self.inside_out(v, f, points[0]) else f, tone, bone)
+
+    def inside_out(self, v, f, middle):
+        a, b, c = (Vector(v[i]) for i in f[0][:3])
+        return (b - a).cross(c - a).dot((a + c) / 2 - Vector(middle)) < 0
+
+    def ball(self, at, r, tone, bone, around=10, rows=6, flat=1.0, axis=(0, 0, 1)):
+        turn = Vector((0, 0, 1)).rotation_difference(Vector(axis)).to_matrix()
+        v = [Vector((0, 0, r * flat))]
+        for j in range(1, rows):
+            b = math.pi * j / rows
+            v += [Vector((r * math.sin(b) * math.cos(2 * math.pi * i / around), r * math.sin(b) * math.sin(2 * math.pi * i / around), r * flat * math.cos(b))) for i in range(around)]
+        v.append(Vector((0, 0, -r * flat)))
+        f = [(0, 1 + i, 1 + (i + 1) % around) for i in range(around)]
+        for j in range(rows - 2):
+            a, b = 1 + j * around, 1 + (j + 1) * around
+            f += [(a + i, b + i, b + (i + 1) % around, a + (i + 1) % around) for i in range(around)]
+        a = 1 + (rows - 2) * around
+        f += [(a + i, len(v) - 1, a + (i + 1) % around) for i in range(around)]
+        self.add([Vector(at) + turn @ p for p in v], f, tone, bone)
+
+    def object(self, name, material, keys=False):
+        mesh = bpy.data.meshes.new(name)
+        mesh.from_pydata(self.v, [], self.f)
+        mesh.materials.append(material)
+        mesh.shade_smooth()
+        paint = mesh.color_attributes.new("Color", "FLOAT_COLOR", "POINT")
+        paint.data.foreach_set("color", np.stack([*[np.array(self.tone, float)] * 3, np.ones(len(self.v))], axis=1).astype(np.float32).ravel())
+        layer = mesh.uv_layers.new(name="picture")
+        for l in mesh.loops:
+            layer.data[l.index].uv = self.uv[l.vertex_index]
+        if self.normal:
+            mesh.normals_split_custom_set_from_vertices([self.normal.get(i, tuple(v.normal)) for i, v in enumerate(mesh.vertices)])
+        o = bpy.data.objects.new(name, mesh)
+        bpy.context.scene.collection.objects.link(o)
+        for i, b in enumerate(self.bone):
+            (o.vertex_groups.get(b) or o.vertex_groups.new(name=b)).add([i], 1.0, "REPLACE")
+        if keys:
+            o.shape_key_add(name="Basis")
+            base = np.array(self.v)
+            for k in KEYS:
+                block = o.shape_key_add(name=k)
+                block.data.foreach_set("co", (base + np.array(self.shift[k])).astype(np.float32).ravel())
+                block.value = 0
+        return o
+
+
+def skin(face, head, picture):
+    v = head.v
+    x, y, z = v.T
+    # darker where light does not come, and gone towards the back
+    fade = soft(-0.040, 0.030, y) * soft(0.020, 0.050, z + 0.35 * np.maximum(0, y))
+    ear = soft(0.0905, 0.094, abs(x)) * soft(0.05, 0.03, y)
+    tone = np.clip(hollow(head), 0, 1) * fade * (1 - 0.45 * ear)
+    u, w = picture.uv(*wrapped(v))
+    face.add(placed(v), [q[q >= 0] for q in head.f], tone, "head", np.stack([u, w], axis=1), {k: d * LARGE for k, d in head.shifts().items()})
+
+
+def hollow(head, rays=90):
+    """How open each place of the skin is to the air before it."""
     bm = bmesh.new()
-    made = [[bm.verts.new(p) for p in row] for row in rows]
-    n = len(rows[0])
-    for a, b in zip(made, made[1:]):
-        for i in range(n):
-            bm.faces.new((a[i], a[(i + 1) % n], b[(i + 1) % n], b[i]))
-    for row, shut in ((made[0], closed[0]), (made[-1], closed[1])):
-        if shut:
-            bm.faces.new(row)
-    return bm
-
-
-FACE = (0.196, 0.232)  # half the mask's width, and its height
-
-
-def outline(angle, size, hexed):
-    """The mask's outline: a hexagon that stands on a corner, much rounded, or a circle (hexed = 0)."""
-    # a rounded hexagon: the distance to its sides, softened
-    k = max(1e-6, sum(max(0.0, math.cos(angle - math.radians(60 * i))) ** 9 for i in range(6))) ** (-1 / 9)
-    k = 1 + (k - 1) * hexed
-    return Vector((math.cos(angle) * k * size, math.sin(angle) * k * size * (1 + 0.03 * hexed)))
-
-
-SOCKET = 0.119
-MASK = [  # size, how far forward, how much of a hexagon
-    (0.105, -0.150, 0.0), (0.150, -0.135, 0.6), (0.186, -0.085, 1.0), (0.1985, -0.020, 1.0), (0.1985, 0.004, 1.0), (0.190, 0.032, 1.0), (0.172, 0.054, 0.95),
-    (0.150, 0.068, 0.75), (0.134, 0.074, 0.35), (0.126, 0.076, 0.0), (0.121, 0.074, 0.0), (SOCKET, 0.066, 0.0), (SOCKET, 0.020, 0.0),
-]
-
-
-def mask():
-    n = 60
-    rows = []
-    for size, y, hexed in MASK:
-        rows.append([EYE + Vector((p.x, y, p.y)) for p in (outline(2 * math.pi * i / n, size, hexed) for i in range(n))])
-    bm = loops(rows, (True, False))
+    made = [bm.verts.new(p) for p in head.v]
+    for q in head.f:
+        bm.faces.new([made[i] for i in q[q >= 0]])
+    bm.normal_update()
     tree = BVHTree.FromBMesh(bm)
-    part(bm, "ceramic", "core")
+    chance = random.Random(1)
+    ways = []
+    while len(ways) < rays:
+        d = Vector((chance.gauss(0, 1), chance.gauss(0, 1), chance.gauss(0, 1))).normalized()
+        ways.append(d)
+    out = []
+    for m in made:
+        free = whole = 0.0
+        for d in ways:
+            k = d.dot(m.normal)
+            if k > 0.05:
+                whole += k
+                hit = tree.ray_cast(m.co + m.normal * 0.0008, d, 0.05)
+                free += k * (1.0 if hit[0] is None else min(1.0, hit[3] / 0.05) ** 1.5)
+        out.append(free / max(1e-6, whole))
+    bm.free()
+    return 0.25 + 0.75 * np.clip((np.array(out) - 0.25) / 0.65, 0, 1)
 
-    def on(x, z, lift=0.0):
-        """The place on the mask's front at these coordinates from the eye."""
-        hit = tree.ray_cast(EYE + Vector((x, 0.4, z)), Vector((0, -1, 0)))
-        return hit[0] + Vector((0, lift, 0)), hit[1] if hit[1].y > 0 else -hit[1]
 
-    # its edge: a gasket and a rail of dark metal round it, with bolts
-    rail = []
-    for size, y in ((0.2000, -0.034), (0.2065, -0.030), (0.2065, -0.012), (0.2000, -0.008)):
-        rail.append([EYE + Vector((p.x, y, p.y)) for p in (outline(2 * math.pi * i / n, size, 1.0) for i in range(n))])
-    part(loops(rail, (False, False)), "dark", "core")
-    # the back of its head: machinery
-    turn = Matrix.Translation(EYE) @ Matrix.Rotation(math.pi / 2, 4, "X")  # z of a turned shape goes back
-    part(rings([(0.13, 0.135), (0.16, 0.135), (0.165, 0.122), (0.185, 0.122), (0.19, 0.110), (0.205, 0.110), (0.215, 0.080), (0.235, 0.070)], 24), "dark", "core", at=turn)
-    for i in range(8):
-        a = Matrix.Rotation(math.radians(45 * i), 4, "Z")
-        part(box((0.018, 0.05, 0.05), (0, 0.115, 0.165)), "steel", "core", False, turn @ a, bevel=0.003)
-    part(rings([(0.23, 0.030), (0.25, 0.028)], 12), "brass", "core", at=turn)
-
-    # the socket: a ring of brass, then dark, down to the iris
-    front = Matrix.Translation(EYE) @ Matrix.Rotation(-math.pi / 2, 4, "X")
-    m = 48
-    rows = [[EYE + Vector((r * math.cos(2 * math.pi * i / m), y, r * math.sin(2 * math.pi * i / m))) for i in range(m)] for r, y in ((0.1235, 0.0745), (0.1215, 0.0790), (0.1175, 0.0790), (0.1155, 0.0740))]
-    part(loops(rows, (False, False)), "brass", "core")
-    rows = [[EYE + Vector((r * math.cos(2 * math.pi * i / m), y, r * math.sin(2 * math.pi * i / m))) for i in range(m)] for r, y in ((0.1165, 0.074), (0.1140, 0.050), (0.106, 0.036), (0.02, 0.030))]
-    part(loops(rows, (False, True)), "black", "core")
-
-    # what holds the brows: two slots, and small pins
+def eyes(face, head):
+    """Almonds of soft light in the openings of the skin, on each a lens with a light in it."""
     for side in (-1, 1):
-        p, normal = on(side * 0.082, 0.146, 0.001)
-        part(rings([(-0.004, 0.0065), (0.004, 0.0065), (0.005, 0.005)], 10), "steel", "core", at=Matrix.Translation(p) @ normal.to_track_quat("Z", "Y").to_matrix().to_4x4())
+        middle = np.array((side * EYE.x, EYE.y, EYE.z))
+        name = "look_l" if side > 0 else "look_r"
+        grid, _, _ = head.edge[side]
 
-    def ribbon(points, wide, material, lift=0.0012):
-        """A flat band on the mask, for cracks and marks."""
-        bm = bmesh.new()
-        rows = []
-        for i, (x, z) in enumerate(points):
-            a, b = points[max(0, i - 1)], points[min(len(points) - 1, i + 1)]
-            d = Vector((b[0] - a[0], b[1] - a[1])).normalized()
-            w = wide[i] if isinstance(wide, list) else wide
-            rows.append([bm.verts.new(on(x - d.y * w * s, z + d.x * w * s, lift + (0.0009 if s == 0 else 0))[0]) for s in (-1, 0, 1)])
-        for a, b in zip(rows, rows[1:]):
-            for c in range(2):
-                f = bm.faces.new((a[c], a[c + 1], b[c + 1], b[c]))
-                f.normal_update()
-                if f.normal.y < 0:
-                    f.normal_flip()
-        part(bm, material, "core", keep=True)
+        def on(a, e, lift=0.0):
+            r = np.sqrt(np.maximum(1e-9, BALL**2 - a**2)) + lift
+            return middle + np.stack([side * a, r * np.cos(e), r * np.sin(e)], axis=1)
 
-    # it was broken once: somebody has mended it with brass
-    ribbon([(0.165, 0.058), (0.150, 0.063), (0.146, 0.074), (0.133, 0.080), (0.127, 0.094), (0.116, 0.097)][::-1], [0.0010, 0.0022, 0.0018, 0.0026, 0.0018, 0.0028], "brass")
-    ribbon([(0.146, 0.074), (0.153, 0.085), (0.150, 0.094)], [0.0018, 0.0014, 0.0006], "brass")
-    ribbon([(0.133, 0.080), (0.126, 0.074), (0.1255, 0.066)], [0.0018, 0.0012, 0.0006], "brass")
-    # and it has a count of its own on its cheek, in pencil
-    for g, z in enumerate((-0.052, -0.083)):
-        for i in range(4 if g == 0 else 3):
-            x = -0.134 + 0.0085 * i - 0.006 * (g == 0)
-            ribbon([(x, z - 0.010), (x + 0.0015, z + 0.010)], 0.0012, "pencil", 0.0008)
-        if g == 0:
-            ribbon([(-0.147, z - 0.007), (-0.128, z + 0.001), (-0.108, z + 0.008)], 0.0012, "pencil", 0.0012)
-    return on
+        def pieces(a, e, f, tone, bone, lift, hold=1.0):
+            """Adds a surface on the ball, and lets the lids press it flat when they close."""
+            u, l, c = head.shut(side, a)
+            first = on(a, e, lift)
+            k = np.clip((e - l) / np.maximum(1e-6, u - l), 0, 1)
 
+            def between(up, down):
+                """The same place when the lids are so far closed."""
+                uu, ll = u + (c - u) * up, l + (c - l) * down
+                return on(a, np.minimum(uu, np.maximum(ll, ll + (uu - ll) * k if hold else e)), lift) - first
 
-def voice_line(x, curve=1.0):
-    """The height of the middle of the bars below the eye: it curves up to the sides, like a mouth that is content."""
-    return -0.1570 + curve * 2.0 * x * x
+            shifts = {"blink": between(0.985, 0.985), "smile": between(0.10, 2.2), "brows": between(-0.17, 0), "sad": between(0.16, 0)}
+            face.add(placed(first), f if side > 0 else [q[::-1] for q in f], tone, bone, None, {n: d * LARGE for n, d in shifts.items()})
 
+        # what is white in other eyes: dim, darker towards the lids
+        n, m = 18, 7
+        a = np.repeat(np.linspace(grid[0], grid[-1], n + 1), m + 1)
+        k = np.tile(np.linspace(0, 1, m + 1), n + 1)
+        u, l, _ = head.shut(side, a)
+        tone = 0.17 + 0.16 * np.sin(np.pi * k) * np.sin(np.pi * np.repeat(np.linspace(0.05, 0.95, n + 1), m + 1))
+        pieces(a, l + (u - l) * k, [(i * (m + 1) + j, i * (m + 1) + j + 1, (i + 1) * (m + 1) + j + 1, (i + 1) * (m + 1) + j) for i in range(n) for j in range(m)], tone, "head", 0.0)
 
-BARS, SPREAD = 7, 0.063
-
-
-def features(on):
-    """All that moves in its face, with the shape keys."""
-    blocks = []  # what each piece does with a point: (object, {key: how(point) -> shift})
-
-    def iris():
-        deep, blue, cyan, pale = [(x, x, x) for x in (0.030, 0.30, 0.68, 1.0)]
-        spokes = 72
-        chance = random.Random(4)
-        streak = [chance.uniform(0.70, 1.0) if i % 2 else chance.uniform(0.86, 1.12) for i in range(spokes)]
-        sections = [(0.1065, 0.052, deep, 0.6), (0.0985, 0.0470, blue, 0.75), (0.086, 0.0435, blue, 1.15), (0.070, 0.0415, cyan, 1.0), (0.056, 0.0405, cyan, 1.15), (0.0475, 0.0410, pale, 1.0), (0.0440, 0.0425, pale, 0.95), (0.0425, 0.0405, deep, 0.5), (0.034, 0.0385, (0.006,) * 3, 1), (0.012, 0.0370, (0.020,) * 3, 1)]
-        bm = bmesh.new()
-        rows, tones = [], {}
-        for n, (r, y, colour, k) in enumerate(sections):
-            row = []
-            for i in range(spokes):
-                a = 2 * math.pi * i / spokes
-                v = bm.verts.new(EYE + Vector((r * math.cos(a), y, r * math.sin(a))))
-                f = k * (streak[i] if 1 <= n <= 5 else 1)
-                f *= 1.0 - 0.22 * math.sin(a) if n < 6 else 1  # the upper half lies in the lid's shade
-                row.append(v)
-                tones[v.co.to_tuple(6)] = tuple(min(1.0, c * f) for c in colour)
-            rows.append(row)
-        for a, b in zip(rows, rows[1:]):
-            for i in range(spokes):
-                bm.faces.new((a[i], b[i], b[(i + 1) % spokes], a[(i + 1) % spokes]))
-        bm.faces.new(rows[-1])
-        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-        if bm.faces[0].normal.y < 0:
-            bmesh.ops.reverse_faces(bm, faces=bm.faces)
-        o = part(bm, "voice", "iris", True, into=face, keep=True, tint=lambda p: tones[p.to_tuple(6)])
-
-        def ring(p, grow):
-            """The dark in the middle and the bright ring round it grow or shrink, the outer edge stays."""
-            d = p - EYE
-            r = math.hypot(d.x, d.z)
-            k = grow * max(0.0, 1 - max(0.0, r - 0.0475) / 0.052)
-            return Vector((d.x * k, 0, d.z * k))
-
-        blocks.append((o, {"open": lambda p: ring(p, 0.26), "round": lambda p: ring(p, -0.22), "brows": lambda p: ring(p, 0.10), "wide": lambda p: ring(p, 0.10), "smile": lambda p: ring(p, 0.12), "sad": lambda p: ring(p, 0.14)}))
-        # the edge of the dark is white-hot, whatever colour the rest has
-        bm = bmesh.new()
-        rows = [[bm.verts.new(EYE + Vector((r * math.cos(2 * math.pi * i / 48), y, r * math.sin(2 * math.pi * i / 48)))) for i in range(48)] for r, y in ((0.0482, 0.0420), (0.0462, 0.0432), (0.0438, 0.0428))]
-        for a, b in zip(rows, rows[1:]):
-            for i in range(48):
-                f = bm.faces.new((a[i], b[i], b[(i + 1) % 48], a[(i + 1) % 48]))
-                f.normal_update()
-                if f.normal.y < 0:
-                    f.normal_flip()
-        o = part(bm, "light", "iris", True, into=face, keep=True, tint=lambda p: (0.80, 0.93, 1.0))
-        blocks.append((o, blocks[-1][1]))
-        # two glints, as on wet glass: they make it alive
-        for x, z, r in ((-0.036, 0.042, 0.0150), (0.034, -0.034, 0.0065)):
-            bm = bmesh.new()
-            bmesh.ops.create_circle(bm, cap_ends=True, segments=16, radius=r)
-            m = Matrix.Translation(EYE + Vector((-x, 0.0560, z))) @ Matrix.Rotation(-math.pi / 2, 4, "X")
-            bm.transform(m)
-            for f in bm.faces:
-                f.normal_update()
-                if f.normal.y < 0:
-                    f.normal_flip()
-            part(bm, "light", "iris", True, into=face, keep=True, tint=lambda p: (0.97, 1.0, 1.0))
-
-    def bulge(x, z):
-        return 0.0600 + 0.0135 * (1 - (x * x + z * z) / 0.0135)
-
-    def lid(upper):
-        """A curtain of three plates that slide over each other, with a brass edge."""
-        columns, plates = 22, 3
-        r = 0.1168
-        sign = 1 if upper else -1
-        front = 0.0 if upper else 0.0030
-
-        def rim(x):
-            return sign * math.sqrt(max(0.0, r * r - x * x))
-
-        def edge(x, state):
-            """The height of its edge over x, from the eye's middle."""
-            u = x / r
-            if upper:
-                return {"rest": 0.070 - 0.055 * u * u, "blink": -0.030 - 0.020 * (1 - u * u) + 0.010, "brows": 0.100 - 0.050 * u * u, "smile": 0.064 - 0.050 * u * u, "sad": 0.040 - 0.006 * u * u}[state]
-            return {"rest": -0.092 + 0.050 * u * u, "blink": -0.044 + 0.012 * u * u, "smile": -0.036 - 0.026 * u * u, "sad": -0.080 + 0.050 * u * u, "round": -0.080 + 0.050 * u * u}[state]
-
-        def clamp(x, z):
-            top = rim(x)
-            return min(z, top) if upper else max(z, top)
-
-        xs = [r * math.sin(math.radians(-86 + 172 * i / columns)) for i in range(columns + 1)]
-        # (row along the plates, how far it stands out): each plate lies over the one before
-        rows = []
-        for k in range(plates):
-            rows += [(k / plates, 0.0011 * k + front), ((k + 1) / plates - 0.0001, 0.0011 * k + front)]
-
-        def place(x, k, lift, state):
-            top, low = rim(x), clamp(x, edge(x, state))
-            z = top + (low - top) * k
-            return Vector((x, bulge(x, z) + lift, z))
-
-        bm = bmesh.new()
-        what = {}
-        made = []
-        for k, lift in rows:
-            row = []
-            for x in xs:
-                v = bm.verts.new(EYE + place(x, k, lift, "rest"))
-                what[v] = (x, k, lift)
-                row.append(v)
-            made.append(row)
-        # the brass edge: a small half-round bar
-        bar = []
-        for dz, dy in ((0.0, rows[-1][1]), (0.0010, rows[-1][1] + 0.0030), (-0.0032, rows[-1][1] + 0.0036), (-0.0050, rows[-1][1] - 0.0010)):
-            row = []
-            for x in xs:
-                v = bm.verts.new(EYE + place(x, 1, 0, "rest") + Vector((0, dy, dz * sign)))
-                what[v] = (x, 1.0, dy, dz * sign)
-                row.append(v)
-            bar.append(row)
-        steel_faces = []
-        for a, b in zip(made, made[1:]):
-            for i in range(columns):
-                steel_faces.append(bm.faces.new((a[i], a[i + 1], b[i + 1], b[i])))
-        edge_faces = []
-        for a, b in zip(bar, bar[1:]):
-            for i in range(columns):
-                edge_faces.append(bm.faces.new((a[i], a[i + 1], b[i + 1], b[i])))
-        for f in bm.faces:
-            f.normal_update()
-        for faces in (steel_faces, edge_faces):
-            if sum(f.normal.y for f in faces) < 0:
-                bmesh.ops.reverse_faces(bm, faces=faces)
-        bm.verts.index_update()
-        order = {v.index: w for v, w in what.items()}
-        spots = [EYE.copy() for _ in order]
-        states = ("blink", "brows", "smile", "sad") if upper else ("blink", "smile", "sad", "round")
-
-        def target(i, state):
-            w = order[i]
-            extra = Vector((0, 0, w[3])) if len(w) > 3 else Vector()
-            return EYE + place(w[0], w[1], w[2], state) + extra
-
-        rest = {i: target(i, "rest") for i in order}
-        shifts = {s: {i: target(i, s) - rest[i] for i in order} for s in states}
-        for e in edge_faces:
-            e.material_index = 1
-        o = part(bm, "lid", "core", True, into=face, keep=True)
-        o.data.materials.append(bpy.data.materials["edge"])
-        blocks.append((o, {s: shifts[s] for s in states}))
-
-    def brow(side):
-        """A slim plate over the eye, on a pin."""
-        bm = bmesh.new()
-        n = 10
-        rows = []
-        for i in range(n + 1):
-            k = i / n
-            x = side * (0.032 + 0.104 * k)
-            z = 0.1500 - 0.010 * k - 0.043 * k * k
-            w = 0.0078 * (0.55 + 0.45 * math.sin(math.pi * min(1, 0.22 + 0.60 * k)))
-            y = on(x, min(z, 0.175 - 0.5 * abs(x)))[0].y
-            rows.append([(x, y + dy, z + dz) for dz, dy in ((-w, 0.001), (-w * 0.8, 0.0095), (w * 0.8, 0.0085), (w, 0.0))])
-        made = [[bm.verts.new(EYE + Vector(p)) for p in row] for row in rows]
-        for a, b in zip(made, made[1:]):
-            for i in range(3):
-                bm.faces.new((a[i], a[i + 1], b[i + 1], b[i]))
-        bm.faces.new(made[0])
-        bm.faces.new(made[-1])
-        o = part(bm, "dark", "core", True, into=face)
-
-        def swing(p, up, inner, out=0.004):
-            """Up as a whole, and its inner end more or less than that."""
-            k = (abs(p.x) - 0.032) / 0.104
-            return Vector((0, out, up + inner * (1 - k) - inner * 0.35 * k))
-
-        blocks.append((o, {"brows": lambda p: swing(p, 0.030, 0.006, 0.003), "smile": lambda p: swing(p, 0.007, -0.004, 0.002), "sad": lambda p: swing(p, 0.004, 0.024, 0.004), "blink": lambda p: swing(p, -0.006, 0.0, 0.0), "round": lambda p: swing(p, 0.008, 0.0, 0.001)}))
-
-    def bars():
-        """Lights in a row, that are dots when it is silent and rise and fall as bars when it speaks."""
-        r = 0.0062
-        for b in range(BARS):
-            u = (b - (BARS - 1) / 2) / ((BARS - 1) / 2)
-            x0 = u * SPREAD
-            z0 = voice_line(x0)
-            y = on(x0, z0)[0].y
-            smile, sad = 0.0120 * (u * u - 0.35), -0.0170 * (u * u - 0.35)
-            hole = bmesh.new()
-            f = hole.faces.new([hole.verts.new(on(x0 + 0.0088 * math.cos(a), z0 + 0.0088 * math.sin(a), 0.0014)[0]) for a in (2 * math.pi * k / 16 for k in range(16))])
-            f.normal_update()
-            if f.normal.y < 0:
-                f.normal_flip()
-            o = part(hole, "black", "core", into=face, keep=True)
-            blocks.append((o, {"smile": lambda p, d=smile: Vector((0, 0.0006, d)), "sad": lambda p, d=sad: Vector((0, 0.0006, d))}))
-            bm = bmesh.new()
-            rim = [(x0 + r * k * math.cos(a), y + lift, z0 + r * k * math.sin(a)) for k, lift in ((1.0, -0.001), (1.0, 0.0035), (0.74, 0.0058)) for a in (2 * math.pi * (n + 0.5) / 14 for n in range(14))]
-            points = [bm.verts.new(EYE + Vector(p)) for p in rim]
-            for row in (0, 14):
-                for n in range(14):
-                    m = (n + 1) % 14
-                    bm.faces.new((points[row + n], points[row + m], points[row + 14 + m], points[row + 14 + n]))
-            bm.faces.new(points[28:])
-            o = part(bm, "voice", "core", True, into=face, tint=lambda p, y=y: (1.0,) * 3 if (p - EYE).y > y + 0.005 else (0.55,) * 3)
-
-            def bar(p, long, dz=0.0, thin=0.0, x0=x0, z0=z0):
-                d = p - EYE
-                return Vector((-(d.x - x0) * thin, 0, (long if d.z > z0 else -long) - (d.z - z0) * thin + dz))
-
-            middle = 1 - u * u
-            blocks.append((o, {
-                "open": lambda p, m=middle, t=bar: t(p, 0.0035 + 0.0125 * m),
-                "wide": lambda p, m=middle, t=bar: t(p, 0.0100 - 0.0085 * m),
-                "round": lambda p, m=middle, t=bar: t(p, 0.0125) if m > 0.8 else t(p, 0.0, 0.0, 0.35),
-                "smile": lambda p, t=bar, d=smile: t(p, 0.0006, d),
-                "sad": lambda p, t=bar, d=sad: t(p, 0.0, d),
-                "brows": lambda p, m=middle, t=bar: t(p, 0.0022 * m),
-            }))
-
-    iris()
-    lid(True)
-    lid(False)
-    brow(-1)
-    brow(1)
-    bars()
-    return blocks
+        # the lens: a dark middle, a bright ring, soft rays, and a rim. It lies partly under the upper lid
+        big, parts = 0.0170, 40
+        across, high = -0.0005, float(np.interp(0.0, grid, (head.edge[side][1] + head.edge[side][2]) / 2)) + 0.03
+        rings = [(0.0, 0.05), (0.36, 0.08), (0.43, 1.0), (0.52, 0.85), (0.68, 0.55), (0.80, 0.55), (0.88, 1.0), (0.94, 1.0), (1.02, 0.0)]
+        a, e, tone = [across], [high], [rings[0][1]]
+        for r, t in rings[1:]:
+            for i in range(parts):
+                w = 2 * math.pi * i / parts
+                a.append(across + big * r * math.cos(w))
+                e.append(high + big * r * math.sin(w) / BALL)
+                tone.append(t * (1.0 if r < 0.4 or r > 0.85 else 0.80 + 0.35 * (i % 4 == 0) - 0.15 * (i % 2)) * (1.0 if r > 0.85 else 0.85 - 0.25 * math.sin(w)))
+        a, e = np.array(a), np.array(e)
+        u, l, _ = head.shut(side, a)
+        e = np.minimum(np.maximum(e, l), u)
+        f = [(0, 1 + (i + 1) % parts, 1 + i) for i in range(parts)]
+        for r in range(len(rings) - 2):
+            p, q = 1 + r * parts, 1 + (r + 1) * parts
+            f += [(p + i, p + (i + 1) % parts, q + (i + 1) % parts, q + i) for i in range(parts)]
+        pieces(a, e, f, np.clip(tone, 0, 1), name, 0.0006)
+        # (once more, so that it is brighter than the skin can be)
+        bright = [i for i in range(len(f)) if parts * 1 <= i]
+        pieces(a, e, [f[i] for i in bright], np.clip(np.array(tone) * 0.55, 0, 1), name, 0.0009)
+        # the light in it: one large, one small, both on the same side for both eyes
+        for x, z, r, t in ((-0.0052, 0.0050, 0.0040, 1.0), (-0.0052, 0.0050, 0.0034, 1.0), (-0.0052, 0.0050, 0.0028, 1.0), (0.0046, -0.0058, 0.0018, 1.0)):
+            w = np.linspace(0, 2 * np.pi, 15)[:-1]
+            a = np.concatenate([[0], r * np.cos(w)]) + across + side * x
+            e = np.concatenate([[0], r * np.sin(w)]) / BALL + high + z / BALL
+            u, l, _ = head.shut(side, a)
+            pieces(a, np.minimum(e, u), [(0, 1 + (i + 1) % 14, 1 + i) for i in range(14)], t, name, 0.0012)
 
 
-def gimbals():
-    """The ring round the head, the dial behind it and the hexagon with the beads."""
-    n = 56
-    section = [(0.252, -0.012), (0.268, -0.015), (0.274, -0.010), (0.274, 0.010), (0.268, 0.015), (0.252, 0.012)]
-    rows = [[EYE + Vector((r * math.cos(2 * math.pi * i / n), y, r * math.sin(2 * math.pi * i / n))) for i in range(n)] for r, y in section]
-    part(loops(rows + rows[:1], (False, False)), "dark", "gimbal")
-    line = [(0.2585, 0.0145), (0.2605, 0.0165), (0.2635, 0.0165), (0.2655, 0.0150)]
-    rows = [[EYE + Vector((r * math.cos(2 * math.pi * i / n), y, r * math.sin(2 * math.pi * i / n))) for i in range(n)] for r, y in line]
-    part(loops(rows, (False, False)), "brass", "gimbal")
-    for side in (-1, 1):
-        across = Matrix.Translation(EYE) @ Matrix.Rotation(side * math.pi / 2, 4, "Y")
-        part(rings([(0.186, 0.026), (0.222, 0.024), (0.236, 0.016), (0.256, 0.016)], 16), "steel", "core", at=across)
-        part(rings([(0.246, 0.024), (0.284, 0.024), (0.290, 0.018)], 12), "brass", "gimbal", at=across)
-        up = Matrix.Translation(EYE) @ Matrix.Rotation(0 if side > 0 else math.pi, 4, "X")
-        part(rings([(0.246, 0.022), (0.290, 0.022), (0.296, 0.014), (0.352, 0.014)], 12), "brass", "gimbal", at=up)
-    # the dial: a thin ring with marks, that turns as it counts
-    n = 72
-    behind = -0.075
-    section = [(0.300, behind - 0.004), (0.332, behind - 0.004), (0.332, behind + 0.004), (0.300, behind + 0.004)]
-    rows = [[EYE + Vector((r * math.cos(2 * math.pi * i / n), y, r * math.sin(2 * math.pi * i / n))) for i in range(n)] for r, y in section]
-    part(loops(rows + rows[:1], (False, False)), "steel", "dial")
-    for i in range(60):
-        long = i % 5 == 0
-        a = Matrix.Translation(EYE) @ Matrix.Rotation(math.radians(6 * i), 4, "Y")
-        if long:
-            part(box((0.0042, 0.004, 0.022), (0, behind + 0.0045, 0.316)), "voice", "dial", False, a, tint=lambda p: (1.0, 1.0, 1.0))
-        else:
-            part(box((0.0022, 0.003, 0.012), (0, behind + 0.0040, 0.322)), "black", "dial", False, a)
+# ── what goes round it ──
+
+# how large each path is, how it leans towards the viewer and to the side, how many times over it has its beads, and how
+# far below the eyes its middle is. None of them passes in front of the eyes, the nose or the mouth
+PATHS = [(0.282, 57, -34, 3, 0.0), (0.292, -60, 28, 3, 0.0), (0.306, 66, 62, 3, 0.0), (0.205, 6, 7, 3, 0.285)]
+CENTRE = EYES + Vector((0, -0.125, 0.0))
+MIDDLES = [CENTRE - Vector((0, 0, p[4])) for p in PATHS]
+
+
+def path(k):
+    """The turn that lays the path of a ring from flat to where it is."""
+    _, lean, side, *_ = PATHS[k]
+    return Matrix.Rotation(math.radians(side), 4, "Y") @ Matrix.Rotation(math.radians(lean), 4, "X")
+
+
+def rings(light):
+    for k, (r, _, _, groups, _) in enumerate(PATHS):
+        m = Matrix.Translation(MIDDLES[k]) @ path(k)
+        for more, wide, tone in ((0.0, 0.0020, 0.85), (0.0095, 0.0009, 0.55)):
+            light.tube([m @ Vector(((r + more) * math.cos(2 * math.pi * i / 72), (r + more) * math.sin(2 * math.pi * i / 72), 0)) for i in range(72)], wide, tone, f"ring_{k}", 5)
+        for g in range(groups):
+            at = 2 * math.pi * g / groups + 0.5 * k
+            # as on an abacus: some pushed together, one apart
+            for step, size, flat in ((0.0, 0.0135, 1.0), (0.082, 0.0092, 0.72), (0.146, 0.0092, 0.72), (0.52, 0.0092, 0.72)):
+                a = at + step * 0.284 / r
+                p = m @ Vector((r * math.cos(a), r * math.sin(a), 0))
+                along = m.to_3x3() @ Vector((-math.sin(a), math.cos(a), 0))
+                light.ball(p, size, 0.78 if flat < 1 else 0.62, f"ring_{k}", 9, 6, flat, along)
+            a = at
+            p = m @ Vector((r * math.cos(a), r * math.sin(a), 0))
+            light.tube([p + (m.to_3x3() @ Vector((math.cos(a) * math.cos(w), math.sin(a) * math.cos(w), math.sin(w)))) * 0.0195 for w in (2 * math.pi * i / 16 for i in range(16))], 0.0010, 0.8, f"ring_{k}", 4)
+
+
+def beam(light):
+    """The cone of light it stands in, from the lens of the projector up to its chin."""
+    ahead = (0.0, 0.96, 0.28)  # (as if all of it faced the viewer: no bright rims)
+    n = 40
+    for r0, r1, top, tone in ((0.135, 0.190, 0.21, 0.13), (0.060, 0.120, 0.225, 0.16)):
+        v, t = [], []
+        for j in range(6):
+            k = j / 5
+            v += [(CENTRE.x + (r0 + (r1 - r0) * k) * math.cos(2 * math.pi * i / n), CENTRE.y + 0.02 + (r0 + (r1 - r0) * k) * math.sin(2 * math.pi * i / n), FLOOR + 0.004 + top * k) for i in range(n)]
+            t += [tone * (1 - k) ** 1.5] * n
+        light.add(v, [(j * n + i, j * n + (i + 1) % n, (j + 1) * n + (i + 1) % n, (j + 1) * n + i) for j in range(5) for i in range(n)], t, "root", normal=ahead)
+    at = Vector((CENTRE.x, CENTRE.y + 0.02, FLOOR + 0.006))
+
+    def flat(r0, r1, t0, t1, bone, a0=0.0, a1=2 * math.pi, parts=48):
+        w = [a0 + (a1 - a0) * i / parts for i in range(parts + 1)]
+        v = [at + Vector((r * math.cos(a), r * math.sin(a), 0)) for r in (r0, r1) for a in w]
+        light.add(v, [(i, parts + 1 + i, parts + 2 + i, i + 1) for i in range(parts)], [t0] * (parts + 1) + [t1] * (parts + 1), bone, normal=(0, 0.5, 0.86))
+
+    flat(0.0, 0.055, 1.0, 0.35, "root")
+    flat(0.055, 0.150, 0.35, 0.10, "root")
     for i in range(3):
-        a = Matrix.Translation(EYE) @ Matrix.Rotation(math.radians(120 * i + 60), 4, "Y")
-        part(rings([(0.330, 0.0055), (0.372, 0.0055)], 8), "dark", "hoop", at=a @ Matrix.Translation((0, behind + 0.022, 0)))
-        part(box((0.020, 0.040, 0.020), (0, behind + 0.012, 0.334)), "dark", "hoop", False, a, bevel=0.003)
-
-
-def abacus():
-    corners = [EYE + Vector((math.sin(math.radians(60 * i)), 0, math.cos(math.radians(60 * i)))) * HOOP for i in range(6)]
-    for i in range(6):
-        # a corner: a dark knuckle with a white cap and a bolt
-        a = Matrix.Translation(EYE) @ Matrix.Rotation(math.radians(60 * i), 4, "Y")
-        shape = [(-0.066, 0.352), (-0.052, 0.386), (-0.016, 0.418), (0.016, 0.418), (0.052, 0.386), (0.066, 0.352), (0.052, 0.306), (0.034, 0.318), (0.0, 0.346), (-0.034, 0.318), (-0.052, 0.306)]
-        bm = bmesh.new()
-        rows = [[bm.verts.new((x, y, z)) for x, z in shape] for y in (-0.026, 0.026)]
-        k = len(shape)
-        for j in range(k):
-            bm.faces.new((rows[0][j], rows[0][(j + 1) % k], rows[1][(j + 1) % k], rows[1][j]))
-        bm.faces.new(rows[0])
-        bm.faces.new(rows[1])
-        part(bm, "dark", "hoop", False, a, bevel=0.004)
-        cap = [(-0.054, 0.354), (-0.044, 0.380), (-0.013, 0.408), (0.013, 0.408), (0.044, 0.380), (0.054, 0.354), (0.036, 0.342), (0.0, 0.362), (-0.036, 0.342)]
-        bm = bmesh.new()
-        rows = [[bm.verts.new((x, y, z)) for x, z in cap] for y in (0.022, 0.034)]
-        k = len(cap)
-        for j in range(k):
-            bm.faces.new((rows[0][j], rows[0][(j + 1) % k], rows[1][(j + 1) % k], rows[1][j]))
-        bm.faces.new(rows[0])
-        bm.faces.new(rows[1])
-        part(bm, "ceramic" if i != 4 else "orange", "hoop", False, a, bevel=0.003)
-        part(rings([(0.0, 0.0095), (0.006, 0.0095), (0.008, 0.007)], 6), "brass", "hoop", False, a @ Matrix.Translation((0, 0.033, 0.384)) @ Matrix.Rotation(-math.pi / 2, 4, "X"))
-    for s in range(6):
-        out, along = side_of(s)
-        frame = Matrix((along, out.cross(along) * -1, out)).transposed().to_4x4()
-        frame.translation = EYE
-        # two bars from corner to corner, the rod for the beads, a white cover on the outside
-        for y in (-0.015, 0.015):
-            part(cable([(-0.16, y, INNER + 0.002), (0, y, INNER + 0.002), (0.16, y, INNER + 0.002)], 0.0075, 8, 1), "steel", "hoop", at=frame)
-        part(box((0.236, 0.050, 0.024), (0, 0, INNER + 0.0205)), "ceramic" if s != 3 else "lid", "hoop", False, frame, bevel=0.004)
-        part(cable([(-0.150, 0, ROD), (0, 0, ROD), (0.150, 0, ROD)], 0.0042, 8, 1), "brass", "hoop", at=frame)
-        for b in range(BEADS):
-            x = bead_at(s, b, resting(s, b))
-            at = frame @ Matrix.Translation((x, 0, ROD)) @ Matrix.Rotation(math.pi / 2, 4, "Y")
-            if (s, b) == (5, 1):  # one was lost, and a nut from the drill does as well
-                part(rings([(-0.013, 0.021), (0.013, 0.021)], 6), "orange", f"bead_{s}_{b}", False, at, bevel=0.003)
-            else:
-                part(rings([(-0.0155, 0.0080), (-0.0125, 0.0135), (-0.0022, 0.0225), (0.0022, 0.0225), (0.0125, 0.0135), (0.0155, 0.0080)], 12), "ceramic" if b == 2 else "brass", f"bead_{s}_{b}", at=at)
-
-
-def arm():
-    top = Matrix.Translation((0, SHOULDER.y, 0))
-    part(rings([(2.800, 0.090), (2.790, 0.098), (2.775, 0.098), (2.765, 0.085), (2.750, 0.050)], 20), "dark", "root", at=top)
-    part(rings([(2.772, 0.1005), (2.780, 0.1005)], 20), "brass", "root", at=top)
-
-    def joint(at, way, bone, r, long, material="dark"):
-        m = Matrix.Translation(at) @ Vector(way).to_track_quat("Z", "Y").to_matrix().to_4x4()
-        part(rings([(-long, r * 0.8), (-long * 0.8, r), (long * 0.8, r), (long, r * 0.8)], 18), material, bone, at=m)
-        for z in (-1, 1):
-            part(rings([(long * 0.98 * z, r * 0.55), (long * 1.16 * z, r * 0.5)], 12), "brass", bone, at=m)
-
-    joint(SHOULDER, (-0.3, 1, 0), "root", 0.042, 0.040)
-    joint(ELBOW, (-0.2, 1, 0), "arm_1", 0.040, 0.046)
-    joint(WRIST, (0, 1, 0.0), "neck", 0.030, 0.036, "steel")
-    for a, b, bone, material in ((SHOULDER, ELBOW, "arm_1", "ceramic"), (ELBOW, WRIST, "arm_2", "ceramic")):
-        along = b - a
-        long = along.length
-        m = Matrix.Translation(a) @ along.to_track_quat("Z", "Y").to_matrix().to_4x4()
-        r = 1.0 if bone == "arm_1" else 0.86
-        part(rings([(0.030, 0.019 * r), (0.055, 0.028 * r), (long * 0.5, 0.031 * r), (long - 0.075, 0.024 * r), (long - 0.055, 0.017 * r)], 14), material, bone, at=m)
-        part(rings([(0.02, 0.0135), (long - 0.02, 0.0135)], 10), "steel", bone, at=m)
-        for k in (0.062, long - 0.090):
-            part(rings([(k, 0.031 * r), (k + 0.012, 0.031 * r)], 14), "dark", bone, at=m)
-    # a cable that goes along it, held with tape
-    side = Vector((-0.030, 0.042, 0.022))
-    way = [SHOULDER + Vector((-0.03, 0.05, 0.03)), SHOULDER.lerp(ELBOW, 0.35) + side, SHOULDER.lerp(ELBOW, 0.8) + side, ELBOW + Vector((-0.060, 0.055, 0.010)), ELBOW + Vector((-0.050, 0.055, -0.060)), ELBOW.lerp(WRIST, 0.35) + Vector((-0.022, 0.045, -0.030)), ELBOW.lerp(WRIST, 0.75) + Vector((-0.020, 0.040, -0.030)), WRIST + Vector((-0.045, 0.030, 0.0)), Vector((-0.05, -0.02, 2.035))]
-
-    def held(p):
-        if (p - SHOULDER).length < 0.075:
-            return {"root": 1.0}
-        k = (p - ELBOW).dot((SHOULDER - ELBOW).normalized()) - (p - ELBOW).dot((WRIST - ELBOW).normalized())
-        k = min(1.0, max(0.0, 0.5 + k / 0.16))
-        far = min(1.0, max(0.0, (2.17 - p.z) / 0.07)) if abs(p.x) < 0.2 else 0.0
-        w = {"arm_1": k * (1 - far), "arm_2": (1 - k) * (1 - far), "neck": far}
-        return {a: b for a, b in w.items() if b > 0.001}
-
-    part(cable(way, 0.0085, 8, 5), "rubber", held)
-    for k, bone, a, b, shift in ((0.55, "arm_1", SHOULDER, ELBOW, side * 0.4), (0.55, "arm_2", ELBOW, WRIST, Vector((-0.010, 0.018, -0.012)))):
-        along = b - a
-        m = Matrix.Translation(a.lerp(b, k) + shift) @ along.to_track_quat("Z", "Y").to_matrix().to_4x4()
-        part(rings([(-0.016, 0.046), (0.016, 0.046)], 14), "tape", bone, at=m)
-    # the neck: a fork that holds the hexagon's upper corner
-    m = Matrix.Translation(EYE)
-    part(box((0.040, 0.048, 0.100), (0, WRIST.y + 0.012, 0.440)), "dark", "neck", False, m, bevel=0.005)
-    part(rings([(0.400, 0.024), (0.424, 0.027), (0.436, 0.027), (0.442, 0.020)], 16), "brass", "neck", at=m)
-    part(box((0.052, 0.080, 0.020), (0, -0.034, 0.430)), "steel", "neck", False, m, bevel=0.004)
+        flat(0.085, 0.091, 0.9, 0.9, "dial", 2.1 * i, 2.1 * i + 1.3, 14)
+        flat(0.118, 0.121, 0.8, 0.8, "dial", 2.1 * i + 0.6, 2.1 * i + 2.3, 18)
+    for i in range(24):
+        a = 2 * math.pi * i / 24
+        flat(0.132, 0.142 if i % 6 else 0.150, 0.8, 0.8, "dial", a - 0.012, a + 0.012, 1)
+    # sparks of numbers that stand in the beam
+    chance = random.Random(5)
+    for i in range(26):
+        a, r, z, high = chance.uniform(0, 6.28), chance.uniform(0.07, 0.17), chance.uniform(0.03, 0.21), chance.uniform(0.004, 0.018)
+        p, w = at + Vector((r * math.cos(a), r * math.sin(a), z)), 0.0014
+        v = [p + Vector((sx * w, 0, sz * high)) for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        light.add(v, [(0, 3, 2, 1)], 0.8 * (1 - z / 0.30), f"bits_{i % 2}", normal=ahead)
 
 
 # ── how it moves ──
 
-
-def bead_pose(counts):
-    """Which beads are over, from how many are counted on each side (may be in between)."""
-    over = {}
-    for s in range(6):
-        for b in range(BEADS):
-            over[s, b] = min(1.0, max(0.0, counts[s] - (BEADS - 1 - b)))
-    return over
+PIVOTS = {
+    "root": (None, Vector((0, 0, 0))),
+    "head": ("root", NECK),
+    "look_l": ("head", Vector(placed(EYE))),
+    "look_r": ("head", Vector(placed((-EYE.x, EYE.y, EYE.z)))),
+    **{f"ring_{k}": ("root", MIDDLES[k]) for k in range(len(PATHS))},
+    "dial": ("root", Vector((CENTRE.x, CENTRE.y + 0.02, FLOOR))),
+    "bits_0": ("root", Vector((CENTRE.x, CENTRE.y + 0.02, FLOOR))),
+    "bits_1": ("root", Vector((CENTRE.x, CENTRE.y + 0.02, FLOOR))),
+}
 
 
 def solve(pose):
-    """The place of every bone from a pose in plain words: at, yaw, nod (down), tilt, look, dial, counts."""
-    at = Vector(pose.get("at", (0, 0, 0)))
-    yaw, nod, tilt = pose.get("yaw", 0), pose.get("nod", 0), pose.get("tilt", 0)
-    look = pose.get("look", (0, 0))
-    move = {}
+    """The place of every bone from a pose in plain words: at, yaw, nod (down), tilt, look (right and up), turns, dial."""
 
     def about(p, m):
         return Matrix.Translation(p) @ m @ Matrix.Translation(-p)
 
     rx, ry, rz = (lambda a: Matrix.Rotation(a, 4, "X")), (lambda a: Matrix.Rotation(a, 4, "Y")), (lambda a: Matrix.Rotation(a, 4, "Z"))
-    top = EYE + Vector((0, 0, 0.42))
-    neck = Matrix.Translation(at) @ about(WRIST, rz(yaw * 0.25) @ rx(-nod * 0.22) @ ry(tilt * 0.35))
-    hoop = neck @ about(top, rz(yaw * 0.12) @ rx(-nod * 0.13) @ ry(tilt * 0.65))
-    gimbal = hoop @ about(EYE, rz(yaw * 0.63))
-    core = gimbal @ about(EYE, rx(-nod * 0.65))
-    move["neck"], move["hoop"], move["gimbal"], move["core"] = neck, hoop, gimbal, core
-    move["iris"] = core @ Matrix.Translation((look[0], 0, look[1]))
-    move["dial"] = hoop @ about(EYE, ry(pose.get("dial", 0)))
-    # the arm reaches for the neck: the elbow stays on its side
-    wrist = neck @ WRIST
-    l1, l2 = (ELBOW - SHOULDER).length, (WRIST - ELBOW).length
-    d = wrist - SHOULDER
-    long = min(d.length, (l1 + l2) * 0.999)
-    way = d.normalized()
-    k = (l1 * l1 - l2 * l2 + long * long) / (2 * long)
-    first = (WRIST - SHOULDER).normalized()
-    hint = (ELBOW - SHOULDER) - first * (ELBOW - SHOULDER).dot(first)
-    hint = (hint - way * hint.dot(way)).normalized()
-    elbow = SHOULDER + way * k + hint * math.sqrt(max(0, l1 * l1 - k * k))
-    turn = (ELBOW - SHOULDER).rotation_difference(elbow - SHOULDER).to_matrix().to_4x4()
-    move["arm_1"] = about(SHOULDER, turn)
-    turn = (WRIST - ELBOW).rotation_difference(wrist - elbow).to_matrix().to_4x4()
-    move["arm_2"] = Matrix.Translation(elbow) @ turn @ Matrix.Translation(-ELBOW)
-    for (s, b), over in bead_pose(pose.get("counts", COUNTED)).items():
-        shift = side_of(s)[1] * (over - resting(s, b)) * (ROOM - BEADS * PITCH)
-        move[f"bead_{s}_{b}"] = hoop @ Matrix.Translation(shift)
+    at = Matrix.Translation(Vector(pose.get("at", (0, 0, 0))))
+    head = at @ about(NECK, rz(pose.get("yaw", 0)) @ rx(-pose.get("nod", 0)) @ ry(pose.get("tilt", 0)))
+    move = {"head": head}
+    x, z = pose.get("look", (0, 0))
+    for b in ("look_l", "look_r"):
+        move[b] = head @ about(PIVOTS[b][1], rz(-x) @ rx(z))
+    sway = pose.get("sway", 0)
+    for k, a in enumerate(pose.get("turns", (0,) * len(PATHS))):
+        lean = path(k)
+        move[f"ring_{k}"] = Matrix.Translation(Vector(pose.get("at", (0, 0, 0))) * 0.6) @ about(MIDDLES[k], rz(pose.get("yaw", 0) * 0.15) @ rx(0.05 * sway * (-1) ** k) @ ry(0.04 * sway) @ lean @ rz(a) @ lean.inverted())
+    move["dial"] = about(PIVOTS["dial"][1], rz(pose.get("dial", 0)))
+    move["bits_0"] = about(PIVOTS["dial"][1], rz(pose.get("dial", 0) * 0.5)) @ Matrix.Translation((0, 0, 0.018 * pose.get("rise", 0)))
+    move["bits_1"] = about(PIVOTS["dial"][1], rz(-pose.get("dial", 0) * 0.5)) @ Matrix.Translation((0, 0, -0.018 * pose.get("rise", 0)))
     return move
 
 
 def track(t, keys):
-    """A value that goes softly from one key to the next: (time, value), each arriving with a little swing."""
+    """A value that goes softly from one key to the next: (time, value)."""
     if t <= keys[0][0]:
         return keys[0][1]
     for (a, x), (b, y) in zip(keys, keys[1:]):
@@ -700,63 +673,55 @@ def track(t, keys):
     return keys[-1][1]
 
 
-def clicks(t, changes, base=None):
-    """The counts at a time: (when, side, how many); a bead needs a tenth of a second, and overshoots a hair."""
-    now = list(base or COUNTED)
-    for when, side, count in changes:
-        if t >= when:
-            k = min(1.0, (t - when) / 0.12)
-            now[side] = now[side] + (count - now[side]) * (1 - (1 - k) ** 2)
-    return now
+THIRD = 2 * math.pi / 3  # every path has its beads three times over: after a third of a turn it looks as at first
+
+
+def turning(t, seconds, steps=((1, 0),) * 4):
+    """How far each ring has turned: evenly, and with steps like a bead that is pushed over. Ends after a third."""
+    out = []
+    for k, (way, clicks) in enumerate(steps):
+        a = t / seconds
+        if clicks:
+            n = a * clicks
+            a = 0.35 * a + 0.65 * (math.floor(n) + ease(0.55, 1.0, n % 1)) / clicks
+        out.append(way * THIRD * a * (-1) ** k)
+    return out
 
 
 def idle(t):
-    """Eight seconds: it floats a little, looks round, moves a bead and moves it back."""
+    """Eight seconds: it floats, looks about now and then, and lets its beads go round."""
     k = t / 8
-    yaw = track(t, [(0, 0.0), (1.7, 0.0), (2.2, 0.42), (3.5, 0.38), (4.1, 0.0), (5.0, 0.0), (5.4, -0.22), (6.3, -0.20), (6.9, 0.0), (8, 0.0)])
-    nod = track(t, [(0, 0.0), (1.8, 0.0), (2.4, 0.05), (3.5, 0.02), (4.1, 0.0), (5.0, 0.0), (5.4, 0.34), (6.3, 0.30), (6.9, 0.0), (8, 0.0)])
-    look = track(t, [(0, (0, 0)), (1.6, (0, 0)), (1.75, (0.012, 0)), (2.2, (0.004, 0)), (3.4, (0.004, 0)), (3.55, (-0.010, 0)), (4.1, (0, 0)), (4.95, (0, 0)), (5.1, (-0.006, -0.010)), (5.5, (-0.002, -0.004)), (6.2, (0, 0)), (6.35, (0.003, 0.010)), (6.9, (0, 0)), (8, (0, 0))])
-    tilt = 0.022 * wave(k, 1) + track(t, [(0, 0.0), (2.2, 0.0), (2.8, 0.10), (3.4, 0.10), (4.0, 0.0), (8, 0.0)])
-    return {"at": (0.010 * wave(k, 1), 0.008 * wave(k, 2) , 0.011 * wave(k, 2)), "yaw": yaw, "nod": nod + 0.018 * wave(k, 2), "tilt": tilt, "look": look, "dial": math.radians(60) * ease(0.5, 1.5, t) - math.radians(60) * ease(5.6, 6.6, t), "counts": clicks(t, [(2.75, 0, 4), (3.05, 0, 5), (5.75, 3, 3), (6.15, 3, 2), (7.1, 0, 3)])}
+    yaw = track(t, [(0, 0.0), (1.8, 0.0), (2.7, 0.20), (3.8, 0.18), (4.7, 0.0), (5.6, 0.0), (6.2, -0.09), (6.9, -0.08), (7.6, 0.0), (8, 0.0)])
+    nod = track(t, [(0, 0.0), (1.9, 0.0), (2.8, 0.03), (3.8, 0.02), (4.7, 0.0), (5.6, 0.0), (6.3, 0.09), (6.9, 0.07), (7.6, 0.0), (8, 0.0)])
+    look = track(t, [(0, (0, 0)), (1.6, (0, 0)), (1.75, (-0.13, 0.0)), (2.6, (-0.04, 0)), (3.7, (-0.04, 0)), (3.85, (0.05, 0)), (4.6, (0, 0)), (5.5, (0, 0)), (5.65, (0.07, -0.08)), (6.8, (0.03, -0.05)), (6.95, (0, 0)), (8, (0, 0))])
+    return {"at": (0.004 * wave(k, 1), 0, 0.007 * wave(k, 2)), "yaw": yaw, "nod": nod + 0.012 * wave(k, 2, 0.1), "tilt": 0.018 * wave(k, 1) + track(t, [(0, 0.0), (2.2, 0.0), (3.0, 0.05), (3.9, 0.05), (4.8, 0.0), (8, 0.0)]), "look": look, "turns": turning(t, 8, ((1, 0), (1, 4), (1, 0), (1, 4))), "sway": wave(k, 1), "dial": 2 * math.pi * k, "rise": wave(k, 2)}
 
 
 def talk(t):
-    """Eight seconds to the camera: it nods, tilts, comes nearer, and counts on its beads what it says."""
+    """Eight seconds to the camera: small nods, its head a little to one side and to the other."""
     k = t / 8
-    nod = track(t, [(0, 0), (0.35, 0.10), (0.7, -0.03), (1.1, 0.07), (1.6, 0.0), (2.5, -0.06), (3.0, 0.10), (3.4, 0.02), (4.3, 0.0), (4.7, 0.13), (5.1, 0.02), (5.5, 0.09), (6.0, 0.0), (6.8, -0.05), (7.3, 0.05), (8, 0)])
-    tilt = track(t, [(0, 0), (0.8, 0.0), (1.4, 0.15), (2.4, 0.13), (3.0, -0.03), (4.2, -0.05), (4.7, -0.17), (5.7, -0.14), (6.4, 0.03), (7.2, 0.05), (8, 0)])
-    yaw = track(t, [(0, 0), (1.0, 0.0), (1.5, 0.12), (2.3, 0.10), (3.0, -0.05), (4.0, -0.04), (4.8, -0.15), (5.6, -0.10), (6.4, 0.04), (8, 0)])
-    near = track(t, [(0, 0), (2.4, 0.0), (3.1, 0.055), (4.4, 0.05), (5.2, 0.0), (8, 0)])
-    look = track(t, [(0, (0, 0)), (1.0, (0, 0)), (1.2, (-0.004, 0.002)), (2.3, (-0.003, 0)), (2.6, (0.002, 0)), (4.6, (0.004, 0)), (5.7, (0.004, 0)), (6.0, (0, 0)), (6.25, (0.009, 0.007)), (6.7, (0.009, 0.007)), (6.9, (0, 0)), (8, (0, 0))])
-    return {"at": (0.012 * wave(k, 1), near, 0.010 * wave(k, 3) - near * 0.25), "yaw": yaw, "nod": nod, "tilt": tilt, "look": look, "dial": math.radians(120) * ease(2.6, 3.3, t) - math.radians(120) * ease(6.0, 7.2, t), "counts": clicks(t, [(0.35, 2, 5), (1.1, 5, 3), (2.95, 0, 4), (3.2, 0, 5), (3.45, 1, 2), (4.65, 3, 1), (5.45, 3, 3), (5.7, 4, 3), (6.9, 2, 4), (7.05, 5, 2), (7.2, 0, 3), (7.3, 1, 1), (7.4, 3, 2), (7.5, 4, 5)])}
+    nod = track(t, [(0, 0), (0.45, 0.085), (0.9, -0.01), (1.35, 0.05), (1.9, 0.0), (2.7, -0.04), (3.2, 0.075), (3.7, 0.01), (4.4, 0.0), (4.9, 0.09), (5.4, 0.01), (5.8, 0.06), (6.3, 0.0), (7.0, -0.035), (7.5, 0.03), (8, 0)])
+    tilt = track(t, [(0, 0), (0.8, 0.0), (1.6, 0.085), (2.6, 0.075), (3.4, -0.02), (4.3, -0.03), (5.0, -0.095), (5.9, -0.08), (6.7, 0.02), (7.3, 0.02), (8, 0)])
+    yaw = track(t, [(0, 0), (1.0, 0.0), (1.7, 0.09), (2.5, 0.07), (3.3, -0.04), (4.2, -0.03), (5.0, -0.11), (5.8, -0.08), (6.6, 0.03), (8, 0)])
+    look = track(t, [(0, (0, 0)), (1.0, (0, 0)), (1.6, (0.05, 0.0)), (2.5, (0.04, 0)), (3.2, (-0.02, 0)), (4.4, (-0.02, 0)), (5.0, (-0.06, 0)), (5.8, (-0.05, 0)), (6.2, (0, 0)), (6.35, (0.10, 0.08)), (6.85, (0.10, 0.08)), (7.0, (0, 0)), (8, (0, 0))])
+    return {"at": (0.005 * wave(k, 1), 0, 0.006 * wave(k, 3)), "yaw": yaw, "nod": nod, "tilt": tilt, "look": look, "turns": turning(t, 8, ((1, 8), (1, 5), (1, 0), (1, 6))), "sway": wave(k, 1), "dial": 2 * math.pi * k, "rise": wave(k, 3)}
 
 
 def work(t):
-    """Eight seconds at the table: it leans down to what stands there, looks along it and counts it through."""
-    down = ease(0, 0.9, t) * (1 - ease(6.9, 7.8, t))
-    yaw = track(t, [(0, 0), (0.9, 0.0), (1.4, 0.24), (2.0, 0.20), (2.8, -0.02), (3.6, -0.26), (4.2, -0.22), (4.9, 0.03), (5.7, 0.0), (8, 0)])
-    look = track(t, [(0, (0, 0)), (0.15, (0, -0.010)), (0.9, (0, -0.004)), (1.2, (0.009, -0.005)), (1.6, (0.003, -0.004)), (2.2, (-0.008, -0.004)), (2.9, (0.002, -0.004)), (3.2, (-0.009, -0.004)), (4.4, (0.008, -0.004)), (5.0, (0, -0.004)), (5.6, (0, 0.006)), (6.3, (0, 0.006)), (6.7, (0, 0.008)), (7.6, (0, 0)), (8, (0, 0))])
-    changes, now = [], list(COUNTED)
-    at = 1.05
-    for side in (0, 1, 2, 3, 4, 5):
-        while now[side] < 5:
-            now[side] += 1
-            changes.append((at, side, now[side]))
-            at += 0.21 if side % 2 else 0.27
-        at += 0.12
-    changes += [(6.45 + 0.09 * s, s, COUNTED[s]) for s in range(6)]
+    """Eight seconds at the table beside it: it looks over there, goes through what it sees, and counts."""
+    there = ease(0, 1.1, t) * (1 - ease(6.8, 7.9, t))
+    look = track(t, [(0, (0, 0)), (0.15, (-0.16, -0.05)), (1.0, (-0.08, -0.06)), (1.6, (-0.14, -0.04)), (2.2, (-0.05, -0.08)), (2.9, (-0.15, -0.05)), (3.6, (-0.04, -0.03)), (4.3, (-0.13, -0.08)), (5.0, (-0.08, -0.05)), (5.4, (0.02, 0.10)), (6.3, (0.02, 0.10)), (6.7, (0.08, 0.0)), (7.8, (0, 0)), (8, (0, 0))])
     # when it is through it looks up for a moment, as one does with a sum in one's head
-    think = ease(5.3, 5.8, t) * (1 - ease(6.3, 6.8, t))
-    return {"at": (yaw * 0.14 * down, 0.115 * down, -0.075 * down + 0.03 * think + 0.006 * wave(t / 8, 4)), "yaw": yaw, "nod": 0.62 * down - 0.34 * think + 0.02 * wave(t / 8, 4), "tilt": 0.10 * think - yaw * 0.25, "look": look, "dial": -math.radians(30) * sum(ease(0.9 + 0.55 * i, 1.15 + 0.55 * i, t) for i in range(8)) + math.radians(240) * ease(6.3, 7.3, t), "counts": clicks(t, changes)}
+    think = ease(5.2, 5.8, t) * (1 - ease(6.3, 6.9, t))
+    return {"at": (-0.010 * there, 0, 0.006 * wave(t / 8, 3)), "yaw": 0.46 * there - 0.14 * think, "nod": 0.14 * there - 0.20 * think + 0.012 * wave(t / 8, 4), "tilt": 0.05 * there - 0.09 * think, "look": look, "turns": turning(t, 8, ((1, 16), (1, 12), (2, 14), (1, 10))), "sway": wave(t / 8, 1), "dial": 4 * math.pi * t / 8, "rise": wave(t / 8, 4)}
 
 
 def glad(t):
-    """Two seconds: a hop, all beads at once, and the dial goes round."""
-    hop = math.sin(math.pi * min(1, max(0, (t - 0.12) / 0.5))) if t < 0.62 else 0.42 * math.sin(math.pi * min(1, max(0, (t - 0.62) / 0.36)))
-    dip = ease(0, 0.10, t) * (1 - ease(0.10, 0.25, t))
-    wag = math.sin(2 * math.pi * (t - 0.15) / 0.62) * ease(0.1, 0.35, t) * (1 - ease(1.1, 1.75, t))
-    changes = [(0.12 + 0.045 * s, s, 5) for s in range(6)] + [(0.62 + 0.045 * s, s, 0) for s in range(6)] + [(1.12 + 0.05 * s, s, COUNTED[s]) for s in range(6)]
-    return {"at": (0.012 * wag, 0.03 * hop, 0.060 * hop - 0.018 * dip), "tilt": 0.20 * wag, "nod": -0.16 * hop + 0.12 * dip + track(t, [(0, 0), (1.0, 0), (1.2, 0.13), (1.4, 0.0), (1.58, 0.07), (1.8, 0), (2, 0)]), "yaw": 0.05 * wag, "dial": math.radians(360) * ease(0.1, 1.5, t), "counts": clicks(t, changes), "look": (0, 0.004 * hop)}
+    """Two seconds: it bobs up with a small wag of its head, and all beads go round at once."""
+    hop = math.sin(math.pi * min(1, max(0, (t - 0.10) / 0.62))) if t < 0.72 else 0.35 * math.sin(math.pi * min(1, max(0, (t - 0.72) / 0.45)))
+    wag = math.sin(2 * math.pi * (t - 0.15) / 0.8) * ease(0.1, 0.4, t) * (1 - ease(1.1, 1.8, t))
+    k = ease(0.05, 1.75, t)
+    return {"at": (0, 0, 0.022 * hop), "tilt": 0.085 * wag, "nod": -0.09 * hop + track(t, [(0, 0), (1.05, 0), (1.3, 0.085), (1.55, 0.0), (2, 0)]), "yaw": 0.03 * wag, "look": (0, 0), "turns": [THIRD * n * k * (-1) ** i for i, n in enumerate((3, 3, 4, 2))], "sway": 0, "dial": 2 * math.pi * k, "rise": math.sin(math.pi * k)}
 
 
 MOVES = {"idle": (idle, 8), "talk": (talk, 8), "work": (work, 8), "glad": (glad, 2)}
@@ -815,96 +780,22 @@ def animate(frame):
     scene.frame_start, scene.frame_end = 0, 8 * RATE
 
 
-# ── painting, and the file ──
+# ── the file ──
 
 
-def joined(parts, name):
-    with bpy.context.temp_override(active_object=parts[0], object=parts[0], selected_editable_objects=parts, selected_objects=parts):
-        bpy.ops.object.join()
-    parts[0].name = parts[0].data.name = name
-    return parts[0]
-
-
-def paint(objects):
-    """Gives both meshes their place in one picture, and bakes colour and surface into it."""
-    scene = bpy.context.scene
-    bpy.ops.object.select_all(action="DESELECT")
-    for o in objects:
-        uv = o.data.uv_layers.new(name="bake")
-        o.data.uv_layers.active = uv
-        o.select_set(True)
-    bpy.context.view_layer.objects.active = objects[0]
-    bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.smart_project(angle_limit=math.radians(55), island_margin=0.0)
-    bpy.ops.uv.select_all(action="SELECT")
-    bpy.ops.uv.average_islands_scale()
-    bpy.ops.object.mode_set(mode="OBJECT")
-    # what is lit by itself needs no place; the mask gets more than the rest
-    for o in objects:
-        lit = {i for i, m in enumerate(o.data.materials) if m.name in SHINING}
-        uv = o.data.uv_layers["bake"].data
-        for p in o.data.polygons:
-            if p.material_index in lit:
-                for l in p.loop_indices:
-                    uv[l].uv = (0.5 + (uv[l].uv.x % 1) * 1e-5, 0.5 + (uv[l].uv.y % 1) * 1e-5)
-    bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.select_all(action="SELECT")
-    bpy.ops.uv.pack_islands(rotate=True, margin_method="ADD", margin=0.0015, shape_method="CONCAVE")
-    bpy.ops.object.mode_set(mode="OBJECT")
-    scene.render.engine = "CYCLES"
-    print("baking on:", use_graphics_card())
-    scene.cycles.use_denoising = False
-    done = {}
-    for what, size, samples in (("tone", COLOUR, 32), ("pack", PACK, 32)):
-        image = bpy.data.images.new(what, size, size, float_buffer=True, is_data=True)
-        for m in bpy.data.materials:
-            if not m.node_tree:
-                continue
-            slot = m.node_tree.nodes.get("slot") or m.node_tree.nodes.new("ShaderNodeTexImage")
-            slot.name, slot.image = "slot", image
-            m.node_tree.nodes.active = slot
-        showing(what)
-        scene.cycles.samples = samples
-        scene.render.bake.margin = 6
-        bpy.ops.object.select_all(action="DESELECT")
-        for o in objects:
-            o.select_set(True)
-        bpy.context.view_layer.objects.active = objects[0]
-        bpy.ops.object.bake(type="EMIT", use_clear=True)
-        v = np.clip(np.array(image.pixels[:], np.float32).reshape(-1, 4), 0, 1)
-        if what == "tone":
-            v[:, :3] = np.where(v[:, :3] <= 0.0031308, v[:, :3] * 12.92, 1.055 * np.maximum(v[:, :3], 1e-6) ** (1 / 2.4) - 0.055)
-        v[:, 3] = 1
-        i = bpy.data.images.new("tally_" + what, size, size, is_data=what != "tone")
-        i.pixels.foreach_set(v.ravel())
-        i.pack()
-        done[what] = i
-    m = bpy.data.materials.new("tally")
+def material(picture):
+    a = np.clip(picture.a, 0, 1)
+    i = bpy.data.images.new("tally", SIZE, SIZE, is_data=True)
+    i.pixels.foreach_set(np.stack([a, a, a, np.ones_like(a)], axis=2).astype(np.float32).ravel())
+    i.pack()
+    m = bpy.data.materials.new("voice")
     m.use_nodes = True
     n, l = m.node_tree.nodes, m.node_tree.links
-    shader = n["Principled BSDF"]
     t = n.new("ShaderNodeTexImage")
-    t.image = done["tone"]
-    l.new(t.outputs[0], shader.inputs["Base Color"])
-    t = n.new("ShaderNodeTexImage")
-    t.image = done["pack"]
-    split = n.new("ShaderNodeSeparateColor")
-    l.new(t.outputs[0], split.inputs[0])
-    l.new(split.outputs[1], shader.inputs["Roughness"])
-    l.new(split.outputs[2], shader.inputs["Metallic"])
+    t.image = i
+    l.new(t.outputs[0], n["Principled BSDF"].inputs["Base Color"])
     m.use_backface_culling = True
-    for name in SHINING:
-        bpy.data.materials[name].use_backface_culling = True
-    for o in objects:
-        names = [each.name for each in o.data.materials]
-        used = [n for n in SHINING if n in names]
-        which = [1 + used.index(names[p.material_index]) if names[p.material_index] in used else 0 for p in o.data.polygons]
-        o.data.materials.clear()
-        for each in (m, *(bpy.data.materials[n] for n in used)):
-            o.data.materials.append(each)
-        o.data.polygons.foreach_set("material_index", which)
+    return m
 
 
 def finish(path):
@@ -912,12 +803,10 @@ def finish(path):
     size = int.from_bytes(data[12:16], "little")
     about = json.loads(data[20 : 20 + size])
     for m in about["materials"]:
-        m.pop("extensions", None)
-        if m["name"] in SHINING:
-            m["pbrMetallicRoughness"] = {"metallicFactor": 0, "roughnessFactor": 1} | ({"baseColorFactor": [*VOICE, 1]} if m["name"] == "voice" else {})
-            m["extensions"] = {"KHR_materials_unlit": {}}
-        else:
-            m["occlusionTexture"] = {"index": m["pbrMetallicRoughness"]["metallicRoughnessTexture"]["index"]}
+        m["pbrMetallicRoughness"] = {"baseColorTexture": m["pbrMetallicRoughness"]["baseColorTexture"], "baseColorFactor": [*VOICE, 0.75], "metallicFactor": 0, "roughnessFactor": 1}
+        m["extensions"] = {"KHR_materials_unlit": {}}
+        m["alphaMode"] = "BLEND"
+        m.pop("doubleSided", None)
     about["extensionsUsed"] = ["KHR_materials_unlit"]
     text = json.dumps(about, separators=(",", ":")).encode()
     text += b" " * (-len(text) % 4)
@@ -931,39 +820,21 @@ def finish(path):
 
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    materials()
-    on = mask()
-    blocks = features(on)
-    gimbals()
-    abacus()
-    arm()
-    # the shape keys, written down before the pieces are put together
-    shifts = {k: [] for k in KEYS}
-    counts = 0
-    for o in face:
-        how = next((h for each, h in blocks if each is o), {})
-        for v in o.data.vertices:
-            for k in KEYS:
-                d = how.get(k)
-                shifts[k].append(Vector() if d is None else d(v.co) if callable(d) else d[v.index])
-        counts += len(o.data.vertices)
-    hard, soft = joined(body, "tally"), joined(face, "tally_face")
-    assert len(soft.data.vertices) == counts
-    paint([hard, soft])
-    soft.shape_key_add(name="Basis")
-    for k in KEYS:
-        block = soft.shape_key_add(name=k)
-        for i, d in enumerate(shifts[k]):
-            block.data[i].co = soft.data.vertices[i].co + d
-        block.value = 0
+    head = Head()
+    picture = drawn(head)
+    face, light = Light(), Light()
+    skin(face, head, picture)
+    eyes(face, head)
+    rings(light)
+    beam(light)
+    look = material(picture)
     frame = skeleton()
-    for o in (hard, soft):
+    for o in (face.object("tally_face", look, True), light.object("tally", look)):
         o.parent = frame
         o.modifiers.new("skeleton", "ARMATURE").object = frame
     animate(frame)
-    print(triangles([hard]), "+", triangles([soft]), "triangles")
     out = ROOT / "assets/models/tally.glb"
-    bpy.ops.export_scene.gltf(filepath=str(out), export_format="GLB", export_image_format="JPEG", export_jpeg_quality=82, export_image_quality=82, export_animation_mode="ACTIONS", export_optimize_animation_size=True, export_vertex_color="ACTIVE", export_all_vertex_colors=False, export_morph_normal=False, export_try_sparse_sk=False)
+    bpy.ops.export_scene.gltf(filepath=str(out), export_format="GLB", export_image_format="JPEG", export_jpeg_quality=88, export_image_quality=88, export_animation_mode="ACTIONS", export_optimize_animation_size=True, export_vertex_color="ACTIVE", export_all_vertex_colors=False, export_morph_normal=True, export_try_sparse_sk=False)
     finish(out)
 
 

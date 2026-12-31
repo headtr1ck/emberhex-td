@@ -1,10 +1,12 @@
-"""The command cockpit: consoles round the commander's seat, a holo table with the four powers, and a window over the
-moon's canyons. Tally (`tally.py`) hangs behind the table; on the bridge of the ship above Captain Varga stands there.
+"""The command bridge: ribs and a great window over one's head with the ringed giant and the small moon where our
+turrets stand, rows of consoles, chairs, and in the foreground on the left the projector in which Tally (`tally.py`)
+appears; on the right the holo table with the four powers. On the bridge of the ship Captain Varga stands in its place.
 
     room_command.py [-- quick] [-- view]     quick: a rough bake, to look at; view: paint the window's view anew
 
 Everything that stands still is lit by Cycles and baked as it is seen from the seat. What cannot be seen from there is
 left out of the file. The view through the window is painted by `command_view.py`, the holograms are in `command_holo.py`.
+What lies about are the game's own models, and what the screens show are its icons.
 """
 import json
 import math
@@ -23,14 +25,16 @@ from kit import ROOT, box, cable, rings, triangles, use_graphics_card, wanted
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
-EYE, DOWN = Vector((0, -4.2, 1.72)), -13.0
-NEAR, NEAR_DOWN = Vector((0, -2.42, 1.74)), -10.5
-SEAT = Vector((0, -3.3, 0))  # what the consoles curve round
-TABLE = Vector((0, -1.3, 1.05))
-STAND, HANGS = Vector((0, 0, 0)), Vector((0, 0, 0.05))  # where a person stands, and the floor below Tally
+EYE, DOWN = Vector((0, -4.2, 1.85)), -15.0
+NEAR, NEAR_DOWN, NEAR_LEFT = Vector((-0.05, -3.12, 1.83)), -16.0, 2.5
+TABLE, LARGE = Vector((0.445, 0.30, 0.80)), 0.86  # the holo table, and how large it is beside the one it was drawn as
+STAND = Vector((-0.20, -1.465, 0))  # where a person stands, and the floor below Tally
+PROJECTOR = Vector((-0.20, -1.495, 1.183))  # the lens of the projector
+GLASS = 2.4  # how far to the front the window is
+HOLO = 1.24  # how large the holograms stand on the table
 SECONDS, RATE = 12, 24
 SIZE = 2048
-pieces = []
+pieces, blinking, scanned = [], [], []
 now = {"group": "room", "dense": 1.0, "piece": 0}
 
 
@@ -83,14 +87,14 @@ def light_of(name, colour, power):
 
 
 def materials():
-    stuff("hull", (0.085, 0.105, 0.150), (0.050, 0.062, 0.095), (0.34, 0.36, 0.40), 0.35, 0.46, 5, seams=(0.44, 0.31))
+    stuff("hull", (0.075, 0.095, 0.130), (0.046, 0.060, 0.086), (0.30, 0.34, 0.39), 0.35, 0.46, 5, seams=(0.44, 0.31))
     stuff("rib", (0.115, 0.135, 0.185), (0.070, 0.085, 0.125), (0.42, 0.43, 0.46), 0.4, 0.42, 4)
     stuff("dark", (0.030, 0.034, 0.048), (0.016, 0.019, 0.029), (0.20, 0.21, 0.24), 0.3, 0.42, 8)
     stuff("desk", (0.022, 0.026, 0.044), (0.014, 0.017, 0.030), (0.20, 0.21, 0.25), 0.0, 0.60, 9)
     stuff("steel", (0.42, 0.43, 0.46), (0.28, 0.29, 0.32), (0.75, 0.75, 0.77), 0.9, 0.34, 12)
     stuff("brass", (0.72, 0.47, 0.17), (0.46, 0.28, 0.10), (0.95, 0.74, 0.40), 0.95, 0.30, 14)
     stuff("rubber", (0.016, 0.017, 0.021), (0.028, 0.028, 0.032), None, 0.0, 0.62, 20, relief=0.2)
-    stuff("leather", (0.115, 0.045, 0.026), (0.060, 0.022, 0.014), (0.30, 0.165, 0.10), 0.0, 0.48, 9, relief=0.5, edge=0.02)
+    stuff("leather", (0.235, 0.105, 0.050), (0.150, 0.062, 0.030), (0.42, 0.24, 0.14), 0.0, 0.48, 9, relief=0.5, edge=0.02)
     stuff("white", (0.62, 0.63, 0.62), (0.48, 0.49, 0.50), (0.20, 0.21, 0.23), 0.0, 0.38, 6)
     stuff("yellow", (0.72, 0.36, 0.030), (0.52, 0.24, 0.02), (0.16, 0.16, 0.17), 0.0, 0.45, 8)
     stuff("blue", (0.040, 0.105, 0.235), (0.024, 0.066, 0.160), (0.34, 0.36, 0.40), 0.1, 0.40, 5)
@@ -108,6 +112,7 @@ def materials():
     light_of("green", linear("5dff9a"), 3.0)
     light_of("alarm", linear("ff4a2c"), 4.0)
     light_of("lamp", linear("ffd9a0"), 14.0)
+    light_of("crystal", (1.0, 0.25, 0.03), 5.0)
     off = stuff("glass", (0.006, 0.009, 0.018), (0.010, 0.014, 0.026), None, 0.0, 0.10, 3, dirt=0.1)
     off.b.inputs["Specular IOR Level"].default_value = 0.06
     off.set(rough=0.35)
@@ -117,17 +122,17 @@ def materials():
     which = s.n.new("ShaderNodeUVMap")
     which.uv_map = "screen"
     s.l.new(which.outputs[0], t.inputs[0])
-    s.set(colour=(0.004, 0.006, 0.010), rough=0.12, glow=t.outputs[0], power=1.35)
+    s.set(colour=(0.004, 0.006, 0.010), rough=0.12, glow=t.outputs[0], power=1.6)
 
 
 # ── screens ──
 
-CELLS = (4, 2)
+CELLS = (4, 4)
 CELL = (320, 224)
 
 
 def screens():
-    """Eight pictures side by side: what this station keeps an eye on."""
+    """Sixteen pictures side by side: what this station keeps an eye on."""
     w, h = CELL
     sheet = np.zeros((h * CELLS[1], w * CELLS[0], 3), np.float32)
     y, x = np.mgrid[0:h, 0:w].astype(np.float32)
@@ -243,6 +248,95 @@ def screens():
                 line(p, x0 + i * 11, y0, x0 + i * 11 + 2, y0 + 34, cyan if (r, g) != (2, 3) else gold, 1.6)
             if (r, g) != (2, 3):
                 line(p, x0 - 7, y0 + 5, x0 + 42, y0 + 29, cyan, 1.6)
+    done.append(p)
+    # with the game's own icons: its guns, the four powers, what was seen today, and maps with the way through them
+    def icon(p, name, x0, y0, size, k=1.0, tint=None):
+        i = bpy.data.images.load(str(ROOT / "assets" / f"{name}.png"), check_existing=True)
+        a = np.array(i.pixels[:], np.float32).reshape(i.size[1], i.size[0], 4)
+        step = max(1, i.size[0] // size)
+        n = i.size[0] // step
+        a = a[: n * step, : n * step].reshape(n, step, n, step, 4)
+        cover = a[..., 3:].mean(axis=(1, 3))
+        a = (a[..., :3] * a[..., 3:]).mean(axis=(1, 3)) / np.maximum(cover, 1e-3)
+        a = np.where(a <= 0.04045, a / 12.92, ((np.maximum(a, 0) + 0.055) / 1.055) ** 2.4) if i.colorspace_settings.name == "sRGB" else a
+        x0, y0 = int(x0 - n / 2), int(y0 - n / 2)
+        part = p[y0 : y0 + n, x0 : x0 + n]
+        part[:] = part * (1 - cover) + (a if tint is None else a.max(axis=2, keepdims=True) * tint) * cover * k
+
+    def hexagon(p, cx, cy, r, colour, wide=1.2, k=1.0, fill=0.0):
+        c = [(cx + r * math.cos(math.radians(30 + 60 * i)), cy + r * math.sin(math.radians(30 + 60 * i))) for i in range(6)]
+        if fill:
+            inside = np.ones(x.shape, bool)
+            for i in range(6):
+                a, b = c[i], c[(i + 1) % 6]
+                inside &= (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) > 0
+            p[inside] += colour * fill
+        for i in range(6):
+            line(p, *c[i], *c[(i + 1) % 6], colour, wide, k)
+
+    p = base(cyan)
+    for i, name in enumerate(("pulse", "laser", "mortar", "tesla", "cryo", "railgun", "rockets", "flak")):
+        cx, cy = 48 + 75 * (i % 4), 146 - 84 * (i // 4)
+        hexagon(p, cx, cy, 38, cyan, 1.2, 0.8, 0.05)
+        icon(p, "icons/" + name, cx, cy, 58, 1.25)
+    done.append(p)
+    p = base(cyan)
+    for i, (name, c) in enumerate((("lance", "3fd8ff"), ("stasis", "c8f0ff"), ("surge", "ffc23c"), ("aegis", "9a7bff"))):
+        c = np.array(linear(c), np.float32)
+        cx, cy = 48 + 75 * i, 112
+        hexagon(p, cx, cy, 36, c, 1.6, 1.0, 0.10)
+        icon(p, "ui/" + name, cx, cy, 44, 1.3, c)
+        block(p, cx - 26, 52, cx + 26, 58, c, 0.15)
+        block(p, cx - 26, 52, cx - 26 + 52 * (1.0, 0.6, 0.85, 0.3)[i], 58, c, 0.9)
+    done.append(p)
+    p = base(gold)
+    for i, name in enumerate(("crawler", "skitterer", "shellback", "manta", "titan", "burrower")):
+        cx, cy = 58 + 102 * (i % 3), 150 - 82 * (i // 3)
+        icon(p, "icons/" + name, cx, cy, 66, 1.35)
+        words(p, cx - 26, cy - 44, 1, 54, gold)
+    done.append(p)
+
+    def field(p, cells, way, guns, s, tone):
+        for q, r in cells:
+            cx, cy = w / 2 + s * (q + r / 2), h / 2 - 10 + s * r * 0.866
+            on_way = (q, r) in way
+            hexagon(p, cx, cy, s / 1.732 * 0.92, gold if on_way else tone, 1.0, 0.95 if on_way else 0.45, 0.22 if on_way else 0.03)
+            if (q, r) in guns:
+                icon(p, "icons/" + guns[q, r], cx, cy, 32, 1.3)
+
+    cells = [(q, r) for r in range(-2, 3) for q in range(-5, 6) if abs(q + r / 2) <= 4]
+    way = [(4, -1), (3, -1), (2, 0), (1, 0), (0, 1), (-1, 1), (-2, 1), (-2, 0), (-3, 0), (-4, 1)]
+    p = base(cyan)
+    field(p, cells, way, {(2, -1): "tesla", (1, 1): "pulse", (0, 0): "mortar", (-1, 0): "cryo", (-3, 1): "laser", (3, 0): "railgun", (-4, 1): "reactor", (4, -1): "crawler"}, 34, cyan)
+    done.append(p)
+    p = base(cyan)
+    field(p, cells, [(-4, 2), (-3, 1), (-2, 1), (-1, 0), (0, 0), (1, -1), (2, -1), (3, -2)], {(-2, 2): "rockets", (0, -1): "flak", (1, 0): "tesla", (-1, 1): "pulse", (3, -2): "shellback", (-4, 2): "reactor"}, 34, green)
+    done.append(p)
+    # how much ember there is
+    p = base(gold)
+    icon(p, "ui/ember", 62, 112, 88, 1.5, np.array(linear("ff8a2c"), np.float32))
+    for i in range(6):
+        block(p, 128, 60 + i * 19, 300, 71 + i * 19, gold, 0.10)
+        block(p, 128, 60 + i * 19, 128 + 172 * (0.9, 0.72, 0.8, 0.45, 0.6, 0.35)[i], 71 + i * 19, gold if i != 3 else red, 0.8)
+    done.append(p)
+    # the giant with its ring, and our moon
+    p = base(cyan)
+    cx, cy = 150, 108
+    p += (np.clip(46 - np.hypot(x - cx, y - cy), 0, 1) * (0.25 + 0.2 * np.sin((y - cy) * 0.35)))[..., None] * cyan
+    circle(p, cx, cy, 46, cyan, 1.0, 1.0)
+    d = np.hypot((x - cx) * 0.94 + (y - cy) * 0.34, ((y - cy) * 0.94 - (x - cx) * 0.34) * 3.6)
+    for r0 in (72, 80, 90):
+        p += (np.clip(3.0 - abs(d - r0), 0, 1) * 0.7)[..., None] * cyan
+    circle(p, cx, cy, 104, cyan, 0.8, 0.4)
+    p += (np.clip(7 - np.hypot(x - 238, y - 158), 0, 1))[..., None] * gold
+    words(p, 236, 60, 4, 70, cyan)
+    done.append(p)
+    # what comes in the next wave
+    p = base(gold)
+    for i, name in enumerate(("crawler", "manta", "shellback")):
+        icon(p, "icons/" + name, 34, 166 - 54 * i, 46, 1.3)
+        for k in range(12):
+            block(p, 68 + k * 19, 156 - 54 * i, 82 + k * 19, 176 - 54 * i, red if k < (9, 4, 6)[i] else gold, 0.85 if k < (9, 4, 6)[i] else 0.12)
     done.append(p)
     for i, p in enumerate(done):
         shade = 1 - 0.35 * np.clip(np.hypot((x - w / 2) / w * 1.9, (y - h / 2) / h * 1.9) - 0.6, 0, 1)[..., None]
@@ -402,222 +496,265 @@ def bolts(points, out, r=0.010, material="steel"):
         put(rings([(-0.002, r), (0.007, r), (0.009, r * 0.75)], 6), material, frame(p, Vector(out).orthogonal(), Vector(out).cross(Vector(out).orthogonal())), small=True)
 
 
-POSTS = [((0.88, 1.95, 0.40), (0.67, 1.15, 2.78)), ((2.25, 1.15, 0.43), (1.75, 0.50, 2.78)), ((3.25, -0.55, 0.48), (2.55, -0.75, 2.72)), ((3.55, -2.7, 0.5), (2.8, -2.6, 2.6))]
+def seen(across, down, far):
+    """The place that is seen from the seat at this share of the picture's width and height (on an upright phone), so
+    far to the front."""
+    x, z = (across - 0.5) * 2 * 0.1865, (0.5 - down) * 2 * math.tan(math.radians(22.5))
+    a = math.radians(DOWN)
+    y, z = math.cos(a) - z * math.sin(a), z * math.cos(a) + math.sin(a)
+    return EYE + Vector((x, y, z)) * (far / y)
+
+
+FAR = GLASS - EYE.y
+LEFT = [(-0.05, 0.56), (-0.055, 0.33), (0.045, 0.128)]  # the corners of the great pane, in the picture
+RIGHT = [(1.09, 0.56), (1.10, 0.27), (1.03, 0.062)]
+NEXT = [(2.25, 0.56), (2.27, 0.25), (2.05, -0.008)]  # and of the one beside it, which only a wide screen shows
+
+
+def rib(a, b, wide=0.17, deep=0.24, light=None, towards=(0, -1, 0.1), ends=(1.0, 1.0), count=None):
+    """A strong bar of the frame: with a flange, bolts, and a groove of light if one is asked for."""
+    a, b = Vector(a), Vector(b)
+    along, out, side = beam(a, b, wide, deep, towards, ends=ends)
+    beam(a + out * deep * 0.5, b + out * deep * 0.5, wide * 0.52, 0.05, towards, "blue")
+    long = (b - a).length
+    count = count or max(3, int(long / 0.16))
+    bolts([a + along * long * (k + 0.5) / count + out * (deep * 0.5 - 0.004) + side * s * wide * 0.36 for k in range(count) for s in (-1, 1)], out, 0.0095)
+    for k in range(1, count, 3):
+        put(box((wide * 1.16, 0.055, 0.05), (0, 0, 0), 0.9), "rib", frame(a + along * long * k / count + out * deep * 0.36, side, along))
+    if light:
+        for s, name in light:
+            beam(a + along * 0.10 + out * deep * 0.22 + side * s * (wide * 0.5 + 0.004), b - along * 0.10 + out * deep * 0.22 + side * s * (wide * 0.5 + 0.004), 0.022, 0.012, side * s, name)
+    return along, out, side
 
 
 def window():
-    """Strong ribs that lean in over one's head, and what holds them together."""
+    """The frame of the great window, which goes on over one's head."""
+    left, right, far = ([seen(x, y, FAR) for x, y in row] for row in (LEFT, RIGHT, NEXT))
+    # the two bars at the sides are bent; light runs along the edge of the glass
+    for row, s in ((left, -1), (right, 1)):
+        for a, b in zip(row, row[1:]):
+            _, out, side = rib(a, b, 0.18, 0.26)
+            way = 1 if side.x * -s > 0 else -1
+            beam(a.lerp(b, 0.04) + side * way * 0.098 + out * 0.02, a.lerp(b, 0.96) + side * way * 0.098 + out * 0.02, 0.018, 0.012, side * way, "cyan_dim")
+        put(rings([(-0.15, 0.12), (0.15, 0.12), (0.17, 0.09)], 8), "rib", Matrix.Translation(row[1]) @ Matrix.Rotation(math.pi / 2, 4, "X"))
+    for a, b in zip(far, far[1:]):
+        rib(a, b, 0.18, 0.26)
+    # the bar over it, not level, as we do not sit level either
+    ends = left[2].lerp(right[2], -0.45), right[2].lerp(far[2], 1.25)
+    rib(ends[0], ends[1], 0.19, 0.30, count=34)
+    along = (right[2] - left[2]).normalized()
+    up = Vector((0, -1, 0)).cross(along)
+    up = up if up.z > 0 else -up
+    m = frame(left[2].lerp(right[2], 0.66) + Vector((0, -0.20, -0.02)), along, up)
+    put(box((0.46, 0.15, 0.10), (0, 0, 0), 0.86), "rib", m)
+    put(box((0.52, 0.11, 0.06), (0, 0, -0.03), 0.95), "dark", m)
+    put(box((0.17, 0.034, 0.012), (0, 0, 0.052)), "cyan", m)
+    for s in (-1, 1):
+        for k in range(2):
+            bm = bmesh.new()
+            bm.faces.new([bm.verts.new((s * (0.115 + 0.042 * k + dx), dz, 0.052)) for dx, dz in ((0, -0.032), (0.018, -0.032), (0.034, 0), (0.018, 0.032), (0, 0.032), (0.016, 0))])
+            put(bm, "gold", m, smooth=None)
+    for k, name in ((0.10, "gold"), (0.125, "gold_dim"), (0.36, "cyan"), (0.93, "gold")):
+        put(box((0.06, 0.020, 0.012), (0, 0, 0)), name, frame(left[2].lerp(right[2], k) + Vector((0, -0.176, 0)), along, up))
+    words("KEEPER STATION 01", frame(left[2].lerp(right[2], 0.23) + Vector((0, -0.176, 0.0)), along, up), 0.052)
+    # what goes on from there over our heads
+    roof = [seen(x, y, 4.4) for x, y in ((-0.75, -0.13), (0.10, -0.075), (0.93, -0.085), (1.9, -0.15))]
+    for k, q in ((-0.42, 0), (0.27, 1), (0.80, 2), (1.75, 3)):
+        a = left[2].lerp(right[2], k)
+        rib(a + Vector((0, -0.05, 0.05)), a.lerp(roof[q], 1.15), 0.12, 0.17, count=7)
+        put(box((0.26, 0.20, 0.10), (0, 0, 0), 0.8), "rib", frame(a + Vector((0, -0.13, 0.06)), along, up))
+    for a, b in zip(roof, roof[1:]):
+        rib(a, b, 0.17, 0.22, count=8)
+    # the sill
+    rib(left[0].lerp(right[0], -0.4), right[0].lerp(far[0], 1.2), 0.20, 0.26, count=30)
+
+
+def walls():
+    """Where there is no window. A phone sees next to nothing of it, a wide screen all of it."""
+    chance = random.Random(23)
     for side in (-1, 1):
-        posts = [[Vector((side * x, y, z)) for x, y, z in p] for p in POSTS]
-        for i, (low, high) in enumerate(posts):
-            middle = (low + high) / 2
-            towards = Vector((EYE.x, EYE.y, middle.z)) - middle
-            towards.z = 0
-            along, out, across = beam(low - (high - low) * 0.04, high + (high - low) * 0.22, 0.175, 0.22, towards, ends=(1.15, 0.95))
-            # an inner flange, lighter, with holes and bolts
-            beam(low + out * 0.115, high + (high - low) * 0.20 + out * 0.11, 0.075, 0.06, towards, "blue")
-            long = (high - low).length
-            count = 11
-            for k in range(count):
-                p = low + along * long * (k + 0.5) / count + out * 0.112
-                bolts([p + across * 0.060, p - across * 0.060], out, 0.0100)
-            # light in a groove along the side that looks to the middle
-            inward = across * (-1 if across.x * side > 0 else 1)
-            beam(low + along * 0.25 + out * 0.03 + inward * 0.092, high + out * 0.03 + inward * 0.086, 0.018, 0.010, inward, "cyan" if i == 0 else "cyan_dim")
-            # stiffeners that go out to the glass
-            for k in range(4):
-                p = low.lerp(high, 0.12 + 0.25 * k)
-                put(box((0.23, 0.07, 0.05), (0, 0, 0), 0.9), "rib", frame(p + out * 0.02, across, along))
-        # a gusset in the upper corner of the middle pane, so that the opening has eight corners
-        low, high = posts[0]
-        a, b = low.lerp(high, 0.80), high + Vector((-side * 0.40, -0.02, 0.0))
-        beam(a, b, 0.12, 0.16, (0, -1, -0.2), "orange")
-        beam(a + Vector((0, -0.09, -0.01)), b + Vector((0, -0.09, -0.01)), 0.045, 0.03, (0, -1, -0.2), "rib")
-        bolts([a.lerp(b, k) + Vector((0, -0.088, 0)) for k in (0.12, 0.30, 0.70, 0.88)], (0, -1, -0.2), 0.010)
-        shape = [a, high, b]
-        plate([p + Vector((0, 0.03, 0)) for p in (shape if side < 0 else shape[::-1])], 0.03, "rib")
-        for (a0, a1), (b0, b1) in zip(posts, posts[1:]):
-            face = (Vector((0, -2.5, 1.5)) - (a0 + b1) / 2)
-            beam(a0, b0, 0.16, 0.16, face)
-            beam(a1, b1, 0.15, 0.17, face)
-            beam(a0.lerp(a1, 0.80), b0.lerp(b1, 0.80), 0.05, 0.09, face)
-        a, b = posts[0]
-        c, d = posts[1]
-        beam(a.lerp(b, 0.80), c.lerp(d, 0.52), 0.05, 0.07, (0, -1, 0))
-    for k, wide, deep in ((0, 0.15, 0.18), (1, 0.16, 0.19)):
-        z = POSTS[0][k]
-        beam((-z[0], z[1], z[2]), (z[0], z[1], z[2]), wide, deep, (0, -1, 0.1))
-    # the sill's own lights and words
-    sill = POSTS[0][0]
-    words("KEEPER STATION 01", frame((0, sill[1] - 0.095, sill[2] + 0.01), (1, 0, 0), (0, -0.1, 1)), 0.05)
-    # blind walls where the window ends, and the shell over it
-    for side in (-1, 1):
-        low, high = [Vector((side * x, y, z)) for x, y, z in POSTS[3]]
-        second, top = [Vector((side * x, y, z)) for x, y, z in POSTS[2]]
-        shape = [second, low, high, top]
-        plate(shape if side < 0 else shape[::-1], 0.05, "hull")
-        shape = [low, Vector((side * 3.4, -6.2, 0.4)), Vector((side * 2.7, -6.2, 2.6)), high]
-        plate(shape if side < 0 else shape[::-1], 0.05, "hull")
-        for i in range(3):
-            a, b = [Vector((side * x, y, z)) for x, y, z in (POSTS[i][0], POSTS[i + 1][0])]
-            shape = [Vector((a.x, a.y, 0)), Vector((b.x, b.y, 0)), b, a]
-            plate(shape[::-1] if side > 0 else shape, 0.05, "hull")
-        tops = [Vector((side * x, y, z)) for x, y, z in (p[1] for p in POSTS)]
-        for i in range(3):
-            a, b = tops[i], tops[i + 1]
-            shape = [a, b, Vector((b.x * 0.42, min(b.y, -1.3), 3.02)), Vector((a.x * 0.42, min(a.y, -0.2), 3.02))]
-            plate(shape if side < 0 else shape[::-1], 0.05, "hull")
-    plate([(-0.67, 1.15, 2.78), (0.67, 1.15, 2.78), (0.29, -0.2, 3.02), (-0.29, -0.2, 3.02)][::-1], 0.05, "hull")
-    plate([(-1.4, -0.1, 3.02), (1.4, -0.1, 3.02), (1.4, -6.2, 3.02), (-1.4, -6.2, 3.02)][::-1], 0.05, "hull")
-    plate([(-3.4, -6.1, 0), (3.4, -6.1, 0), (3.4, -6.1, 3.0), (-3.4, -6.1, 3.0)][::-1], 0.05, "hull")
-    # the floor, a grating with light below its edge
-    bm = rings([(-0.06, 3.6), (0.0, 3.6)], 40)
-    put(bm, "dark", Matrix.Translation((0, -2.0, 0)), dense=0.5)
-
-
-def dashboard():
-    """Below the window: a long low desk with its row of lights, that joins the two consoles."""
-    chance = random.Random(31)
-    ends = [(-2.0, 0.55), (-0.85, 1.42), (0.85, 1.42), (2.0, 0.55)]
-    for (ax, ay), (bx, by) in zip(ends, ends[1:]):
-        a, b = Vector((ax, ay, 0)), Vector((bx, by, 0))
-        along = (b - a).normalized()
-        front = along.cross(Vector((0, 0, 1)))
-        long = (b - a).length
-        up = Vector((0, 0, 1))
-
-        def at(k, out, z):
-            return a.lerp(b, k) + front * out + up * z
-
-        plate([at(0, 0.34, 0.50), at(1, 0.34, 0.50), at(1, -0.30, 0.66), at(0, -0.30, 0.66)], 0.04, "desk")
-        plate([at(0, 0.34, 0.0), at(1, 0.34, 0.0), at(1, 0.34, 0.50), at(0, 0.34, 0.50)], 0.04, "hull")
-        plate([at(0, -0.30, 0.62), at(1, -0.30, 0.62), at(1, -0.38, 0.80), at(0, -0.38, 0.80)], 0.05, "dark")
-        beam(at(0, 0.35, 0.50), at(1, 0.35, 0.50), 0.05, 0.05, front, "rubber")
-        beam(at(0, -0.36, 0.805), at(1, -0.36, 0.805), 0.035, 0.05, front, "rib")
-        slope = at(0, -0.30, 0.66) - at(0, 0.34, 0.50)
-        steep = at(0, -0.38, 0.80) - at(0, -0.30, 0.62)
-        n = int(long / 0.052)
+        near = seen(LEFT[1][0] - 0.02, 0.3, FAR).x if side < 0 else seen(NEXT[1][0], 0.3, FAR).x
+        wall = side * 3.35 if side > 0 else -3.0
+        corners = [Vector((near, GLASS - 0.02, -0.6)), Vector((wall, GLASS - 0.4, -0.6)), Vector((wall, GLASS - 0.4, 3.2)), Vector((near, GLASS - 0.02, 3.2))]
+        plate(corners if side > 0 else corners[::-1], 0.05, "hull")
+        corners = [Vector((wall, GLASS - 0.4, -0.6)), Vector((wall * 0.97, -6, -0.6)), Vector((wall * 0.97, -6, 3.2)), Vector((wall, GLASS - 0.4, 3.2))]
+        plate(corners if side > 0 else corners[::-1], 0.05, "hull")
+        # chunky lockers and panels on it, with lamps between them
+        x0, x1 = sorted((near + side * 0.12, wall - side * 0.05))
+        n = max(1, round((x1 - x0) / 0.62))
         for i in range(n):
-            k = (i + 0.5) / n
-            button(frame(at(k, -0.352, 0.745), along, steep), 0.022, chance.choice(["cyan", "cyan_dim", "gold", "gold_dim", "glass", "glass", "green"]))
-            for r in range(3):
-                if chance.random() < 0.8:
-                    p = at(k, -0.18 + 0.15 * r, 0.63 - 0.0375 * r)
-                    if r == 2 and i % 3 == 0:
-                        toggle(frame(p, along, slope), chance)
-                    else:
-                        button(frame(p, along, slope), 0.018, chance.choice(["white", "dark", "glass", "gold_dim", "cyan_dim", "red"]))
+            x = x0 + (x1 - x0) * (i + 0.5) / n
+            wide = (x1 - x0) / n
+            y = GLASS - 0.10 - 0.36 * abs(x - near) / abs(wall - near)
+            face = (0, -1, 0)
+            m = frame((x, y, 0), (1, 0, 0), (0, 0, 1))
+            put(box((wide * 0.90, 0.95, 0.16), (0, 0.55, 0), 0.96), "blue", m)
+            put(box((wide * 0.72, 0.70, 0.05), (0, 0.56, 0.08), 0.9), "hull", m)
+            put(box((wide * 0.10, 0.20, 0.04), (wide * 0.26, 0.56, 0.11)), "gold_dim", m)
+            put(box((wide * 0.92, 0.62, 0.20), (0, 1.46, 0), 0.94), "rib", m)
+            screen(m @ Matrix.Translation((0, 1.47, 0.10)), wide * 0.72, 0.40, chance.choice([8, 10, 11, 14, 5]))
+            put(box((wide * 0.94, 0.09, 0.14), (0, 1.96, 0.02), 0.9), "dark", m)
+            put(box((wide * 0.60, 0.022, 0.02), (0, 1.96, 0.095)), "cyan", m)
+            put(box((wide * 0.90, 0.60, 0.16), (0, 2.42, 0), 0.92), "hull", m)
+            for s in (-1, 1):
+                bolts([m @ Vector((s * wide * 0.40, z, 0.085)) for z in (0.14, 0.96)], face, 0.012)
+            beam((x + wide * 0.5, y - 0.02, -0.5), (x + wide * 0.5, y - 0.02, 3.1), 0.07, 0.14, face)
+            put(box((0.022, 0.30, 0.02), (wide * 0.5, 1.30, 0.10)), "gold", m)
+        for k in range(5):
+            y = 1.5 - 1.05 * k
+            beam((wall - side * 0.05, y, -0.5), (wall - side * 0.10, y, 3.1), 0.16, 0.18, (-side, 0, 0))
+            m = frame((wall - side * 0.04, y - 0.52, 0), (0, side * 1.0, 0) if side < 0 else (0, 1, 0), (0, 0, 1))
+            m = m if (m.to_3x3() @ Vector((0, 0, 1))).x * side < 0 else m @ Matrix.Rotation(math.pi, 4, "Y")
+            put(box((0.80, 0.60, 0.12), (0, 1.42, 0.02), 0.95), "rib", m)
+            screen(m @ Matrix.Translation((0, 1.42, 0.08)), 0.60, 0.40, chance.choice([1, 2, 9, 12, 13, 15]))
+            put(box((0.80, 0.80, 0.14), (0, 0.55, 0), 0.95), "blue", m)
+            put(box((0.50, 0.024, 0.02), (0, 1.90, 0.05)), "cyan", m)
+    bm = bmesh.new()
+    bm.faces.new([bm.verts.new(p) for p in ((-3.4, -6, -0.6), (3.6, -6, -0.6), (3.6, GLASS + 0.1, -0.6), (-3.4, GLASS + 0.1, -0.6))])
+    put(bm, "dark", dense=0.4)
+    a, b = seen(-1.2, -0.13, 4.4).z + 0.10, 3.15
+    bm = bmesh.new()
+    bm.faces.new([bm.verts.new(p) for p in ((-3.4, 0.25, a), (3.6, 0.25, a), (3.6, -6.0, b), (-3.4, -6.0, b))])
+    put(bm, "hull", dense=0.5)
 
 
-PROFILE = [(2.42, 0.10), (2.30, 0.80), (2.335, 0.862), (2.73, 0.968), (2.86, 1.285), (2.80, 1.325), (2.83, 1.362), (3.04, 1.350), (3.10, 1.28), (3.02, 0.0)]
-SKIN = ["hull", "rubber", "desk", "dark", "blue", "blue", "blue", "blue", "hull"]
-START, END = 9.0, 128.0
+def overhead():
+    """What hangs from the ceiling at the upper edge of the picture: a bridge of pipes with a lamp on it."""
+    for (a, b, lamp, where), s in (((seen(-0.55, 0.075, 3.5), seen(0.34, -0.045, 3.5), "cyan", 0.66), 1), ((seen(0.70, -0.045, 3.7), seen(1.60, 0.060, 3.7), "gold", 0.36), -1)):
+        along, out, side = beam(a, b, 0.20, 0.20, (0, -1, -0.35), "rib")
+        up = side if side.z > 0 else -side
+        beam(a + out * 0.10, b + out * 0.10, 0.10, 0.03, out, "blue")
+        n = 9
+        bolts([a.lerp(b, (k + 0.5) / n) + out * 0.101 + up * 0.078 * q for k in range(n) for q in (-1, 1)], out, 0.008)
+        m = frame(a.lerp(b, where) + out * 0.125, along, up)
+        put(box((0.24, 0.13, 0.05), (0, 0, 0), 0.9), "dark", m)
+        put(box((0.19, 0.040, 0.02), (0, 0, 0.026)), lamp, m)
+        for k, (r, name) in enumerate(((0.030, "steel"), (0.024, "dark"), (0.030, "blue"), (0.016, "orange"))):
+            p = up * (0.135 + 0.052 * k) + out * 0.02
+            put(cable([a + p, a.lerp(b, 0.5) + p, b + p], r, 10, 2), name, smooth=True)
+            for q in (0.22, 0.5, 0.78):
+                put(rings([(-0.018, r * 1.35), (0.018, r * 1.35)], 10), "steel", Matrix.Translation(a.lerp(b, q) + p) @ along.to_track_quat("Z", "Y").to_matrix().to_4x4(), smooth=True, small=True)
 
 
-def on(side, turn, segment, k, lift=0.0):
-    """A place on a console: so many degrees round the seat, on this strip of its profile, k of the way up it."""
-    (r0, z0), (r1, z1) = PROFILE[segment], PROFILE[segment + 1]
-    a = math.radians(turn)
-    out = Vector((side * math.sin(a), math.cos(a), 0))
-    right = Vector((math.cos(a), -side * math.sin(a), 0)) if side > 0 else Vector((math.cos(a), math.sin(a), 0))
-    up = out * (r1 - r0) + Vector((0, 0, z1 - z0))
-    p = SEAT + out * (r0 + (r1 - r0) * k) + Vector((0, 0, z0 + (z1 - z0) * k))
-    m = frame(p, right, up)
-    m.translation = p + m.to_3x3() @ Vector((0, 0, lift))
+def chair(at, turn, high=1.0):
+    """A brown chair, worn where people lean."""
+    m = Matrix.Translation(at) @ Matrix.Rotation(math.radians(turn), 4, "Z")
+
+    def cushion(size, where, lean=0.0, round_=0.22):
+        bm = bmesh.new()
+        bmesh.ops.create_cube(bm, size=1)
+        bmesh.ops.bevel(bm, geom=bm.edges, offset=round_, segments=3, profile=0.6, affect="EDGES")
+        bm.transform(Matrix.Translation(where) @ Matrix.Rotation(math.radians(lean), 4, "X") @ Matrix.Diagonal((*size, 1)))
+        put(bm, "leather", m, smooth=True, dense=0.9)
+
+    put(rings([(0, 0.24), (0.03, 0.24), (0.05, 0.05), (0.40, 0.045)], 12), "steel", m, smooth=True)
+    cushion((0.46, 0.46, 0.11), (0, 0, 0.46))
+    cushion((0.44, 0.10, 0.36 * high), (0, -0.24, 0.72 + 0.03 * high), 8)
+    cushion((0.34, 0.09, 0.15), (0, -0.285, 0.99 + 0.16 * (high - 0.8)), 10)
+    put(box((0.10, 0.04, 0.55), (0, -0.30, 0.66)), "dark", m @ Matrix.Rotation(0.03, 4, "X"))
+    for s in (-1, 1):
+        put(box((0.055, 0.30, 0.035), (s * 0.27, -0.02, 0.68), 0.9), "dark", m)
+        put(box((0.03, 0.03, 0.20), (s * 0.27, -0.10, 0.58)), "steel", m)
+
+
+SHAPE = [(0.02, 0.0), (0.0, 0.60), (-0.02, 0.63), (-0.02, 0.665), (0.02, 0.680), (0.34, 0.735), (0.40, 0.750), (0.505, 1.085), (0.53, 1.110), (0.64, 1.110), (0.70, 1.06), (0.70, 0.0)]
+
+
+def station(at, turn, wide, which, base=0.0, chance=None, scan=False):
+    """A desk with a large screen that leans back, keys before it, and lamps: its user sits on the side of -y."""
+    m = Matrix.Translation(Vector((at[0], at[1], base))) @ Matrix.Rotation(math.radians(turn), 4, "Z")
+    skins = ["hull", "rubber", "dark", "rib", "desk", "rib", "rib", "rib", "blue", "rib", "hull"]
+    for (a, b), material in zip(zip(SHAPE, SHAPE[1:]), skins):
+        bm = bmesh.new()
+        bm.faces.new([bm.verts.new((x, y, z)) for x, (y, z) in ((-wide / 2, a), (wide / 2, a), (wide / 2, b), (-wide / 2, b))])
+        put(bm, material, m, smooth=None)
+    for s in (-1, 1):
+        # a cheek at each end, chunky, with a line of light
+        bm = bmesh.new()
+        f = bm.faces.new([bm.verts.new((s * wide / 2, y + (0.0 if y > 0.3 else -0.015), z + (0.025 if z > 0.1 else 0))) for y, z in SHAPE])
+        solid = bmesh.ops.extrude_face_region(bm, geom=[f])
+        bmesh.ops.translate(bm, vec=(s * 0.045, 0, 0), verts=[v for v in solid["geom"] if isinstance(v, bmesh.types.BMVert)])
+        put(bm, "rib", m)
+        put(box((0.012, 0.012, 0.30), (s * (wide / 2 + 0.022), 0.432, 0.92)), "gold_dim" if s < 0 else "cyan_dim", m @ Matrix.Translation((0, 0.432, 0.92)) @ Matrix.Rotation(math.radians(-17.4), 4, "X") @ Matrix.Translation((0, -0.450, -0.92)))
+    up = Vector((0, 0.105, 0.335))
+    slope = m.to_3x3().to_4x4()
+
+    def on_screen(x, k, lift=0.0):
+        q = frame(Vector((x, 0.40, 0.750)) + up * k, (1, 0, 0), up)
+        q.translation = q.translation + q.to_3x3() @ Vector((0, 0, lift))
+        return m @ q
+
+    def on_desk(x, k, lift=0.0):
+        q = frame(Vector((x, 0.02 + 0.32 * k, 0.680 + 0.055 * k)), (1, 0, 0), (0, 0.32, 0.055))
+        q.translation = q.translation + q.to_3x3() @ Vector((0, 0, lift))
+        return m @ q
+
+    del slope
+    n = len(which)
+    each = (wide - 0.06) / n
+    for i, cell in enumerate(which):
+        x = (i - (n - 1) / 2) * each
+        size = min(each - 0.05, 0.42)
+        put(box((size + 0.05, 0.31, 0.018), (0, 0, 0.006), 0.97), "dark", on_screen(x, 0.53))
+        screen(on_screen(x, 0.55, 0.012), size, 0.255, cell)
+        if scan and i == 0:
+            scanned.append((on_screen(x, 0.55, 0.012), size, 0.255))
+        for k in range(5):
+            q = on_screen(x + (k - 2) * 0.024, 0.075, 0.014)
+            button(q, 0.013, chance.choice(["gold", "cyan", "gold_dim", "glass", "green"]), 0.005)
+            if k == 1:
+                blinking.append(q)
+    # keys, in the middle of the desk, and lit fields beside them
+    put(box((0.30, 0.15, 0.012), (0, 0, 0.003), 0.97), "dark", on_desk(0, 0.46))
+    for r in range(4):
+        for c in range(10):
+            lit = chance.random()
+            button(on_desk(0, 0.46, 0.009) @ Matrix.Translation(((c - 4.5) * 0.0285, (r - 1.5) * 0.0320, 0)), 0.0235, "cyan_dim" if lit < 0.10 else "gold_dim" if lit < 0.15 else "white" if lit < 0.42 else "blue", 0.007)
+    x = 0.185
+    while x < wide / 2 - 0.05:
+        for s in (-1, 1):
+            kind = chance.choice(["lit", "lit", "lever", "knobs", "gold"])
+            if kind in ("lit", "gold"):
+                for r in range(4):
+                    for c in range(2):
+                        q = on_desk(s * (x + 0.036 * c), 0.20 + 0.19 * r, 0.002)
+                        button(q, 0.030, chance.choice(["cyan", "cyan_dim", "cyan_dim", "cyan"]) if kind == "lit" else chance.choice(["gold", "gold_dim", "glass"]), 0.006)
+                        if chance.random() < 0.12:
+                            blinking.append(q)
+            elif kind == "lever":
+                lever(on_desk(s * (x + 0.02), 0.5), chance, chance.choice(["yellow", "white", "red"]))
+            else:
+                for r in range(3):
+                    knob(on_desk(s * (x + 0.018), 0.22 + 0.27 * r), 0.016)
+        x += 0.095
+    for k in range(int(wide / 0.07)):
+        x = -wide / 2 + 0.05 + 0.07 * k
+        put(box((0.040, 0.010, 0.012), (0, 0, 0)), chance.choice(["gold", "gold_dim", "cyan_dim", "glass"]), m @ frame((x, -0.021, 0.648), (1, 0, 0), (0, 0, 1)))
     return m
+
+
+LEDGE = 1.110  # how high the top of such a desk is
 
 
 def consoles():
     chance = random.Random(11)
-    steps = 34
-    for side in (-1, 1):
-        turns = [START + (END - START) * i / steps for i in range(steps + 1)]
-        spots = [[SEAT + Vector((side * math.sin(math.radians(a)) * r, math.cos(math.radians(a)) * r, z)) for a in turns] for r, z in PROFILE]
-        for s, material in enumerate(SKIN):
-            bm = bmesh.new()
-            low, high = ([bm.verts.new(p) for p in spots[s + k]] for k in (0, 1))
-            for i in range(steps):
-                f = (low[i], low[i + 1], high[i + 1], high[i])
-                bm.faces.new(f if side > 0 else f[::-1])
-            o = put(bm, material, smooth=None)
-            for each in o.data.polygons:
-                each.use_smooth = True
-        # its cut end, towards the middle: a cheek of metal with a light in it
-        bm = bmesh.new()
-        shape = [row[0] for row in spots]
-        inward = Vector((-side * math.cos(math.radians(START)), math.sin(math.radians(START)), 0))
-        f = bm.faces.new([bm.verts.new(p) for p in shape])
-        solid = bmesh.ops.extrude_face_region(bm, geom=[f])
-        bmesh.ops.translate(bm, vec=inward * 0.035, verts=[v for v in solid["geom"] if isinstance(v, bmesh.types.BMVert)])
-        put(bm, "orange")
-        bolts([SEAT + Vector((side * math.sin(math.radians(START)) * r, math.cos(math.radians(START)) * r, z)) + inward * 0.036 for r, z in ((2.90, 1.25), (2.97, 1.25), (2.78, 0.96), (2.97, 0.6))], inward, 0.010)
-
-        # the upright: screens between columns of small things
-        slots = [(9.9, 16.6, 0 if side < 0 else 1), (19.4, 26.6, 4 if side < 0 else 2), (29.4, 37.4, 3 if side < 0 else 7), (41, 48, 6), (52, 60, 5 if side < 0 else 0), (64, 72, 2), (77, 85, 1 if side < 0 else 3), (90, 98, 6)]
-        reach = math.hypot(PROFILE[4][0] - PROFILE[3][0], PROFILE[4][1] - PROFILE[3][1])
-        for i, (a, b, which) in enumerate(slots):
-            wide = math.radians(b - a) * 2.79
-            put(box((wide + 0.05, reach * 0.94, 0.016), (0, 0, 0.004), 0.97), "rib", on(side, (a + b) / 2, 3, 0.5))
-            screen(on(side, (a + b) / 2, 3, 0.53, 0.012), wide, reach * 0.70, which)
-            for k in range(3):
-                button(on(side, a + (b - a) * (0.2 + 0.12 * k), 3, 0.095, 0.012), 0.012, chance.choice(["gold", "cyan", "alarm" if i == 3 else "gold", "glass"]))
-            words(["RIVER", "REACTOR", "GUNS", "ORBIT", "COUNT", "DRILL", "LOG", "TALLY"][{0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7}[which]], on(side, a + (b - a) * 0.76, 3, 0.095, 0.012), 0.020)
-            gap = b + 1.4
-            for k in range(6):
-                spot = on(side, gap, 3, 0.12 + 0.15 * k)
-                if k % 3 == 1:
-                    knob(spot, 0.012)
-                elif k % 3 == 2:
-                    toggle(spot, chance)
-                else:
-                    button(spot, 0.018, chance.choice(["cyan", "gold", "gold_dim", "cyan_dim", "white"]))
-        # the desk: keys in rows, levers, slides
-        turn = 10.5
-        while turn < 112:
-            kind = chance.choice(["keys", "keys", "levers", "switches", "knobs", "pad"])
-            if turn < 12:
-                kind = "keys" if side < 0 else "switches"
-            if kind == "keys":
-                put(box((0.27, 0.15, 0.010), (0, 0, 0.002), 0.98), "dark", on(side, turn + 2.6, 2, 0.56))
-                for r in range(5):
-                    for c in range(9):
-                        lit = chance.random()
-                        m = on(side, turn + 2.6, 2, 0.56) @ Matrix.Translation(((c - 4) * 0.0285, (r - 2) * 0.0275, 0.007))
-                        button(m, 0.0225, "gold_dim" if lit < 0.05 else "cyan_dim" if lit < 0.12 else "red" if lit < 0.14 else "white" if lit < 0.55 else "desk", 0.007)
-                turn += 6.8
-            elif kind == "levers":
-                for c in range(4):
-                    lever(on(side, turn + 0.9 + c * 1.2, 2, 0.5), chance, ["yellow", "white", "red", "white"][c])
-                turn += 6.0
-            elif kind == "switches":
-                put(box((0.20, 0.17, 0.008), (0, 0, 0.002), 0.98), "rib", on(side, turn + 2.2, 2, 0.54))
-                for r in range(3):
-                    for c in range(5):
-                        m = on(side, turn + 2.2, 2, 0.54) @ Matrix.Translation(((c - 2) * 0.037, (r - 1) * 0.054, 0.006))
-                        toggle(m, chance)
-                        button(m @ Matrix.Translation((0, 0.022, 0)), 0.008, chance.choice(["gold", "cyan", "glass", "glass", "green"]), 0.003)
-                turn += 5.6
-            elif kind == "knobs":
-                for r in range(2):
-                    for c in range(3):
-                        knob(on(side, turn + 0.9 + c * 1.35, 2, 0.34 + 0.3 * r), 0.017)
-                turn += 4.6
-            else:
-                screen(on(side, turn + 2.0, 2, 0.55, 0.002), 0.17, 0.13, chance.choice([3, 5, 6, 7]))
-                turn += 5.2
-        # a warm strip under the hood that lights the upright, cool light where the desk ends
-        for i in range(steps):
-            a, b = turns[i] + 0.25, turns[i + 1] - 0.25
-            p, q = on(side, a, 4, 0.35).translation, on(side, b, 4, 0.35).translation
-            down = Vector((0, 0, -0.012))
-            if i % 4 != 3:
-                beam(p + down, q + down, 0.010, 0.008, (0, 0, -1), "gold_dim" if i % 8 < 4 else "cyan_dim")
-        words("HANDS OFF. TALLY IS COUNTING." if side > 0 else "MIND THE EDGE", on(side, 22 if side > 0 else 20, 2, 0.06, 0.0), 0.022)
+    # the row before the window, a step lower; the ones beside it only on wide screens
+    row = [(-2.35, 0.92, 24, (15, 11)), (-1.42, 1.22, 10, (8, 14)), (-0.44, 1.36, 3, (12, 3)), (0.54, 1.36, -3, (11, 9)), (1.52, 1.22, -10, (10, 13)), (2.45, 0.92, -24, (8, 1))]
+    for i, (x, y, turn, which) in enumerate(row):
+        station((x, y), turn, 0.90, which, -0.33, chance, scan=i in (3, 4))
+    for x, y, turn in ((-1.30, 0.52, 14), (-0.02, 0.62, -22), (1.33, 0.40, -26), (2.10, 0.30, 12), (-2.05, 0.35, 30)):
+        chair((x, y, -0.36), turn, 1.15)
+    # one nearer on each side, turned to the seat
+    global DESK
+    DESK = station((-0.93, -0.72), 21, 0.84, (9, 11), 0.075, chance, scan=True)
+    station((1.95, -0.75), -27, 0.90, (13, 12), 0.0, chance)
+    chair((-1.35, -1.55, 0.0), 40, 1.0)
+    chair((1.55, -1.45, 0.0), -35, 1.0)
 
 
 def table():
     """The round table the holograms stand on."""
-    at = Matrix.Translation((TABLE.x, TABLE.y, TABLE.z - 1.0))
+    at = Matrix.Translation(TABLE) @ Matrix.Scale(LARGE, 4) @ Matrix.Translation((0, 0, -1))
     put(rings([(0.0, 0.36), (0.05, 0.36), (0.09, 0.28), (0.40, 0.19), (0.62, 0.21), (0.80, 0.33), (0.86, 0.43)], 24), "hull", at, smooth=True)
     for i in range(6):
         a = math.radians(60 * i)
@@ -657,104 +794,113 @@ def table():
         put(box((0.030, 0.006, 0.014), (0, 0.366, 1.006)), "cyan", a @ Matrix.Rotation(0.0, 4, "X"))
 
 
-def overhead():
-    """Panels over one's head, full of switches, and the cables that hang from them."""
-    chance = random.Random(17)
-    a, b = Vector((0, -1.62, 2.110)), Vector((0, -2.62, 2.32))
-    up = a - b
-
-    def at(x, k, lift=0.0):
-        m = frame(b.lerp(a, k) + Vector((x, 0, 0)), (1, 0, 0), up)
-        m = m @ Matrix.Rotation(math.pi, 4, "Y") if m.to_3x3() @ Vector((0, 0, 1)) @ Vector((0, 0, 1)) > 0 else m
-        m.translation = m.translation + m.to_3x3() @ Vector((0, 0, lift))
-        return m
-
-    for i in range(5):
-        x = (i - 2) * 0.53
-        p = [Vector((x + s * 0.255, *(q.yz))) for q, s in ((a, -1), (a, 1), (b, 1), (b, -1))]
-        plate(p[::-1] if (p[1] - p[0]).cross(p[2] - p[0]).z > 0 else p, 0.05, "dark")
-        for k in range(9):
-            for c in range(8):
-                xx = x + (c - 3.5) * 0.056
-                m = at(xx, 0.07 + 0.105 * k)
-                kind = (k + i) % 4
-                if chance.random() < 0.12:
-                    continue
-                if kind == 0:
-                    toggle(m, chance)
-                elif kind == 1:
-                    button(m, 0.026, chance.choice(["cyan", "gold", "gold_dim", "cyan_dim", "glass", "white", "green"]))
-                elif kind == 2:
-                    button(m, 0.020, chance.choice(["white", "desk", "red", "yellow", "white"]))
-                elif c % 2 == 0:
-                    knob(m, 0.014)
-    # the edge one looks at: a thick lip with a row of lamps
-    beam((-1.42, a.y + 0.05, a.z + 0.03), (1.42, a.y + 0.05, a.z + 0.03), 0.11, 0.10, (0, -1, 0))
-    lip = [(x * 0.105 - 1.31) for x in range(26)]
-    for i, x in enumerate(lip):
-        m = frame((x, a.y - 0.002, a.z + 0.030), (1, 0, 0), (0, 0, 1))
-        if i % 5 == 2:
-            continue
-        button(m, 0.028 if i % 5 == 0 else 0.018, chance.choice(["gold", "cyan", "gold_dim", "cyan_dim", "cyan"]))
-    front = a.y - 0.0012
-    words("WATCH YOUR HEAD", frame((0, front, a.z + 0.004), (1, 0, 0), (0, 0, 1)), 0.030)
-    for side in (-1, 1):
-        for i in range(7):
-            x = side * (0.20 + 0.028 * i)
-            bm = bmesh.new()
-            bm.faces.new([bm.verts.new((x + dx, front, a.z + 0.004 + dz)) for dx, dz in ((-0.013, -0.014), (0.001, -0.014), (0.013, 0.014), (-0.001, 0.014))])
-            put(bm, "yellow", smooth=None)
-        bolts([(side * x, a.y, a.z + 0.004) for x in (0.155, 0.41, 0.47, 0.53)], (0, -1, 0), 0.008)
-    words("AIR", frame((-1.31 + 0.105 * 12, a.y - 0.002, a.z + 0.03), (1, 0, 0), (0, 0, 1)), 0.035)
-    for side in (-1, 1):
-        beam((side * 1.36, a.y, a.z + 0.06), (side * 1.55, 0.6, 2.84), 0.09, 0.09, (0, 0, -1))
-        beam((side * 0.62, a.y + 0.05, a.z + 0.07), (side * 0.60, 0.9, 2.86), 0.06, 0.08, (0, 0, -1))
-        # cables, each hanging as it likes
-        for n in range(6):
-            p = Vector((side * chance.uniform(0.40, 0.80), a.y + 0.10, a.z + 0.05))
-            q = Vector((side * chance.uniform(0.56, 1.05), chance.uniform(0.3, 1.0), 2.84))
-            sag = chance.uniform(0.10, 0.34)
-            way = [p.lerp(q, k / 8) - Vector((0, 0, sag * 4 * (k / 8) * (1 - k / 8))) for k in range(9)]
-            r = chance.choice([0.007, 0.010, 0.014])
-            put(cable(way, r, 7, 3), chance.choice(["rubber", "rubber", "dark", "yellow", "red"]) if r < 0.012 else "rubber", smooth=True)
-        # a rail to hold on to, that comes down to the console in front of the ribs, with a grip and a line of light
-        way = [(0.45, -1.60, 2.20), (0.475, -1.50, 2.02), (0.525, -1.28, 1.84), (0.585, -0.98, 1.62), (0.63, -0.70, 1.42), (0.64, -0.60, 1.30)]
-        way = [Vector((side * x, y, z)) for x, y, z in way]
-        put(cable(way, 0.026, 10, 6), "dark", smooth=True, dense=1.2)
-        put(cable([p + Vector((-side * 0.026, -0.012, 0)) for p in way], 0.0050, 6, 6), "cyan", smooth=True)
-        put(cable([way[2].lerp(way[3], k) for k in (0.0, 0.25, 0.5, 0.75, 1.0)], 0.0335, 12, 3), "orange", smooth=True, dense=1.2)
-        for q in (way[1], way[2].lerp(way[3], -0.10), way[3].lerp(way[4], 0.10), way[4]):
-            along = (way[3] - way[2]).normalized()
-            put(rings([(-0.014, 0.036), (0.014, 0.036)], 12), "steel", Matrix.Translation(q) @ along.to_track_quat("Z", "Y").to_matrix().to_4x4(), smooth=True, small=True)
-        # a small screen that hangs from the lip and is turned to the seat
-        spot = Vector((side * 0.585, -1.42, 1.955))
-        back = (EYE - spot).normalized()
-        right = Vector((0, 0, 1)).cross(back).normalized()
-        m = frame(spot, right, back.cross(right))
-        put(box((0.30, 0.205, 0.05), (0, 0, -0.027), 1.0), "blue", m)
-        put(box((0.27, 0.030, 0.030), (0, 0.115, -0.03)), "orange", m)
-        screen(m, 0.245, 0.150, 3 if side < 0 else 4)
-        for k in range(4):
-            button(m @ Matrix.Translation(((k - 1.5) * 0.022, -0.088, 0)), 0.012, ["gold", "cyan", "glass", "alarm"][k], 0.006)
-        beam(spot - back * 0.05, (side * 0.62, -1.55, 2.24), 0.035, 0.035, (0, -1, 0), "steel")
-        # small lamps on the lip that light the consoles
-        put(rings([(0, 0.035), (0.05, 0.028), (0.075, 0.012)], 14), "rib", Matrix.Translation((side * 0.98, a.y + 0.02, a.z - 0.075)), smooth=True)
-        put(rings([(-0.004, 0.028), (0.002, 0.028)], 14), "lamp", Matrix.Translation((side * 0.98, a.y + 0.02, a.z - 0.075)))
-
-
 def seat():
-    """The two armrests of the seat one sits in, worn through where the hands lie."""
-    for side in (-1, 1):
-        x = side * 0.40
-        put(rings([(0, 0.07), (0.62, 0.05)], 10), "rib", Matrix.Translation((x, -3.75, 0.4)), smooth=True)
-        put(box((0.12, 0.62, 0.05), (x, -3.68, 1.055)), "dark")
-        bm = bmesh.new()
-        bmesh.ops.create_cube(bm, size=1)
-        bmesh.ops.bevel(bm, geom=bm.edges, offset=0.18, segments=3, profile=0.7, affect="EDGES")
-        bm.transform(Matrix.Translation((x, -3.70, 1.105)) @ Matrix.Diagonal((0.125, 0.60, 0.065, 1)))
-        put(bm, "leather", smooth=True, dense=0.8)
-        put(box((0.10, 0.10, 0.03), (x, -3.36, 1.10)), "rib")
-        put(rings([(0, 0.024), (0.014, 0.022), (0.02, 0.012)], 14), "gold_dim" if side > 0 else "cyan_dim", Matrix.Translation((x, -3.36, 1.115)), smooth=True)
+    """The edge of one's own desk, at the lower edge of the picture."""
+    chance = random.Random(41)
+    m = Matrix.Translation((0.12, -2.98, 1.06)) @ Matrix.Rotation(math.radians(9), 4, "Z")
+    low, high = Vector((0, -0.42, -0.06)), Vector((0, 0.42, 0.11))
+    plate([m @ Vector(p) for p in ((-0.85, *low.yz), (0.95, *low.yz), (0.95, *high.yz), (-0.85, *high.yz))], 0.05, "desk")
+    plate([m @ Vector(p) for p in ((0.95, 0.44, 0.10), (-0.85, 0.44, 0.10), (-0.85, 0.52, -0.6), (0.95, 0.52, -0.6))], 0.04, "hull")
+    beam(m @ Vector((-0.87, 0.43, 0.115)), m @ Vector((0.97, 0.43, 0.115)), 0.06, 0.05, (0, 0, 1), "rib")
+
+    def on_it(x, k, lift=0.0):
+        q = frame(low.lerp(high, k) + Vector((x, 0, 0)), (1, 0, 0), high - low)
+        q.translation = q.translation + q.to_3x3() @ Vector((0, 0, lift))
+        return m @ q
+
+    screen(on_it(-0.06, 0.55), 0.62, 0.44, 11)
+    screen(on_it(0.50, 0.66), 0.34, 0.24, 9)
+    for i in range(4):
+        lever(on_it(-0.62 + 0.055 * i, 0.72), chance, ["yellow", "white", "red", "white"][i])
+    for r in range(3):
+        for c in range(6):
+            button(on_it(-0.66 + 0.042 * c, 0.34 + 0.055 * r), 0.034, chance.choice(["cyan_dim", "cyan", "gold_dim", "gold", "white", "blue"]))
+            button(on_it(0.38 + 0.042 * c, 0.26 + 0.055 * r), 0.034, chance.choice(["cyan_dim", "white", "gold_dim", "blue", "blue"]))
+    # a heavy cheek on its right side
+    put(box((0.16, 0.80, 0.26), (0.80, 0.02, 0.08), 0.8), "rib", m)
+    put(box((0.10, 0.62, 0.05), (0.80, 0.02, 0.22), 0.9), "leather", m)
+    put(box((0.012, 0.60, 0.012), (0.715, 0.02, 0.15)), "gold", m)
+
+
+def ours(name, at, only=None, dense=1.3):
+    """One of the game's own models, as it is at first, set down in the room. `only`: just this one of its meshes."""
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=str(ROOT / "assets/models" / f"{name}.glb"))
+    new = [o for o in bpy.data.objects if o not in before]
+    bpy.context.view_layer.update()
+
+    def later(o):
+        while o:
+            if any(w in o.name for w in ("level_", "form_", "path_", "end_")) or o.name.startswith("Icosphere"):
+                return True
+            o = o.parent
+        return False
+
+    for o in new:
+        if o.type != "MESH" or later(o) or (only and o.name.split(".")[0] != only):
+            continue
+        mesh = o.data.copy()
+        mesh.transform(at @ o.matrix_world)
+        for i, layer in enumerate(list(mesh.uv_layers)):
+            layer.name = "ours" if i == 0 else f"spare_{i}"
+        for m in mesh.materials:
+            # (their pictures have to find their own places again when all is one mesh)
+            n, l = m.node_tree.nodes, m.node_tree.links
+            for t in [t for t in n if t.type in ("TEX_IMAGE", "NORMAL_MAP")]:
+                if t.type == "NORMAL_MAP":
+                    t.uv_map = "ours"
+                elif not t.inputs[0].links:
+                    where = n.new("ShaderNodeUVMap")
+                    where.uv_map = "ours"
+                    l.new(where.outputs[0], t.inputs[0])
+                else:
+                    for q in n:
+                        if q.type == "UVMAP":
+                            q.uv_map = "ours"
+        k = len(mesh.polygons)
+        mesh.attributes.new("dense", "FLOAT", "FACE").data.foreach_set("value", [dense] * k)
+        mesh.attributes.new("only", "INT", "FACE").data.foreach_set("value", [("room", "only_station", "only_ship").index(now["group"])] * k)
+        now["piece"] += 1
+        mesh.attributes.new("small", "INT", "FACE").data.foreach_set("value", [now["piece"]] * k)
+        q = bpy.data.objects.new(name, mesh)
+        bpy.context.scene.collection.objects.link(q)
+        pieces.append(q)
+    for o in new:
+        bpy.data.objects.remove(o)
+
+
+def crystal(at, high, seed):
+    """Ember as it grows on the moon: five-sided splinters that glow."""
+    chance = random.Random(seed)
+    for i in range(5):
+        a, lean = 2.4 * i, 0.0 if i == 0 else chance.uniform(0.3, 0.65)
+        tall = high * (1.0 if i == 0 else chance.uniform(0.40, 0.70))
+        m = at @ Matrix.Rotation(a, 4, "Z") @ Matrix.Translation((0.0 if i == 0 else high * 0.16, 0, 0)) @ Matrix.Rotation(lean, 4, "Y")
+        put(rings([(-0.004, tall * 0.13), (tall * 0.66, tall * 0.17), (tall, 0.001)], 5), "crystal", m, small=True)
+
+
+def things():
+    """What lies about: on a desk a drone in its cradle and the empty husk of a crawler, on the table's rim a mine that
+    holds down papers, and a piece of ember."""
+    top = DESK @ Matrix.Translation((0, 0.585, LEDGE + 0.002))
+    m = top @ Matrix.Translation((0.255, 0, 0))
+    put(rings([(0, 0.075), (0.012, 0.075), (0.020, 0.060)], 8), "dark", m)
+    put(rings([(0.020, 0.052), (0.026, 0.052)], 24), "cyan", m)
+    for s in (-1, 1):
+        put(cable([(s * 0.045, 0, 0.012), (s * 0.075, 0, 0.045), (s * 0.060, 0, 0.078)], 0.007, 8, 4), "steel", m, smooth=True)
+    ours("drone", m @ Matrix.Translation((0, 0, 0.082)) @ Matrix.Rotation(math.radians(205), 4, "Z") @ Matrix.Rotation(math.radians(-10), 4, "X") @ Matrix.Scale(0.86, 4))
+    ours("shells", top @ Matrix.Translation((-0.13, 0.0, 0.0)) @ Matrix.Rotation(math.radians(150), 4, "Z") @ Matrix.Scale(0.36, 4), "crawler")
+
+    def on_rim(turn, r=0.462):
+        return Matrix.Translation(TABLE + Vector((0, 0, -0.003))) @ Matrix.Rotation(math.radians(turn), 4, "Z") @ Matrix.Translation((0, r * LARGE, 0))
+
+    m = on_rim(142)
+    for i, (turn, x) in enumerate(((14, 0.0), (-9, 0.012), (31, -0.006))):
+        put(box((0.115, 0.080, 0.0008), (x, 0, 0.001 + 0.0012 * i)), "paper", m @ Matrix.Rotation(math.radians(turn), 4, "Z"), dense=1.5)
+    for i in range(4):
+        put(box((0.070 - 0.012 * (i % 2), 0.0022, 0.0004), (-0.012, 0.028 - 0.010 * i, 0.0046)), "ink", m @ Matrix.Rotation(math.radians(31), 4, "Z"), small=True)
+    ours("mine", m @ Matrix.Translation((0.012, -0.004, 0.0045)) @ Matrix.Scale(0.52, 4))
+    crystal(on_rim(-140, 0.455), 0.105, 4)
 
 
 def mug(at, marks, glaze="white"):
@@ -799,30 +945,53 @@ def note(at, lines, turn=0.0):
 
 
 def of_the_station():
-    """What there is only in the station, where Tally is."""
+    """What there is only in the station: the projector Tally appears in, a mug with its count, a plant, a note."""
     now["group"] = "only_station"
-    # where Tally hangs from
-    put(rings([(0, 0.20), (0.05, 0.20), (0.07, 0.17), (0.10, 0.17)], 6), "rib", Matrix.Translation((0, 0.32, 2.85)))
-    put(rings([(0, 0.135), (0.02, 0.135)], 24), "brass", Matrix.Translation((0, 0.32, 2.835)), smooth=True)
-    beam((-0.72, 0.32, 2.94), (0.72, 0.32, 2.94), 0.16, 0.10, (0, 0, -1), "dark")
-    m = Matrix.Translation((TABLE.x, TABLE.y, TABLE.z - 0.0035)) @ Matrix.Rotation(math.radians(38), 4, "Z") @ Matrix.Translation((0, 0.468, 0))
-    mug(m @ Matrix.Rotation(math.radians(-60), 4, "Z"), True)
-    plant(Matrix.Translation(on(-1, 10.3, 6, 0.30).translation))
-    note(on(1, 11.6, 3, 0.80, 0.030), ["4012", "+ 1"], 0.12)
+    at = Matrix.Translation((PROJECTOR.x, PROJECTOR.y, PROJECTOR.z - 1.0)) @ Matrix.Rotation(math.radians(22.5), 4, "Z")
+    put(rings([(-1.2, 0.26), (-0.12, 0.26), (-0.08, 0.17), (0.66, 0.17), (0.80, 0.215), (0.835, 0.236)], 8), "hull", at)
+    put(rings([(0.835, 0.236), (0.850, 0.252), (0.955, 0.252), (0.985, 0.236)], 8), "rib", at)
+    bm = bmesh.new()
+    rows = [[bm.verts.new((r * math.cos(math.pi * i / 4), r * math.sin(math.pi * i / 4), z)) for i in range(8)] for z, r in ((0.985, 0.236), (0.994, 0.222), (0.994, 0.190), (0.982, 0.182), (0.982, 0.160))]
+    for a, b in zip(rows, rows[1:]):
+        for i in range(8):
+            bm.faces.new((a[i], a[(i + 1) % 8], b[(i + 1) % 8], b[i]))
+    put(bm, "rib", at, dense=1.5)
+    put(rings([(0.960, 0.168), (0.984, 0.168)], 48), "glass", at, dense=1.3)
+    for r, wide, material in ((0.160, 0.006, "cyan"), (0.112, 0.003, "cyan_dim"), (0.060, 0.005, "cyan")):
+        put(rings([(0.983, r + wide), (0.9865, r + wide)], 48), material, at)
+        put(rings([(0.984, r), (0.9872, r)], 48), "glass", at)
+    for i in range(8):
+        face = Matrix.Translation(PROJECTOR) @ Matrix.Rotation(math.radians(45 * i), 4, "Z")
+        m = face @ frame((0, -0.2335, -0.098), (1, 0, 0), (0, 0, 1))
+        put(box((0.165, 0.074, 0.010), (0, 0, 0), 0.95), "dark", m)
+        if i % 2 == 0:
+            screen(m @ Matrix.Translation((-0.020, 0, 0.004)), 0.092, 0.050, 15 if i else 9)
+            for k in range(3):
+                button(m @ Matrix.Translation((0.050, -0.020 + 0.020 * k, 0.005)), 0.015, ("gold", "gold_dim", "cyan")[k])
+        else:
+            for k in range(8):
+                button(m @ Matrix.Translation((-0.058 + 0.0165 * k, 0.016 - 0.032 * (k % 2), 0.005)), 0.013, ("gold", "gold_dim", "cyan_dim", "glass")[k % 4])
+        put(box((0.12, 0.006, 0.010), (0, 0.050, -0.004)), "cyan_dim", m)
+        bolts([face @ Vector((s * 0.080, -0.207, 0.0)) for s in (-1, 1)], (0, 0, 1), 0.008)
+        put(box((0.030, 0.012, 0.036), (0, -0.171, -0.012)), "steel", face, small=True)
+    top = DESK @ Matrix.Translation((0, 0.585, LEDGE + 0.002))
+    mug(top @ Matrix.Translation((0.075, -0.02, 0)) @ Matrix.Rotation(math.radians(-40), 4, "Z") @ Matrix.Scale(0.95, 4), True)
+    plant(Matrix.Translation((0.10, 1.95, LEDGE - 0.33)) @ Matrix.Scale(1.35, 4))
+    note(DESK @ Matrix.Translation((0.350, 0.485, 1.030)) @ Matrix.Rotation(math.radians(72), 4, "X"), ["4012", "+ 1"], 0.10)
     now["group"] = "room"
 
 
 def of_the_ship():
     """What there is only on the bridge of the Long Patience: its bell, and a picture somebody drew."""
     now["group"] = "only_ship"
-    at = Matrix.Translation((0.47, -0.55, 2.10))
+    at = Matrix.Translation(seen(0.60, 0.145, 3.9)) @ Matrix.Scale(1.0, 4)
     put(rings([(0.0, 0.088), (0.006, 0.090), (0.02, 0.078), (0.07, 0.056), (0.12, 0.046), (0.135, 0.030), (0.142, 0.010)], 24), "brass", at, smooth=True, dense=1.4)
     put(rings([(-0.022, 0.006), (-0.012, 0.014), (0.0, 0.014), (0.01, 0.006)], 10), "steel", at, smooth=True)
-    put(cable([(0, 0, 0.140), (0, 0, 0.30), (0.02, 0.05, 0.62), (0.05, 0.3, 0.75)], 0.006, 8, 5), "rubber", at, smooth=True)
-    m = Matrix.Translation((TABLE.x, TABLE.y, TABLE.z - 0.0035)) @ Matrix.Rotation(math.radians(-40), 4, "Z") @ Matrix.Translation((0, 0.468, 0))
-    mug(m @ Matrix.Rotation(math.radians(200), 4, "Z"), False, "steel")
-    note(on(-1, 11.2, 3, 0.80, 0.030), ["DAD", "WAKE US"], -0.1)
-    put(rings([(0.0, 0.050), (0.20, 0.050), (0.215, 0.038), (0.26, 0.036)], 16), "red", Matrix.Translation(on(-1, 13.4, 6, 0.5).translation), smooth=True)
+    put(cable([(0, 0, 0.140), (0, 0, 0.30), (0.01, 0.05, 0.62), (0.03, 0.1, 0.95)], 0.006, 8, 5), "rubber", at, smooth=True)
+    top = DESK @ Matrix.Translation((0, 0.585, LEDGE + 0.002))
+    mug(top @ Matrix.Translation((0.075, -0.02, 0)) @ Matrix.Rotation(math.radians(-40), 4, "Z"), False, "steel")
+    note(DESK @ Matrix.Translation((0.350, 0.485, 1.030)) @ Matrix.Rotation(math.radians(72), 4, "X"), ["DAD", "WAKE US"], -0.08)
+    put(rings([(0.0, 0.050), (0.20, 0.050), (0.215, 0.038), (0.26, 0.036)], 16), "red", Matrix.Translation((0.10, 1.95, LEDGE - 0.33)), smooth=True)
     now["group"] = "room"
 
 
@@ -841,31 +1010,23 @@ def lights():
         scene.collection.objects.link(o)
         return o
 
-    # the sun beside the giant, low and gold, through the right half of the window
-    area((6.4, 7.5, 4.6), (-0.5, -1.6, 1.0), 1.0, (1.0, 0.62, 0.30), 4200, 60)
-    # (but not onto the table and the desk before the window, where words and holograms have to be read)
-    at, to = Vector((6.4, 7.5, 4.6)), Vector((0, -0.05, 0.85))
-    middle = to.lerp(at, 0.45)
-    along = Vector((0, 1, -0.16)).normalized()
-    side = along.cross(at - to).normalized()
-    bm = bmesh.new()
-    bm.faces.new([bm.verts.new(middle + along * a + side * b) for a, b in ((-1.15, -0.42), (1.15, -0.42), (1.15, 0.42), (-1.15, 0.42))])
-    mesh = bpy.data.meshes.new("card")
-    bm.to_mesh(mesh)
-    card = bpy.data.objects.new("card", mesh)
-    scene.collection.objects.link(card)
-    # the sky and the violet ground
-    sky = area((0, 4.5, 3.4), (0, -2, 1.0), 5.0, (0.26, 0.32, 1.0), 150)
-    sky.visible_glossy = False  # (or the table and the desks shine like water, with words lying over them)
-    area((0, 3.4, 5.0), (0, -1.6, 1.0), 1.4, (0.30, 0.38, 1.0), 26)
-    area((0, 3.4, -1.6), (0, -0.6, 1.8), 3.0, (1.0, 0.30, 0.08), 90)
+    # through the window: the sky, the giant's pale light from high on the left, and the glow of the moon from below
+    sky = area((0.2, 5.0, 3.6), (0, -2, 0.8), 5.0, (0.36, 0.34, 1.0), 170)
+    sky.visible_glossy = False  # (or the desks shine like water)
+    area((1.4, 6.5, 4.4), (-0.4, -1.6, 0.8), 1.2, (1.0, 0.82, 0.70), 520, 60)
+    area((0.4, 3.2, -0.6), (0, -0.6, 1.6), 2.6, (0.70, 0.34, 1.0), 60)
+    # lamps in the ceiling: cool ones over the desks, warm ones at the sides
+    area((-1.35, 0.2, 2.75), (-1.0, -0.2, 0.9), 0.35, (0.55, 0.85, 1.0), 26, 110)
+    area((1.15, 1.0, 2.75), (0.9, 0.6, 0.7), 0.35, (0.55, 0.85, 1.0), 22, 110)
+    area((-1.9, -1.4, 2.5), (-1.2, 0.6, 1.0), 0.25, (1.0, 0.58, 0.26), 16, 120)
+    area((2.1, -0.8, 2.5), (1.4, 0.8, 0.7), 0.25, (1.0, 0.58, 0.26), 18, 120)
     # from behind the seat, so that what faces one is not black
-    area((-1.2, -5.6, 2.6), (0.2, -0.5, 1.0), 1.6, (0.26, 0.42, 1.0), 40)
-    area((1.8, -5.0, 2.7), (0.3, 0.8, 1.5), 0.8, (1.0, 0.72, 0.45), 9)
-    # the table's own light, and two pools on the consoles
-    area((0, -1.3, 1.08), (0, -1.3, 3), 0.55, (0.25, 0.80, 1.0), 13)
-    for side in (-1, 1):
-        area((side * 0.98, -1.60, 2.06), (side * 0.95, -0.9, 0.9), 0.05, (1.0, 0.66, 0.30), 16, 120)
+    area((-0.6, -5.8, 2.9), (0.0, 0.2, 0.9), 1.8, (0.36, 0.56, 1.0), 46)
+    area((1.6, -5.2, 2.8), (0.3, 1.0, 1.0), 0.8, (1.0, 0.78, 0.55), 12)
+    # the light of the holo table and of the projector on what is about them
+    area(TABLE + Vector((0, 0, 0.03)), TABLE + Vector((0, 0, 2)), 0.55, (0.25, 0.80, 1.0), 12)
+    area(TABLE + Vector((0, 0, 0.55)), TABLE, 0.5, (0.25, 0.80, 1.0), 5)
+    area(PROJECTOR + Vector((0, 0, 0.42)), PROJECTOR, 0.32, (0.25, 0.80, 1.0), 5)
     world = bpy.data.worlds.new("dark")
     world.use_nodes = True
     world.node_tree.nodes["Background"].inputs[0].default_value = (0.10, 0.12, 0.35, 1)
@@ -892,7 +1053,7 @@ def seen_only(whole):
     bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
     bm.to_mesh(whole.data)
     tree = BVHTree.FromBMesh(bm)
-    eyes = [(p + Vector(d), math.tan(math.radians(down)), ) for p, down in ((EYE, DOWN), (NEAR, NEAR_DOWN)) for d in ((0, 0, 0), (0.28, 0, 0), (-0.28, 0, 0), (0, 0, 0.2), (0, 0.25, -0.15))]
+    eyes = [(p + Vector(d), 0) for p in (EYE, NEAR) for d in ((0, 0, 0), (0.28, 0, 0), (-0.28, 0, 0), (0, 0, 0.2), (0, 0.25, -0.15))]
     lit = {i for i, m in enumerate(whole.data.materials) if m.name in ("screen",)}
     keep = []
     for f in bm.faces:
@@ -904,7 +1065,7 @@ def seen_only(whole):
                 continue
             for p in spots:
                 d = p - eye
-                if d.y <= 0.15 or abs(d.x) > d.y * 0.95 or not -0.80 < d.z / d.y < 0.36:
+                if d.y <= 0.15 or abs(d.x) > d.y * 0.90 or not -0.85 < d.z / d.y < 0.24:
                     continue
                 way = d.normalized()
                 hit = tree.ray_cast(eye, way, d.length - 0.0035)
@@ -1139,8 +1300,8 @@ def empty(name, at, parent=None, **more):
     return o
 
 
-def outside(station):
-    """The view: the sky far away, the ground below it, and the ship as a small model of its own."""
+def outside():
+    """The view, on one large curved surface, and what moves in it."""
 
     def curved(name, azimuths, elevations, far):
         bm = bmesh.new()
@@ -1159,69 +1320,52 @@ def outside(station):
         return o
 
     steps = sorted({round(s * x, 3) for x in (0, 1, 2, 3, 4, 5, 6, 7.5, 9, 10.5, 12, 14, 16, 19, 22, 26, 30, 35, 40, 45, 50) for s in (-1, 1)})
-    curved("sky", steps, [view.DIP - 0.2, 2, 6, 10, view.HIGH - 0.05], lambda e: 88)
-    curved("land", steps, [view.LOW + 0.05, -17, -15, -13, -11, -9, -7.5, -6, -5, -4, -3, -2.5, view.DIP], lambda e: min(80, 5.4 / math.sin(math.radians(-e))))
-    bm = bmesh.new()
-    for _, part in view.ship_parts():
-        mesh = bpy.data.meshes.new("part")
-        bmesh.ops.recalc_face_normals(part, faces=part.faces)
-        part.to_mesh(mesh)
-        bm.from_mesh(mesh)
-    bm.transform(view.ship_place())
-    layer = bm.loops.layers.uv.new("bake")
-    u0, v0, u1, v1 = view.SHIP_AT
-    for f in bm.faces:
-        for l in f.loops:
-            p = l.vert.co
-            a, e = math.degrees(math.atan2(p.x, p.y)), math.degrees(math.atan2(p.z, math.hypot(p.x, p.y)))
-            l[layer].uv = (u0 + (u1 - u0) * (a - view.SHIP[0]) / (view.SHIP[1] - view.SHIP[0]), v0 + (v1 - v0) * (e - view.SHIP[2]) / (view.SHIP[3] - view.SHIP[2]))
-    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.normal.dot(f.calc_center_median()) > 0], context="FACES")
-    middle = view.ship_place().translation
-    bm.transform(Matrix.Translation(-middle))
-    mesh = bpy.data.meshes.new("long_patience")
-    bm.to_mesh(mesh)
-    mesh.materials.append(bpy.data.materials["view"])
-    ship = bpy.data.objects.new("long_patience", mesh)
-    bpy.context.scene.collection.objects.link(ship)
-    ship.location = EYE + middle
-    ship.parent = station
-    moves(ship, lambda t: {"at": (0.10 * wave(t), 0, 0.03 * wave(t, 1, 0.25)), "tip": (0, 0.004 * wave(t, 1, 0.1))})
+    curved("sky", steps, [view.LOW + 0.05, -20, -15, -11, -7, -3, 1, 5, 10, view.HIGH - 0.05], lambda e: 80)
 
-    # a boat with people's dinner on its way down, and its light that blinks
-    boat = Ink()
-    for a in range(3):
-        w = Vector((math.cos(a * math.pi / 3), 0, math.sin(a * math.pi / 3))) * 0.055
-        boat.line([-w, w], 0.018, linear("ffe2ae"))
-    start, end = EYE + direction(-2.4, 6.0) * 44, EYE + direction(9.5, -3.2) * 44
+    # shots that are fired out there, over those that are painted: a flash at the muzzle, one where it strikes, the line
+    def seen_at(p):
+        return p.normalized() * 76
 
-    def flies(t):
-        k = ease(0.02, 0.08, t) * (1 - ease(0.90, 0.97, t))
-        blink = 1.0 if (t * 12) % 1 < 0.25 else 0.45
-        p = start.lerp(end, t ** 1.3) - start
-        return {"at": (p.x, p.y, p.z), "size": (max(0.001, k * blink),) * 3}
+    for n in range(len(view.SHOTS)):
+        a, b, colour, _ = view.shot_line(n)
+        a, b = seen_at(a + (b - a).normalized() * 0.42), seen_at(b)
+        middle = (a + b) / 2
+        ink = Ink()
+        bright = [0.45 + 0.55 * c for c in colour]
+        ink.line([a - middle, b - middle], 0.050, bright, sides=4)
+        shine = Ink()
+        for p, size in ((a, 0.55), (b, 0.80)):
+            out = p.normalized()
+            u = out.cross(Vector((0, 0, 1))).normalized()
+            w = u.cross(out)
+            rim = [p - middle + (u * math.cos(2 * math.pi * i / 16) + w * math.sin(2 * math.pi * i / 16)) * size * (1.0 if i % 4 else 1.7) for i in range(16)]
+            shine.add([p - middle, *rim], [(*bright, 0.95)] + [(*colour, 0.0)] * 16, [(0, 1 + i, 1 + (i + 1) % 16) for i in range(16)])
+        rate, shift = (5, 4, 7, 6, 3)[n % 5], n * 0.23
 
-    moves(boat.object("boat", "glow", station, start), flies)
+        def fires(t, rate=rate, shift=shift):
+            k = (t * rate + shift) % 1
+            return {"size": (1, 1, 1) if k < 0.07 or 0.12 < k < 0.16 else (0.0001,) * 3}
 
-    # thin air that drifts along the horizon
-    for n, (low, high, far, count, strong) in enumerate(((-3.1, -1.1, 78, 6, 0.30), (-5.2, -2.6, 60, 8, 0.16))):
-        air = Ink()
-        parts = count * 8
-        span = 2 * math.pi * 0.4
-        verts, tones, faces = [], [], []
-        for i in range(parts + 1):
-            a = -span / 2 + span * i / parts
-            k = 0.5 + 0.5 * math.sin(2 * math.pi * i / 8) * (0.7 + 0.3 * math.sin(2 * math.pi * i / 8 * 2 + n))
-            for e, w in ((low, 0), ((low + high) / 2, 1), (high, 0)):
-                p = Vector((math.sin(a), math.cos(a), math.tan(math.radians(e)))) * far
-                verts.append(p)
-                tones.append((*linear("b06a9a"), strong * k * w))
-        for i in range(parts):
-            for r in range(2):
-                a = i * 3 + r
-                faces.append((a, a + 3, a + 4, a + 1))
-        air.add(verts, tones, faces)
-        step = span / count * (1 if n else -1)
-        moves(air.object(f"air_{n}", "veil", None, EYE), lambda t, step=step: {"turn": step * (t - 0.5)})
+        moves(ink.object(f"shot_{n}", "glow", None, EYE + middle), fires, sharp=True)
+        moves(shine.object(f"shot_shine_{n}", "veil", None, EYE + middle), fires, sharp=True)
+
+    # the volcano breathes, and sparks go up from it
+    p, up = view.standing(*view.VOLCANO)
+    top = seen_at(p + up * 2.5)
+    glow = Ink()
+    out = top.normalized()
+    u = out.cross(Vector((0, 0, 1))).normalized()
+    w = u.cross(out)
+    glow.add([Vector(), *[(u * math.cos(2 * math.pi * i / 24) * 1.5 + w * math.sin(2 * math.pi * i / 24) * 1.2) for i in range(24)]], [(1.0, 0.36, 0.08, 0.55)] + [(1.0, 0.16, 0.02, 0.0)] * 24, [(0, 1 + i, 1 + (i + 1) % 24) for i in range(24)])
+    moves(glow.object("volcano_glow", "veil", None, EYE + top), lambda t: {"size": (0.85 + 0.15 * wave(t, 2) + 0.05 * wave(t, 5),) * 3})
+    chance = random.Random(3)
+    for n in range(3):
+        sparks = Ink()
+        for _ in range(7):
+            a, r = chance.uniform(0, 6.28), chance.uniform(0.0, 0.5)
+            c = u * r * math.cos(a) + w * r * math.sin(a)
+            sparks.line([c, c + w * 0.09], 0.028, (1.0, 0.55, 0.16), sides=3)
+        moves(sparks.object(f"sparks_{n}", "glow", None, EYE + top), lambda t, n=n: {"at": tuple(w * (2.6 * ((t * 3 + n / 3) % 1)) + u * 0.7 * ((t * 3 + n / 3) % 1) ** 2), "size": (max(0.001, 1 - ((t * 3 + n / 3) % 1)),) * 3}, sharp=True)
 
 
 def alive():
@@ -1230,34 +1374,29 @@ def alive():
     turning = Ink()
     for i in range(6):
         a = math.radians(60 * i)
-        turning.line([(0.322 * math.sin(a + k * 0.09), 0.322 * math.cos(a + k * 0.09), 0) for k in range(7)], 0.0022, white if i % 2 else cyan, fade=lambda k: 0.35 + 0.65 * k)
-    moves(turning.object("table_ring", "glow", None, TABLE + Vector((0, 0, -0.008))), lambda t: {"turn": -2 * math.pi * t})
+        turning.line([(0.322 * LARGE * math.sin(a + k * 0.09), 0.322 * LARGE * math.cos(a + k * 0.09), 0) for k in range(7)], 0.0024, white if i % 2 else cyan, fade=lambda k: 0.35 + 0.65 * k)
+    moves(turning.object("table_ring", "glow", None, TABLE + Vector((0, 0, -0.006))), lambda t: {"turn": -2 * math.pi * t})
     ring = Ink()
-    ring.ring(0.0, 0.345, 0, cyan, 0.30, 0.06, 48)
-    moves(ring.object("table_light", "veil", None, TABLE + Vector((0, 0, -0.011))), lambda t: {"size": (1.0 + 0.02 * wave(t, 3), 1.0 + 0.02 * wave(t, 3), 1)})
+    ring.ring(0.0, 0.345 * LARGE, 0, cyan, 0.34, 0.07, 48)
+    moves(ring.object("table_light", "veil", None, TABLE + Vector((0, 0, -0.009))), lambda t: {"size": (1.0 + 0.02 * wave(t, 3), 1.0 + 0.02 * wave(t, 3), 1)})
     # lights that come and go, three bundles
     chance = random.Random(9)
     for n in range(3):
         ink = Ink()
-        for side in (-1, 1):
-            for _ in range(9):
-                m = on(side, chance.uniform(10, 40), chance.choice([3, 3, 6]), chance.uniform(0.03, 0.06) if chance.random() < 0.5 else 0.955, 0.0145)
-                s = 0.0055
-                c = chance.choice([cyan, gold, gold, red if n == 2 else cyan])
-                ink.add([m @ Vector(p) for p in ((-s, -s, 0), (s, -s, 0), (s, s, 0), (-s, s, 0))], [(*c, 1)] * 4, [(0, 1, 2, 3)])
+        for m in blinking[n::3]:
+            s = 0.0075
+            c = chance.choice([cyan, gold, gold, red if n == 2 else cyan])
+            ink.add([m @ Vector(p) for p in ((-s, -s, 0.0075), (s, -s, 0.0075), (s, s, 0.0075), (-s, s, 0.0075))], [(*c, 1)] * 4, [(0, 1, 2, 3)])
         rate = (12, 7, 18)[n]
         moves(ink.object(f"blink_{n}", "glow", None), lambda t, rate=rate, n=n: {"size": (1, 1, 1) if (t * rate + n * 0.3) % 1 < (0.5, 0.7, 0.2)[n] else (0.0001,) * 3}, sharp=True)
-    # a hand that goes round on one screen, a line that runs through another
-    hand = Ink()
-    m = on(-1, (9.9 + 16.6) / 2, 3, 0.50, 0.0205)
-    hand.add([(-0.0015, -0.095, 0), (0.0015, -0.095, 0), (0.0015, 0.095, 0), (-0.0015, 0.095, 0), (-0.030, -0.095, 0), (-0.030, 0.095, 0)], [(*cyan, 0.45)] * 4 + [(*cyan, 0.0)] * 2, [(0, 1, 2, 3), (4, 0, 3, 5)])
-    turn = empty("scan", m)
-    moves(hand.object("scan_line", "veil", turn), lambda t: {"at": (-0.125 + 0.275 * (t * 3 % 1), 0, 0), "size": (1, 1, 1) if t * 3 % 1 < 0.97 else (0.001, 1, 1)}, sharp=True)
-    beat = Ink()
-    m = on(1, (9.9 + 16.6) / 2, 3, 0.53, 0.0205)
-    beat.add([(-0.0015, -0.09, 0), (0.0015, -0.09, 0), (0.0015, 0.09, 0), (-0.0015, 0.09, 0), (-0.03, -0.09, 0), (-0.03, 0.09, 0)], [(*gold, 0.40)] * 4 + [(*gold, 0.0)] * 2, [(0, 1, 2, 3), (4, 0, 3, 5)])
-    turn = empty("pulse", m)
-    moves(beat.object("pulse_line", "veil", turn), lambda t: {"at": (-0.120 + 0.27 * (t * 6 % 1), 0, 0), "size": (1, 1, 1) if t * 6 % 1 < 0.95 else (0.001, 1, 1)}, sharp=True)
+    # a line that runs over some of the screens
+    for n, (m, wide, high) in enumerate(scanned):
+        hand = Ink()
+        h, c = high / 2 * 0.94, gold if n % 2 else cyan
+        hand.add([(-0.0015, -h, 0), (0.0015, -h, 0), (0.0015, h, 0), (-0.0015, h, 0), (-0.030, -h, 0), (-0.030, h, 0)], [(*c, 0.45)] * 4 + [(*c, 0.0)] * 2, [(0, 1, 2, 3), (4, 0, 3, 5)])
+        turn = empty(f"scan_{n}", m @ Matrix.Translation((0, 0, 0.010)))
+        rate = (3, 6, 4, 5)[n % 4]
+        moves(hand.object(f"scan_line_{n}", "veil", turn), lambda t, rate=rate, wide=wide: {"at": (-wide / 2 + 0.03 + (wide - 0.03) * (t * rate % 1), 0, 0), "size": (1, 1, 1) if t * rate % 1 < 0.96 else (0.001, 1, 1)}, sharp=True)
 
 
 def flat(name):
@@ -1298,11 +1437,12 @@ def main():
     scene.view_settings.view_transform = "Standard"
     materials()
     window()
-    dashboard()
+    walls()
+    overhead()
     consoles()
     table()
-    overhead()
     seat()
+    things()
     of_the_station()
     of_the_ship()
     print(len(pieces), "pieces,", triangles(pieces), "triangles")
@@ -1317,7 +1457,7 @@ def main():
     baked = bake(whole, [], 64 if quick else 260)
     np.save(CACHE / "baked.npy", baked)
     for o in list(bpy.data.objects):
-        if o.type in ("LIGHT", "CAMERA") or o is unseen or o.name == "card":
+        if o.type in ("LIGHT", "CAMERA") or o is unseen:
             bpy.data.objects.remove(o)
 
     scene.world = None
@@ -1347,29 +1487,32 @@ def main():
         scene.collection.objects.link(o)
         o.parent = parent
     bpy.data.objects.remove(whole)
-    outside(station)
+    outside()
     alive()
     for name, build in ALL.items():
-        build(empty(name, TABLE), moves)
+        root = empty(name, TABLE)
+        build(root, moves)
+        root.scale = (HOLO,) * 3
 
-    def camera_point(name, at, down):
+    def camera_point(name, at, down, left=0.0):
         # (in the exported file it looks along its -z with +y up, as a camera of the game does)
-        forward = looking(at, down).to_3x3() @ Vector((0, 0, -1))
-        up = looking(at, down).to_3x3() @ Vector((0, 1, 0))
+        turned = Matrix.Rotation(math.radians(left), 3, "Z") @ looking(at, down).to_3x3()
+        forward, up = turned @ Vector((0, 0, -1)), turned @ Vector((0, 1, 0))
         m = Matrix((forward.cross(up), forward, up)).transposed().to_4x4()
         m.translation = at
         empty(name, m)
 
     camera_point("camera", EYE, DOWN)
-    camera_point("camera_near", NEAR, NEAR_DOWN)
-    back = Matrix.Rotation(math.pi, 4, "Z")
+    camera_point("camera_near", NEAR, NEAR_DOWN, NEAR_LEFT)
+    back = Matrix.Rotation(math.pi + math.radians(3.5), 4, "Z")
     empty("stand", Matrix.Translation(STAND) @ back)
-    empty("tally", Matrix.Translation(HANGS) @ back)
+    empty("tally", Matrix.Translation(STAND) @ back)
     bench = empty("bench", TABLE)
-    bench.scale = (0.5,) * 3
+    bench.scale = (0.62,) * 3
     empty("fx_0", TABLE + Vector((-0.30, -0.12, 0.06)))
     empty("fx_1", TABLE + Vector((0.30, -0.12, 0.06)))
-    for i, (at, colour, power) in enumerate((((-1.35, -2.1, 2.55), (1.0, 0.92, 0.82), 210.0), ((0.0, -1.05, 1.20), (0.25, 0.80, 1.0), 16.0), ((1.35, 1.05, 2.35), (1.0, 0.66, 0.34), 170.0))):
+    lamps = (((0.75, -3.25, 2.60), (1.0, 0.92, 0.84), 150.0), ((0.44, 0.15, 1.05), (0.25, 0.80, 1.0), 26.0), ((-1.25, -0.35, 2.30), (0.62, 0.55, 1.0), 190.0))
+    for i, (at, colour, power) in enumerate(lamps):
         empty(f"lamp_{i}", Vector(at), r=colour[0], g=colour[1], b=colour[2], power=power)
     scene.frame_start, scene.frame_end = 0, SECONDS * RATE
     out = ROOT / "assets/models/room_command.glb"

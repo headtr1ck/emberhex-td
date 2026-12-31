@@ -11,7 +11,7 @@ import bpy
 from kit import ROOT
 from mathutils import Matrix, Vector
 
-EYE = Vector((0, -2.9, 0.72))  # from where one looks at the table, as seen from its middle
+EYE = Vector((-0.36, -3.63, 0.85))  # from where one looks at the table, as seen from its middle
 LAMP = Vector((-0.55, -0.35, 0.75)).normalized()  # and from where the bodies are lit, so that they have a shape
 
 
@@ -195,17 +195,17 @@ def lance(root, moves):
         lines.line([out * r + Vector((0, 0, 0.012)), out * (r + long * 0.75) + Vector((0, 0, 0.012 + long * 0.8))], 0.0022, white, fade=lambda k: 1 - 0.35 * k)
     lines.object("lance_field", "glow", root)
     veil.object("lance_ground", "veil", root)
-    ship, over = Ink(), Vector((0, 0, 0.248))
+    ship, over = Ink(), Vector((0, 0, 0.50))
     from command_view import ship_parts
 
     for _, bm in ship_parts():
-        bm.transform(Matrix.Translation(over) @ Matrix.Rotation(math.radians(-16), 4, "Z") @ Matrix.Rotation(math.radians(20), 4, "X") @ Matrix.Scale(0.135, 4))
+        bm.transform(Matrix.Translation(over) @ Matrix.Rotation(math.radians(-16), 4, "Z") @ Matrix.Rotation(math.radians(20), 4, "X") @ Matrix.Scale(0.17, 4))
         ship.body(bm, cyan, 1.5, (0.5, 1.0))
     moves(ship.object("lance_ship", "ghost", root), lambda t: {"at": (0.004 * wave(t, 1), 0, 0.004 * wave(t, 2))})
     core, coat = Ink(), Ink()
-    core.tube(0.013, 0.010, 0.002, 0.222, white, 1, 1, 12)
-    coat.tube(0.034, 0.020, 0.002, 0.222, cyan, 0.62, 0.30, 20)
-    coat.tube(0.072, 0.034, 0.002, 0.20, cyan, 0.30, 0.0, 24)
+    core.tube(0.013, 0.010, 0.002, 0.468, white, 1, 1, 12)
+    coat.tube(0.034, 0.020, 0.002, 0.468, cyan, 0.62, 0.30, 20)
+    coat.tube(0.072, 0.034, 0.002, 0.44, cyan, 0.30, 0.0, 24)
     coat.ring(0.0, 0.17, 0.006, cyan, 0.75, 0.0)
 
     # it strikes twice in one round of the animation, and is never quite gone
