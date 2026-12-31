@@ -367,3 +367,18 @@ pub fn plugin(app: &mut App) {
         .add_systems(PreUpdate, look)
         .add_systems(PostUpdate, show.before(bevy::asset::AssetEventSystems));
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fire_is_thin_where_somebody_stands_behind_it() {
+        let mut canvas = Canvas { eye: Vec3::Y * 10.0, ..default() };
+        assert_eq!(canvas.clear(Vec3::Y, 0.2), 1.0, "nobody is there");
+        canvas.there.insert(1, Vec3::ZERO);
+        let thick = |x: f32| canvas.clear(Vec3::new(x, 0.5, 0.0), 0.2);
+        assert_eq!((thick(0.0), thick(2.0)), (0.35, 1.0));
+        assert!(thick(0.0) < thick(0.3) && thick(0.3) < thick(2.0));
+    }
+}
