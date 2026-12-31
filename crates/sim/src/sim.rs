@@ -498,6 +498,13 @@ pub struct Built {
     pub kills: u32,
 }
 
+impl Built {
+    /// Seconds until it can fire again.
+    pub fn waits(&self) -> f32 {
+        self.wait
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShotKind {
     Shell,
@@ -566,6 +573,13 @@ pub struct Drone {
     pub shot: bool,
     wait: f32,
     slot: u32,
+}
+
+impl Drone {
+    /// Seconds until it can fire again.
+    pub fn waits(&self) -> f32 {
+        self.wait
+    }
 }
 
 /// Where relays stand and what they add.
@@ -932,6 +946,11 @@ impl Sim {
 
     pub fn tower(&self, id: u32) -> Option<&Built> {
         self.towers.iter().find(|t| t.id == id)
+    }
+
+    /// Whether there is anyone it could fire at.
+    pub fn sees(&self, t: &Built) -> bool {
+        !self.targets(t).is_empty()
     }
 
     pub fn price(&self, kind: Tower, level: u8) -> u32 {
