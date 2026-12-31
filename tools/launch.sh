@@ -1,0 +1,36 @@
+#!/bin/bash
+# launch.sh game.apk: installs the game on a fresh emulator, plays, comes back to it, kills it and
+# reads the crash report; logs and pictures go to launch/. For the runners of GitHub.
+set -u
+apk=$1
+app=io.github.headtr1ck.game3
+export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+export ANDROID_AVD_HOME="$PWD/avd"
+mkdir -p launch "$ANDROID_AVD_HOME"
+image="system-images;android-35;google_apis;x86_64"
+yes 2>/dev/null | sdkmanager --install "$image" emulator platform-tools > launch/sdk.txt 2>&1
+echo no | avdmanager create avd -n phone -k "$image" -d pixel_6 --force
+emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 6144 -cores 4 > launch/emulator.txt 2>&1 &
+timeout 600 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 launch/emulator.txt; exit 1; }
+adb shell getprop ro.product.cpu.abilist
+adb shell settings put secure immersive_mode_confirmations confirmed
+adb install "$apk" || exit 1
+shot() { adb exec-out screencap -p > launch/$1.png; echo "$1: pid $(adb shell pidof $app || echo gone), $(adb shell dumpsys activity activities | grep -m1 -oE 'topResumedActivity.*' )"; }
+adb logcat -c
+adb shell am start -W -n $app/.MainActivity
+for t in 1 2 3 4 5; do sleep 40; shot play$t; done
+echo "== back from the home screen by its icon"
+adb shell input keyevent HOME; sleep 6
+adb shell monkey -p $app -c android.intent.category.LAUNCHER 1 > /dev/null; sleep 25; shot back
+echo "== killed like by a fault in the driver"
+adb root > /dev/null; sleep 4; adb wait-for-device
+adb shell kill -11 $(adb shell pidof $app); sleep 15
+adb shell am force-stop $app
+adb shell am start -W -n $app/.MainActivity; sleep 8; shot report
+adb shell uiautomator dump /sdcard/ui.xml > /dev/null; adb shell cat /sdcard/ui.xml | grep -oE 'text="[^"]*"' | sed 's/&#10;/\n/g' | head -80
+echo "== and on to the game"
+at=$(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -i 'text="play"' | grep -oE 'bounds="[^"]*"' | grep -oE '[0-9]+' | tr '\n' ' ')
+set -- $at; adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 60; shot after
+adb logcat -d > launch/log.txt
+grep -E "RustStdoutStderr|AndroidRuntime|F DEBUG|F libc" launch/log.txt | cut -c1-300 | tail -90
+adb shell dumpsys activity exit-info $app | tee launch/exit.txt

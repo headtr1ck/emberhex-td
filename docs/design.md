@@ -154,6 +154,11 @@ Each writes a glTF file for the game and pictures to judge it by.
 - All that glows, burns or hovers is drawn into two meshes made anew each frame
   (`crates/game/src/canvas.rs`): however much happens, that is two things to draw.
 - Sounds, music, icons and interface pictures come from scripts in `tools`, like the models.
+- On Android, meshes are prepared without compute shaders (`crates/game/src/device.rs`): the driver
+  of the Mali chips in Pixel phones is known to crash on one of those the engine compiles.
+- After a crash, `MainActivity` shows what Android recorded about it before it starts the game.
+- The workflow `launch.yml` runs the game on an emulator, which has another graphics driver than
+  phones: it finds mistakes in the app, not in the driver.
 
 ## Still open
 
