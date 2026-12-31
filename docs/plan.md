@@ -15,6 +15,9 @@
 - [x] A real flame, forms that look like different machines, a reactor and caves on three hexes
 - [x] Three play-testers, and the balance changed after them (`judging.md`)
 - [x] The reach of a tower is seen before it is built: first touch to look, second to build
+- [ ] A fifth step for every tower that splits each path once more: done for the first four towers, the
+  other nine once these have been played
+- [x] Waves that ask for something after the fifth, and five sorts of alphas (`judging.md`)
 - [x] Tests for the client as well: 98.7% of its lines, played without a screen, and 99% of the rules
 
 ## Later, perhaps

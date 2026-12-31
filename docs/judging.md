@@ -353,3 +353,47 @@ What was changed after it:
 | Sector IV too dark to see where one can build | Brighter ground |
 
 Best liked: Deep Freeze, and how the creatures climb out of their caves.
+
+## Ten judges of the difficulty (31 December)
+
+The player had said that nothing is left to do once a few towers stand, and that waves after the fourth
+or fifth are too easy. The last step of the first four towers was made then, and the waves were made
+about twice as strong. Ten agents who weren't told so played 30 levels in words, each its own.
+
+| Levels | Difficulty (1 wins itself, 6 is right, 10 hopeless) |
+|---|---|
+| 1 to 3 | 1, 2, 4 |
+| 4 to 6 | 4, 7, 8 |
+| 7 to 9 | 4, 5, 6 |
+| 10 to 12 | 5, 6, 6 to 7 |
+| 13, 15, 16, 18, 19, 20 | 4, 6, 5, 5, 5, 8 |
+| 24, 25, 28 | 9, 7, 5 |
+| 30, 33, 36 | 5, 4 to 5, 8 |
+| 41, 45, 50 | 8 to 9, 9, 10 |
+| 55, 62, 66, 70 (with some research) | 2, 6, 9, 4 |
+
+What nearly all of them said:
+
+- **The boss decides the stars, and nothing else does.** In 9 of 10 wins on levels 10 to 12, and 7 of 10
+  games on 7 to 9, only the last alpha or boss got through, after waves that never passed half the way.
+- **The first dearest step ends the tension.** One or two pulse guns at their last step (300 ember)
+  held the middle of a level: 87% of all harm on level 16.
+- **Ember lies about** in the last third, 300 to 1,900 of it. The mortar's and the rockets' last steps
+  (550 and 700) came too late to matter.
+- **Eighteen flying spores at once,** in wave 5 or 6, ended the first try of four judges.
+- Few strong towers beat many. Neighbouring levels on the same map open the same way.
+
+| What was changed | From | To |
+|---|---|---|
+| Alphas and bosses | as strong as their wave | a strength of their own, found after that of the waves |
+| Reactor lost to a Burrower, Queen, Titan, Hollowed | 10, 10, 20, 20 | 6, 8, 12, 12 |
+| Reactor lost to a siphon | 2 | 1 |
+| Last step of pulse, mortar, flamethrower, rockets | 300, 550, 450, 700 | 390, 475, 415, 575 |
+| Ricochet, damage | 44, three quarters of it with each jump | 36, seven tenths |
+| Powder Keg | 70 and 20% of the victim's health | 55 and 12% |
+| White Heat, damage and fire | 115, 110 | 125, 130 |
+| Alphas in a level | two | three from the seventh level on, of different sorts |
+| A new kind's own wave | full | 80%, flyers 65% |
+| Third star on open ground | 4 towers | at least 7 |
+
+Not followed: ember for calling waves early (haste is not to be rewarded).

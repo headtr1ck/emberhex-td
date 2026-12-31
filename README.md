@@ -13,7 +13,7 @@ A relaxing tower defense game on hexagons, for Android. No ads, nothing to buy.
 
 Your drill has come down on a world whose creatures carry **ember** in their bodies, the very ore
 you came for. They want the reactor; you want the ember. Seventy levels in seven sectors,
-thirteen towers with three final forms each, and twenty kinds of creatures that crawl, swarm, fly,
+thirteen towers with three paths each, and twenty kinds of creatures that crawl, swarm, fly,
 heal, burst, burrow or get up again.
 
 ![Menu, sectors, a fight, the bloom and the archive](docs/screens.jpg)
