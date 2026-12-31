@@ -1,16 +1,19 @@
 //! Each weapon has a death of its own, and all kinds of creatures can die all of them.
 
+use std::collections::HashMap;
+
 use bevy::prelude::*;
 use game3_sim::kinds::{ENEMIES, Enemy, HARMS, Harm, LAST, TOP, TOWERS, Tower, ending, path};
+use game3_sim::powers::Power;
 use game3_sim::sim::Weapon;
 
 use super::field::*;
 use super::game::*;
 use crate::battle::Battle;
-use crate::corpses::Corpse;
-use crate::deaths::{End, HALVES, MANY, tone};
+use crate::corpses::{Corpse, Rim};
+use crate::deaths::{End, HALVES, LOSES, MANY, tone};
 use crate::effects::Effects;
-use crate::shells::{Heap, Seen};
+use crate::shells::{Heap, Part, Seen};
 
 fn weapon(kind: Tower, level: u8, form: u8) -> Weapon {
     Weapon { id: 0, kind, level, form }
@@ -46,9 +49,9 @@ fn kill_by(g: &mut Game, how: impl Fn(usize) -> (Option<Weapon>, Harm)) {
     g.frames(2);
 }
 
-fn corpses(g: &mut Game) -> Vec<(End, Option<usize>, Transform)> {
+fn corpses(g: &mut Game) -> Vec<(End, Option<Part>, Transform)> {
     let world = g.app.world_mut();
-    world.query::<(&Corpse, &Transform)>().iter(world).map(|(c, t)| (c.end, c.half, *t)).collect()
+    world.query::<(&Corpse, &Transform)>().iter(world).map(|(c, t)| (c.end, c.part, *t)).collect()
 }
 
 fn shells(g: &mut Game) -> Vec<Seen> {
@@ -89,7 +92,7 @@ fn some_forms_and_powers_kill_as_no_other() {
     assert_eq!(of(Tower::Rockets, ending(1, 1), Harm::Blast), End::Carried);
     assert_eq!(of(Tower::Pulse, ending(0, 1), Harm::Shot), End::Spun);
     assert_eq!(of(Tower::Pulse, ending(1, 0), Harm::Fire), End::Slumps);
-    assert_eq!(of(Tower::Flamer, ending(1, 1), Harm::Fire), End::Slumps);
+    assert_eq!(of(Tower::Flamer, ending(1, 1), Harm::Fire), End::Peels);
     assert_eq!(of(Tower::Mortar, ending(0, 0), Harm::Blast), End::Quaked);
     assert_eq!(of(Tower::Mortar, ending(0, 1), Harm::Blast), End::Crushed);
     // the keg itself is blown apart, and who stood beside it is thrown
@@ -101,7 +104,7 @@ fn some_forms_and_powers_kill_as_no_other() {
     assert_eq!(End::of(Enemy::Titan, None, Harm::Blast, false, true, 0.5), End::Huge);
     // the frozen break when they are hit, but not each time, and never of fire
     let cold = |kind: Tower, luck| End::of(Enemy::Crawler, Some(weapon(kind, 1, 0)), kind.spec().harm, true, false, luck);
-    assert_eq!([0.1, 0.5, 0.9].map(|l| cold(Tower::Mortar, l)), [End::Topples, End::Shatters, End::Tossed]);
+    assert_eq!([0.1, 0.5, 0.9].map(|l| cold(Tower::Mortar, l)), [End::Cracks, End::Shatters, End::Tossed]);
     assert_eq!([0.1, 0.5, 0.9].map(|l| cold(Tower::Flamer, l)), [End::Runs; 3]);
 }
 
@@ -162,12 +165,20 @@ fn a_laser_cuts_them_in_two_and_the_halves_lie_there() {
         let mut g = dead(&[(Enemy::Crawler, 1), (Enemy::Swarmling, 1)], 3.0, weapon(kind, 1, 0), harm);
         g.seconds(0.4);
         let halves: Vec<_> = corpses(&mut g).into_iter().filter_map(|c| c.1).collect();
-        assert_eq!((halves.contains(&0), halves.contains(&1), halves.len()), (true, true, 2), "{kind:?}");
+        assert_eq!(
+            (
+                halves.iter().filter(|p| matches!(p, Part::Side(_, false))).count(),
+                halves.iter().filter(|p| matches!(p, Part::Side(_, true))).count(),
+                halves.len()
+            ),
+            (1, 1, 2),
+            "{kind:?}"
+        );
         g.seconds(5.0);
         let left = shells(&mut g);
         assert_eq!((corpses(&mut g).len(), left.len()), (0, 3), "{kind:?}");
-        let half = |n| left.iter().find(|s| s.half == Some(n)).unwrap();
-        let apart = half(0).at.distance(half(1).at);
+        let half = |n| left.iter().find(|s| matches!(s.part, Some(Part::Side(_, second)) if second == n)).unwrap();
+        let apart = half(false).at.distance(half(true).at);
         // a cut throws nothing
         assert!(if kind == Tower::Laser { apart > 0.12 && apart < 0.8 } else { apart > 0.3 }, "{kind:?}: {apart}");
         assert!(left.iter().all(|s| s.above > -0.3 && s.above < 0.2));
@@ -302,23 +313,193 @@ fn thirty_deaths_within_two_seconds_are_cheap() {
         g.frames(4);
         most = most.max(g.get::<Effects>().bits());
     }
+    println!("{most} at once");
     assert!(most < 600, "{most}");
 }
 
 #[test]
-fn a_mine_leaves_most_of_them_on_their_backs() {
-    let mut g = dead(&[(Enemy::Crawler, 10)], 5.0, weapon(Tower::Minelayer, 1, 0), Harm::Blast);
-    let n = corpses(&mut g).len();
-    let mut up = std::collections::HashMap::new();
-    for _ in 0..180 {
-        g.frame();
-        let world = g.app.world_mut();
-        for (e, c, t) in world.query::<(Entity, &Corpse, &Transform)>().iter(world) {
-            assert_eq!(c.end, End::Flipped);
-            up.insert(e, (t.rotation * Vec3::Y).y);
+fn mines_and_drones_leave_most_of_them_on_their_backs() {
+    for (kind, harm, end) in [(Tower::Minelayer, Harm::Blast, End::Flipped), (Tower::Dronepad, Harm::Shot, End::Stung)] {
+        let mut g = dead(&[(Enemy::Crawler, 10)], 5.0, weapon(kind, 1, 0), harm);
+        let n = corpses(&mut g).len();
+        let mut up = HashMap::new();
+        for _ in 0..200 {
+            g.frame();
+            let world = g.app.world_mut();
+            for (e, c, t) in world.query::<(Entity, &Corpse, &Transform)>().iter(world) {
+                assert_eq!(c.end, end);
+                up.insert(e, (t.rotation * Vec3::Y).y);
+            }
+        }
+        let over = up.values().filter(|y| **y < 0.0).count();
+        assert!(over * 10 >= n * 7, "{kind:?}: {over} of {n}: {:?}", up.values().collect::<Vec<_>>());
+    }
+}
+
+#[test]
+fn the_cut_goes_along_the_beam_whichever_way_that_is() {
+    for i in 0..40 {
+        let a = i as f32 * 0.41;
+        let beam = Vec3::new(a.cos(), 0.0, a.sin());
+        for second in [false, true] {
+            let out = Part::Side(Part::along(beam), second).out();
+            assert!(out.is_normalized() && out.dot(beam).abs() < 0.21, "{beam} and {out}");
         }
     }
-    let over = up.values().filter(|y| **y < 0.0).count();
-    println!("{over} of {n}: {:?}", up.values().collect::<Vec<_>>());
-    assert!(over * 10 >= n * 7, "{over} of {n}");
+    // and the halves slip off to both sides of it
+    let mut g = dead(&[(Enemy::Crawler, 1)], 4.0, weapon(Tower::Laser, 1, 0), Harm::Energy);
+    let world = g.app.world_mut();
+    let beam = world.query::<&Corpse>().iter(world).next().unwrap().beam();
+    g.seconds(4.0);
+    let left = shells(&mut g);
+    assert_eq!(left.len(), 2, "{left:?} {:?}", corpses(&mut g));
+    let apart = (left[0].at - left[1].at).with_y(0.0);
+    assert!(apart.normalize().dot(beam).abs() < 0.4, "{apart} along {beam}");
+}
+
+#[test]
+fn ice_that_is_hit_never_stays_whole() {
+    let mut g = Game::with(&veteran(5));
+    at_level(&mut g, 0, &[Tower::Pulse]);
+    let mut large = 0;
+    for _ in 0..6 {
+        send(&mut g, &[(Enemy::Crawler, 3), (Enemy::Swarmling, 2)]);
+        g.seconds(3.5);
+        g.change::<Battle>().sim.creatures.iter_mut().for_each(|c| c.brittle_time = 9.0);
+        kill_by(&mut g, |_| (Some(weapon(Tower::Pulse, 1, 0)), Harm::Shot));
+        let cracks: Vec<_> = corpses(&mut g).into_iter().filter(|c| c.0 == End::Cracks).collect();
+        g.seconds(0.4);
+        let now = corpses(&mut g);
+        assert!(now.iter().all(|c| c.0 != End::Cracks || c.1.is_some()), "{now:?}");
+        assert!(now.iter().filter(|c| c.0 == End::Cracks).count() <= cracks.len() * 2);
+        large += now.iter().filter(|c| c.0 == End::Cracks).count();
+        g.seconds(5.0);
+        g.change::<Battle>().sim.creatures.clear();
+    }
+    assert!(large > 1, "{large}");
+}
+
+#[test]
+fn who_is_seen_as_ice_always_breaks() {
+    let mut g = Game::with(&veteran(30));
+    at_level(&mut g, 0, &[Tower::Pulse]);
+    send(&mut g, &[(Enemy::Crawler, 14)]);
+    g.seconds(6.0);
+    let sim = &mut g.change::<Battle>().sim;
+    sim.creatures.retain(|c| c.rising <= 0.0);
+    for i in 0..sim.creatures.len() {
+        sim.charge = [0.0; 4];
+        assert!(sim.power(Power::Stasis, sim.creatures[i].at));
+    }
+    g.frames(3);
+    kill_by(&mut g, |_| (Some(weapon(Tower::Mortar, 1, 0)), Harm::Blast));
+    let ends: Vec<End> = corpses(&mut g).iter().map(|c| c.0).collect();
+    assert!(ends.len() > 4 && ends.iter().all(|e| matches!(e, End::Cracks | End::Shatters)), "{ends:?}");
+}
+
+#[test]
+fn blue_fire_peels_them_away_until_nothing_is_left() {
+    let mut g = dead(&[(Enemy::Shellback, 1)], 4.0, weapon(Tower::Flamer, LAST, ending(1, 1)), Harm::Fire);
+    g.seconds(0.4);
+    let left = shells(&mut g);
+    assert!(left.len() == 1 && left[0].peels && left[0].gone < 0.6, "{left:?}");
+    // (not even the end of the wave holds that up)
+    g.seconds(1.2);
+    assert!(shells(&mut g).is_empty());
+}
+
+#[test]
+fn nobody_is_thrown_out_of_sight() {
+    let all = weapons();
+    let mut g = Game::with(&veteran(5));
+    at_level(&mut g, 0, &[Tower::Pulse]);
+    let mut far: HashMap<Entity, (Vec3, Vec3, End)> = HashMap::new();
+    for round in 0..all.len().div_ceil(8) {
+        // (so few at once that each dies as it should)
+        send(&mut g, &[(Enemy::Crawler, 8)]);
+        g.seconds(6.0);
+        kill_by(&mut g, |i| all[(round * 8 + i) % all.len()]);
+        for _ in 0..90 {
+            g.frame();
+            let world = g.app.world_mut();
+            for (e, c) in world.query::<(Entity, &Corpse)>().iter(world) {
+                if let Some(body) = &c.body {
+                    far.entry(e).or_insert((c.from.translation, body.at, c.end)).1 = body.at;
+                }
+            }
+        }
+        g.change::<Battle>().sim.creatures.clear();
+        g.seconds(3.0);
+    }
+    let mut far: Vec<(f32, End)> = far.values().map(|(a, b, end)| (a.xz().distance(b.xz()), *end)).collect();
+    far.sort_by(|a, b| b.0.total_cmp(&a.0));
+    assert!(far.len() > 40 && far[0].0 < 1.4 && far[far.len() / 4].0 < 0.9, "{far:?}");
+}
+
+#[test]
+fn a_rim_is_seen_round_the_dark_ones_only() {
+    let rims = |g: &mut Game| -> Vec<Visibility> {
+        let world = g.app.world_mut();
+        world.query_filtered::<&Visibility, With<Rim>>().iter(world).copied().collect()
+    };
+    let mut g = dead(&[(Enemy::Crawler, 1)], 4.0, weapon(Tower::Pulse, 1, 0), Harm::Shot);
+    g.seconds(0.4);
+    assert_eq!(rims(&mut g), [Visibility::Inherited]);
+    let mut g = dead(&[(Enemy::Crawler, 1)], 4.0, weapon(Tower::Rockets, 1, 0), Harm::Blast);
+    g.seconds(0.4);
+    // (one for each half, and none of the whole)
+    assert_eq!(rims(&mut g), [Visibility::Inherited; 2]);
+    let mut g = dead(&[(Enemy::Crawler, 1)], 4.0, weapon(Tower::Cryo, 1, 0), Harm::Energy);
+    g.seconds(0.1);
+    assert_eq!(rims(&mut g), [Visibility::Hidden]);
+    g.seconds(5.0);
+    assert!(rims(&mut g).is_empty());
+}
+
+#[test]
+fn a_boss_breaks_piece_by_piece_and_what_is_left_of_it_stays() {
+    for kind in [Enemy::Queen, Enemy::Titan, Enemy::Hollow] {
+        let mut g = Game::with(&veteran(31));
+        at_level(&mut g, 0, &[Tower::Pulse]);
+        send(&mut g, &[(kind, 1)]);
+        g.until("it is announced", |g| g.get::<Battle>().boss.is_some());
+        g.until("it is there", |g| g.get::<Battle>().sim.creatures.iter().any(|c| c.rising <= 0.0 && c.inside <= 0.0));
+        g.change::<Battle>().boss = Some((kind, None, 3.0));
+        kill_by(&mut g, |_| (Some(weapon(Tower::Railgun, 1, 0)), Harm::Shot));
+        assert!(g.get::<Battle>().boss.is_none(), "it is still said to be coming");
+        // one after the other
+        let mut parts = vec![];
+        for _ in 0..5 {
+            g.seconds(0.5);
+            let limbs = |g: &mut Game| {
+                corpses(g).iter().filter(|c| matches!(c.1, Some(Part::Limb(_)))).count()
+                    + shells(g).iter().filter(|s| matches!(s.part, Some(Part::Limb(_)))).count()
+            };
+            parts.push(limbs(&mut g));
+        }
+        assert!(parts[0] == 1 && parts.is_sorted() && parts[4] == LOSES.len(), "{kind:?}: {parts:?}");
+        g.seconds(7.0);
+        let all = LOSES.len() + 2;
+        assert_eq!((corpses(&mut g).len(), shells(&mut g).len()), (0, all), "{kind:?}");
+        // the next wave doesn't sweep it away
+        send(&mut g, &[(Enemy::Crawler, 1)]);
+        g.seconds(6.0);
+        let left = shells(&mut g);
+        assert!(left.len() == all && left.iter().all(|s| s.gone < 0.3 && s.reach < 1.6 && s.at.is_finite()), "{kind:?}: {left:?}");
+    }
+}
+
+#[test]
+fn the_more_die_the_less_is_made_of_each() {
+    let bright = |n: u32| {
+        let mut g = Game::with(&veteran(5));
+        at_level(&mut g, 0, &[Tower::Pulse]);
+        send(&mut g, &[(Enemy::Crawler, n)]);
+        g.seconds(9.0);
+        kill_by(&mut g, |_| (Some(weapon(Tower::Rockets, 1, 0)), Harm::Blast));
+        let there = corpses(&mut g).iter().filter(|c| c.1 != Some(Part::Side(0, true))).count();
+        g.get::<Effects>().spread() / there as f32
+    };
+    let (few, many) = (bright(2), bright(30));
+    assert!(many < few * 0.6, "{few} and {many}");
 }

@@ -211,6 +211,8 @@ fn play(
                 let first = there.min_by(|a, b| far(a.1).total_cmp(&far(b.1))).map(|c| c.0);
                 if let Some(i) = first {
                     killed(&mut b.sim, i, words[1], [number(2), number(3), number(4)], words.get(5).copied());
+                    // (at once, or in slow motion the shot would be over before anybody dies of it)
+                    b.part = 1.0;
                 }
             }
         }

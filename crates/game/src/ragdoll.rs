@@ -16,7 +16,7 @@ const FASTEST: f32 = 9.0;
 const SLOW: f32 = 0.09;
 const RESTS: f32 = 0.25;
 /// After so long it lies still in any case.
-const PATIENCE: f32 = 5.0;
+const PATIENCE: f32 = 3.0;
 /// A step in the ground higher than this is a wall.
 const WALL: f32 = 0.07;
 
@@ -120,6 +120,11 @@ impl Limb {
     /// Where it begins and where it ends.
     pub fn ends(&self) -> (Vec3, Vec3) {
         (self.from, self.tip)
+    }
+
+    /// Something draws at its tip.
+    pub fn pull(&mut self, speed: Vec3) {
+        self.speed += speed;
     }
 
     /// How it is turned, seen from what it hangs on.

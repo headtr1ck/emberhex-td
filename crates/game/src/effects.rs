@@ -190,6 +190,12 @@ impl Effects {
         (self.bits.len(), self.shows.len())
     }
 
+    /// How much of the picture all bits cover, in squares of a hex.
+    #[cfg(test)]
+    pub fn spread(&self) -> f32 {
+        self.bits.iter().map(|b| b.size.0.max(b.size.1).powi(2)).sum()
+    }
+
     pub fn chance(&mut self) -> f32 {
         self.luck ^= self.luck << 13;
         self.luck ^= self.luck >> 17;
@@ -343,6 +349,17 @@ impl Effects {
 
     /// Flames that roll outwards and cool: white, then `colour`, then a dark red of it.
     pub fn flames(&mut self, at: Vec3, n: u32, radius: f32, colour: LinearRgba) {
+        let (before, part) = (self.bits.len(), self.room());
+        self.roll(at, n, radius * part, colour);
+        self.bits.iter_mut().skip(before).for_each(|b| b.life *= part);
+    }
+
+    /// Where many die fire is smaller and sooner over, or those that still walk there couldn't be seen.
+    pub fn room(&self) -> f32 {
+        (1.0 - 0.045 * self.falling.saturating_sub(4) as f32).max(0.5)
+    }
+
+    fn roll(&mut self, at: Vec3, n: u32, radius: f32, colour: LinearRgba) {
         // (poison and light burn in their own colours)
         if colour.red > colour.green && colour.green > colour.blue * 1.5 {
             for i in 0..n.div_ceil(2) + 1 {
@@ -485,41 +502,59 @@ impl Effects {
         }
     }
 
-    /// Something very large comes apart: one explosion after the other, and then all of it.
-    pub fn finale(&mut self, at: Vec3, colour: LinearRgba, time: f32) {
-        let mut when = 0.15;
-        while when < time - 0.25 {
-            let off = self.any() * Vec3::new(0.7, 0.35, 0.7);
-            let radius = self.between(0.35, 0.7);
-            self.after(when, move |fx| {
-                fx.explosion(at + off, radius, colour);
-                fx.shake = fx.shake.max(0.35);
-            });
-            when += self.between(0.10, 0.28);
+    /// Less of all that has come since there were so many.
+    pub fn calm(&mut self, since: usize, part: f32) {
+        for b in self.bits.iter_mut().skip(since) {
+            b.life *= part;
+            b.size = (b.size.0 * part, b.size.1 * part);
         }
-        self.after(time, move |fx| fx.end(at, colour));
     }
 
-    fn end(&mut self, at: Vec3, colour: LinearRgba) {
-        self.explosion(at, 2.3, colour);
-        self.flames(at, 16, 1.4, rgb(1.0, 0.55, 0.15));
-        self.shards(at, 34, 5.0, 0.15, LinearRgba::new(0.09, 0.06, 0.08, 1.0));
-        self.smoke(at, 12, 2.2, LinearRgba::new(0.06, 0.05, 0.065, 0.75));
+    /// Something very large comes apart, and all the ember it had eaten springs out of it.
+    pub fn end(&mut self, at: Vec3, colour: LinearRgba) {
+        self.explosion(at, 1.35, colour);
+        self.shards(at, 26, 4.2, 0.15, LinearRgba::new(0.16, 0.14, 0.17, 1.0));
         let ground = at.with_y(0.02);
-        for (n, wide) in [(0.0, 3.2), (0.12, 5.0), (0.3, 7.0)] {
-            self.waves.push(Wave { at: ground, from: 0.3, to: wide, width: 0.34, colour: colour * 2.6, age: -n, life: 0.8 });
+        for (n, wide) in [(0.0, 2.6), (0.14, 4.4)] {
+            self.waves.push(Wave { at: ground, from: 0.3, to: wide, width: 0.30, colour: colour * 2.4, age: -n, life: 0.8 });
         }
-        for i in 0..14 {
-            let a = i as f32 / 14.0 * TAU + self.chance() * 0.3;
-            let far = self.between(2.0, 4.5);
+        for i in 0..9 {
+            let a = i as f32 / 9.0 * TAU + self.chance() * 0.3;
+            let far = self.between(1.6, 3.2);
             let to = at + Vec3::new(a.cos(), self.between(0.0, 0.5), a.sin()) * far;
-            let width = self.between(0.10, 0.45);
-            self.ray(at, to, width, colour * 1.8, 0.5);
+            let width = self.between(0.08, 0.30);
+            self.ray(at, to, width, colour * 1.6, 0.4);
         }
-        self.flash(ground, 8.0, colour * 1.4, 0.7);
-        self.mark(Look::Soot, ground, 2.4, LinearRgba::new(0.004, 0.003, 0.006, 0.9), 20.0);
-        self.ember(at, 40);
-        self.shake = 1.4;
+        self.flash(ground, 5.0, colour * 1.1, 0.6);
+        self.mark(Look::Soot, ground, 1.9, LinearRgba::new(0.004, 0.003, 0.006, 0.6), 20.0);
+        self.shake = self.shake.max(1.1);
+        // the fountain: it rises, bends over and rains down all round
+        for n in 0..16 {
+            self.after(0.10 + n as f32 * 0.07, move |fx| {
+                let strong = 1.0 - n as f32 / 22.0;
+                for i in 0..5 {
+                    let a = fx.chance() * TAU;
+                    let out = fx.between(0.3, 1.25);
+                    let up = fx.between(5.2, 7.6) * strong;
+                    fx.bit(Bit {
+                        at: ground + Vec3::Y * 0.25,
+                        speed: Vec3::new(a.cos() * out, up, a.sin() * out),
+                        fall: 7.5,
+                        life: up / 7.5 * 2.0,
+                        size: (0.10, 0.05),
+                        colour: if i == 0 { rgb(1.0, 0.85, 0.5) * 3.4 } else { rgb(1.0, 0.52, 0.10) * 2.8 },
+                        look: if i % 2 == 0 { Look::Shard } else { Look::Soft },
+                        turn: a,
+                        spin: 9.0,
+                        drag: 0.15,
+                        ..default()
+                    });
+                }
+                if n % 3 == 0 {
+                    fx.ember(ground + Vec3::Y * 0.8, 7);
+                }
+            });
+        }
     }
 }
 

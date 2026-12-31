@@ -9,15 +9,21 @@ use game3_sim::sim::Weapon;
 
 use crate::board::Land;
 use crate::canvas::{Canvas, Look};
-use crate::corpses::{Corpse, ichor};
+use crate::corpses::{Bones, Corpse, ichor};
 use crate::effects::*;
 use crate::ragdoll::{Pillar, Solid};
+use crate::shells::{Moulds, Part};
 use crate::view::HIGH;
 
 /// So long it stands there as ice before it breaks or falls.
 pub const FROZEN: f32 = 0.28;
+/// So many of those that something hard hits in the cold break.
+pub const BREAKS: f32 = 0.6;
 /// So long a boss takes to die.
-pub const BOSS_DIES: f32 = 2.2;
+pub const BOSS_DIES: f32 = 2.9;
+/// When its limbs come off, one after the other and ever faster, and when all is still before the end.
+pub const LOSES: [f32; 6] = [0.30, 0.76, 1.16, 1.50, 1.78, 2.00];
+pub const SILENT: f32 = 2.25;
 /// If so many are falling already, the next ones die in a simpler way.
 pub const MANY: usize = if cfg!(target_os = "android") { 10 } else { 18 };
 /// So many halves fly about at most.
@@ -39,16 +45,17 @@ pub enum End {
     Burnt,
     /// Runs into a puddle.
     Melts,
-    /// Frozen through. It breaks to pieces, or it topples and lies there as ice.
+    /// Frozen through. It breaks to pieces.
     Shatters,
-    Topples,
+    /// The same, but it was hit by something hard: it breaks there, and large pieces fly on.
+    Cracks,
     /// A boss.
     Huge,
 
     // ── and each weapon ──
     /// Pulse gun: a last burst shakes it and knocks it off its feet, and the holes glow.
     Punched,
-    /// Ricochet: a disc takes it along, and it spins like a top.
+    /// Ricochet: a disc holds it for a blink and takes it along, spinning as flat as the disc.
     Spun,
     /// Railgun: run through it hangs there for a blink, then it is torn along the line of the shot.
     Pierced,
@@ -58,7 +65,7 @@ pub enum End {
     Tossed,
     /// Earthshaker: the ground jumps from under it, and it comes down flat.
     Quaked,
-    /// Bunker buster: driven into the ground.
+    /// Bunker buster: driven into the ground head first, and there it sticks.
     Crushed,
     /// Rockets: blown apart, and the parts trail smoke.
     Blown,
@@ -70,12 +77,14 @@ pub enum End {
     Flipped,
     /// Flak: with a torn wing it spirals down.
     Downed,
-    /// Drones: one small sting after the other, until its legs give way.
+    /// Drones: it jerks at one small sting after the other, from all sides, and falls onto its back.
     Stung,
-    /// Fire: it runs on for a few steps.
+    /// Fire: a few hasty steps, and a puff.
     Runs,
     /// Fire so hot that they run like metal.
     Slumps,
+    /// The blue flame: it flakes away into embers, from the side where the nozzle is.
+    Peels,
     /// Poison: it swells and bursts.
     Swells,
     /// The lance from the sky: it is lifted in the light, and little comes down again.
@@ -92,7 +101,7 @@ impl End {
             return match harm {
                 Harm::Blast if lance => End::Lifted,
                 Harm::Fire => End::Burnt,
-                _ if cold && luck < 0.5 => End::Topples,
+                _ if cold && luck < 0.5 => End::Cracks,
                 _ if cold => End::Shatters,
                 Harm::Shot => End::Falls,
                 Harm::Blast => End::Thrown,
@@ -104,7 +113,8 @@ impl End {
         match (ending, harm) {
             (Some(Ending::Cataclysm), Harm::Blast) => return End::Shadow,
             (Some(Ending::Headhunter), Harm::Blast) => return End::Carried,
-            (Some(Ending::WhiteHeat | Ending::BlueFlame), _) => return End::Slumps,
+            (Some(Ending::WhiteHeat), _) => return End::Slumps,
+            (Some(Ending::BlueFlame), _) => return End::Peels,
             // (whoever dies of this one is the keg, or stood beside it)
             (Some(Ending::PowderKeg), Harm::Shot | Harm::Fire) => return End::Blown,
             (_, Harm::Fire) if enemy.spec().flies => return End::Burnt,
@@ -113,8 +123,8 @@ impl End {
             _ => {}
         }
         // what is frozen breaks when something hard hits it, but not always: or one would never see what it was
-        if cold && !matches!(by.kind, Tower::Railgun | Tower::Laser | Tower::Tesla | Tower::Cryo) && luck < 0.6 {
-            return if luck < 0.3 { End::Topples } else { End::Shatters };
+        if cold && !matches!(by.kind, Tower::Railgun | Tower::Laser | Tower::Tesla | Tower::Cryo) && luck < BREAKS {
+            return if luck < 0.35 { End::Cracks } else { End::Shatters };
         }
         match by.kind {
             Tower::Pulse if harm == Harm::Blast => End::Thrown,
@@ -156,21 +166,26 @@ impl End {
     pub fn held(self) -> f32 {
         match self {
             End::Shocked => 0.5,
-            End::Shatters | End::Topples => FROZEN,
+            End::Shatters => FROZEN,
+            End::Cracks => 0.12,
             End::Huge => BOSS_DIES,
             End::Punched => 0.12,
             End::Pierced => 0.17,
             End::Cut => 0.20,
-            End::Stung => 0.36,
+            End::Stung => 0.50,
+            End::Spun => 0.62,
+            End::Quaked => 0.78,
+            End::Crushed => 0.24,
+            End::Peels => 0.20,
             End::Carried => 0.30,
             End::Shadow => 0.20,
             End::Downed => 0.80,
-            End::Runs => 0.45,
+            End::Runs => 0.36,
             End::Slumps => 0.18,
             End::Swells => 0.50,
             End::Lifted => 0.50,
-            End::Falls | End::Thrown | End::Burnt | End::Melts | End::Spun => 0.0,
-            End::Tossed | End::Quaked | End::Crushed | End::Blown | End::Flipped => 0.0,
+            End::Falls | End::Thrown | End::Burnt | End::Melts => 0.0,
+            End::Tossed | End::Blown | End::Flipped => 0.0,
         }
     }
 
@@ -180,21 +195,25 @@ impl End {
             End::Melts => Some((0.9, 0.10)),
             End::Slumps => Some((1.3, 0.13)),
             End::Swells => Some((0.45, 0.10)),
-            End::Crushed => Some((0.10, 0.22)),
             End::Shadow => Some((0.02, 0.015)),
             _ => None,
         }
     }
 
+    /// It doesn't fall at all: it stays as it is when nothing holds it any more.
+    pub fn stands(self) -> bool {
+        matches!(self, End::Crushed | End::Peels)
+    }
+
     /// Its limbs jerk while it is held.
     pub fn twitches(self) -> bool {
-        matches!(self, End::Shocked | End::Stung)
+        matches!(self, End::Shocked | End::Stung | End::Quaked | End::Spun)
     }
 
     /// It goes on walking, or beating its wings, for as long as it is held: so much faster.
     pub fn walks(self) -> Option<f32> {
         match self {
-            End::Runs => Some(2.4),
+            End::Runs => Some(4.2),
             End::Downed => Some(2.8),
             _ => None,
         }
@@ -202,12 +221,15 @@ impl End {
 
     /// It comes apart when it is let go.
     pub fn splits(self) -> bool {
-        matches!(self, End::Pierced | End::Cut | End::Blown | End::Carried)
+        matches!(self, End::Pierced | End::Cut | End::Blown | End::Carried | End::Cracks | End::Huge)
     }
 
     /// All of it has one colour: it needs none of its own.
     pub fn bare(self) -> bool {
-        matches!(self, End::Burnt | End::Shocked | End::Topples | End::Shatters | End::Runs | End::Slumps | End::Shadow | End::Lifted)
+        matches!(
+            self,
+            End::Burnt | End::Shocked | End::Cracks | End::Shatters | End::Runs | End::Slumps | End::Peels | End::Shadow | End::Lifted
+        )
     }
 }
 
@@ -219,6 +241,7 @@ const MINT: LinearRgba = LinearRgba::rgb(0.30, 1.0, 0.66);
 const AMBER: LinearRgba = LinearRgba::rgb(1.0, 0.50, 0.06);
 const ACID: LinearRgba = LinearRgba::rgb(0.62, 1.0, 0.08);
 const DIRT: LinearRgba = LinearRgba::new(0.085, 0.060, 0.042, 1.0);
+const PUFF: LinearRgba = LinearRgba::new(0.30, 0.29, 0.32, 0.55);
 const BLACK: LinearRgba = LinearRgba::new(0.022, 0.019, 0.022, 0.6);
 
 /// The colour of a weapon, as it is in its shots.
@@ -333,11 +356,11 @@ fn scratch(fx: &mut Effects, a: Vec3, b: Vec3, wide: f32, colour: LinearRgba, li
     });
 }
 
-/// What was white-hot cools: over its own colour to a dark red, and then it is out.
+/// What was white-hot cools: over its own colour to a dark amber, and then it is out.
 fn heat(colour: LinearRgba, t: f32) -> LinearRgba {
     let hot = LinearRgba::rgb(1.0, 0.92, 0.78) * 3.4;
     let own = colour * 2.4;
-    let dull = LinearRgba::rgb(0.75, 0.05, 0.015);
+    let dull = LinearRgba::rgb(0.55, 0.17, 0.03);
     let now = if t < 0.22 { hot.mix(&own, t / 0.22) } else { own.mix(&dull, ((t - 0.22) / 0.5).min(1.0)) };
     (now * ((1.0 - t) * 2.2).clamp(0.0, 1.0)).with_alpha(1.0)
 }
@@ -351,18 +374,8 @@ pub fn starts(fx: &mut Effects, end: End, by: Option<Weapon>, colour: LinearRgba
     match end {
         End::Spun => {
             cross(fx, at, size * 1.3, colour * 2.4, 0.14);
-            // the disc goes round it once
-            let turn = fx.chance() * TAU;
-            fx.show(0.45, move |canvas, t| {
-                let out = (1.0 - t) * (1.0 - t);
-                for k in 0..5 {
-                    let a = |k: f32| turn + t * 11.0 - k * 0.42;
-                    let p = |a: f32| at + Vec3::new(a.cos(), 0.1, a.sin()) * size * (0.75 + 0.5 * t);
-                    let fade = 1.0 - k as f32 / 5.0;
-                    let light = colour * (2.8 * out * fade);
-                    canvas.line(true, p(a(k as f32)), p(a(k as f32 + 1.0)), 0.07 * fade + 0.02, light, light);
-                }
-            });
+            // the disc bites into it, and hums there for a blink
+            fx.show(0.16, move |canvas, t| canvas.ring(true, at, size * (0.95 - 0.35 * t), 0.05, colour * (2.6 * (1.0 - t * t))));
         }
         End::Pierced => {
             // the lance is still in it
@@ -377,17 +390,13 @@ pub fn starts(fx: &mut Effects, end: End, by: Option<Weapon>, colour: LinearRgba
         End::Tossed => {
             let strong = if ending == Some(Ending::Carpet) || by.is_some_and(|b| b.path() == Some(1)) { 0.7 } else { 1.0 };
             dirt(fx, ground, 9 + (size * 10.0) as u32, 5.2 * strong, 0.07 + size * 0.10);
-            fx.wave(ground, 0.1, size * 2.0, FIRE * 1.4, 0.22);
             fx.mark(Look::Soot, ground, size * 1.2, LinearRgba::new(0.012, 0.009, 0.008, 0.8), 6.0);
         }
-        End::Quaked => {
-            dust(fx, ground, size * 1.7, 9);
-            dirt(fx, ground, 7, 3.4, 0.10);
-        }
+        // (each time it comes down again there is more of it)
+        End::Quaked => dust(fx, ground, size * 1.7, 8),
         End::Crushed => {
-            dirt(fx, ground, 12, 4.4, 0.09 + size * 0.06);
+            dirt(fx, ground, 10, 4.4, 0.09 + size * 0.06);
             dust(fx, ground, size * 1.5, 7);
-            fx.shards(at, 6 + (size * 14.0) as u32, 3.6, 0.10 + size * 0.10, LinearRgba::new(0.16, 0.10, 0.11, 1.0));
             // the ground cracks
             let first = fx.chance() * TAU;
             for i in 0..6 {
@@ -398,11 +407,10 @@ pub fn starts(fx: &mut Effects, end: End, by: Option<Weapon>, colour: LinearRgba
         }
         End::Blown => {
             let turn = fx.chance() * TAU;
-            let (big, hot) = (size * 2.7, rgb(1.0, 0.45, 0.14));
+            let (big, hot) = (size * 1.9, rgb(1.0, 0.45, 0.14));
             fx.bit(Bit { at, life: 0.13, size: (big, big * 0.5), colour: hot * 2.6, look: Look::Star, turn, ..default() });
-            fx.flames(at, 3 + (size * 5.0) as u32, size * 1.1, FIRE);
             fx.wave(ground, 0.1, size * 2.6, FIRE * 1.8, 0.22);
-            fx.shards(at, 5 + (size * 16.0) as u32, 3.4, 0.08 + size * 0.14, LinearRgba::new(0.10, 0.06, 0.07, 1.0));
+            fx.shards(at, 4 + (size * 10.0) as u32, 3.0, 0.07 + size * 0.10, LinearRgba::new(0.17, 0.15, 0.18, 1.0));
             // pieces that draw white smoke after them
             for i in 0..3 + (size * 5.0) as u32 {
                 let a = i as f32 * 2.4 + turn;
@@ -438,7 +446,10 @@ pub fn starts(fx: &mut Effects, end: End, by: Option<Weapon>, colour: LinearRgba
             glitter(fx, at, 7, size);
         }
         End::Runs => {
-            fx.flames(at, 2 + (size * 4.0) as u32, size * 0.7, FIRE);
+            fx.flames(at, 1 + (size * 3.0) as u32, size * 0.6, FIRE);
+        }
+        End::Peels => {
+            fx.flash(ground, size * 2.2, colour * 0.9, 0.9);
         }
         End::Slumps => {
             fx.flash(ground, size * 2.4, colour * 1.2, 1.2);
@@ -532,15 +543,26 @@ pub fn held(fx: &mut Effects, c: &mut Corpse, place: &mut Transform, land: &Land
             }
         }
         End::Huge => {
-            // it rears, shakes and glows, until it can't hold together
-            let shake = (now * 60.0).sin() * 0.03 * (1.0 + 2.0 * t);
-            place.translation = c.from.translation + Vec3::new(shake, 0.0, -shake);
-            place.scale = c.from.scale * (1.0 + 0.10 * t * t);
-            if fx.chance() < (10.0 + 30.0 * t) * step {
+            // it shakes and leans to where it has lost something, and then all is still for a moment
+            let calm = ((SILENT - c.age) * 5.0).clamp(0.0, 1.0);
+            let shake = (now * 60.0).sin() * 0.022 * (1.0 + t) * calm;
+            c.lean *= 1.0 - (1.6 * step).min(1.0);
+            place.translation = c.from.translation + Vec3::new(shake, 0.0, -shake) + c.lean.with_y(0.0) * 0.22;
+            place.rotation = Quat::from_scaled_axis(Vec3::Y.cross(c.lean) * 0.34) * c.from.rotation;
+            place.scale = c.from.scale * (1.0 - 0.05 * (1.0 - calm));
+            if calm > 0.0 && fx.chance() < (5.0 + 16.0 * t) * step {
                 // light breaks out of it, the last of it in the colour of what killed it
-                let to = fx.any() * Vec3::new(1.6, 1.0, 1.6) + Vec3::Y * 0.5;
+                let to = fx.any() * Vec3::new(1.3, 0.8, 1.3) + Vec3::Y * 0.5;
                 let colour = if fx.chance() < t { c.tone } else { ichor(c.kind) };
-                fx.ray(middle, middle + to, 0.16 + 0.26 * t, colour * 1.5, 0.22);
+                fx.ray(middle, middle + to, 0.10 + 0.14 * t, colour * 1.4, 0.2);
+            }
+            if at(SILENT) {
+                // it draws in all light
+                let (foot, colour, time) = (middle.with_y(0.06), ichor(c.kind), BOSS_DIES - SILENT);
+                fx.show(time, move |canvas, t| {
+                    canvas.ring(true, foot, 1.7 * (1.0 - t * t) + 0.1, 0.05 + 0.10 * t, colour * (1.5 * t));
+                    canvas.spot(true, middle, 0.25 + 0.35 * t * t, colour * (1.6 * t * t));
+                });
             }
         }
         End::Punched => {
@@ -573,13 +595,15 @@ pub fn held(fx: &mut Effects, c: &mut Corpse, place: &mut Transform, land: &Land
             }
         }
         End::Stung => {
-            // small darts in pairs, from everywhere, and its legs give way
-            for when in [0.0, 0.07, 0.14, 0.20, 0.27] {
+            // small darts in pairs, each time from another side, and each time it jumps
+            for (n, when) in [0.0, 0.11, 0.21, 0.30, 0.38].into_iter().enumerate() {
                 if at(when) {
-                    let hole = c.hole(fx, 0.12, 1.1);
-                    let spot = place.transform_point(hole);
-                    let a = fx.chance() * TAU;
-                    let from = spot + Vec3::new(a.cos(), 0.9, a.sin()) * 0.5;
+                    let a = c.luck * TAU + n as f32 * 2.5;
+                    let side = Vec3::new(a.cos(), 0.0, a.sin());
+                    let spot = middle + (place.rotation * ((place.rotation.inverse() * side) * c.reach * 0.7)) * c.from.scale.x;
+                    let hole = place.rotation.inverse() * (spot + Vec3::Y * c.reach.y * 0.4 - place.translation) / place.scale;
+                    c.holes.push(Hole { at: hole, size: 0.10 * (0.6 + c.size), colour: MINT, age: 0.0, life: 1.0 });
+                    let from = spot + side * 0.55 + Vec3::Y * 0.4;
                     let off = Vec3::new(-a.sin(), 0.0, a.cos()) * 0.05;
                     for side in [off, -off] {
                         fx.show(0.12, move |canvas, t| {
@@ -588,17 +612,98 @@ pub fn held(fx: &mut Effects, c: &mut Corpse, place: &mut Transform, land: &Land
                             canvas.line(true, tip + (from - spot) * 0.45 * (1.0 - t), tip, 0.055, light * 0.1, light);
                         });
                     }
-                    cross(fx, spot, 0.30, MINT * 2.6, 0.11);
+                    cross(fx, spot, 0.22 + c.size * 0.3, MINT * 2.4, 0.10);
                     fx.sparks(spot, 2, 1.1, MINT);
-                    let jolt = (spot - from).with_y(0.0).normalize_or_zero();
-                    place.rotation = Quat::from_scaled_axis(Vec3::Y.cross(jolt) * 0.16) * place.rotation;
-                    place.translation += jolt * 0.02;
+                    c.lean = -side;
                     if let Some(body) = &mut c.body {
-                        body.jerk(|| fx.any() * 2.2);
+                        body.jerk(|| Vec3::Y * 2.5 + fx.any() * 3.0);
                     }
                 }
             }
-            place.rotation = place.rotation.slerp(c.from.rotation, (step * 9.0).min(1.0));
+            // it is thrown to the other side and comes back, ever less on its feet
+            c.lean *= 1.0 - (9.0 * step).min(1.0);
+            place.translation = c.from.translation + c.lean * 0.10 + Vec3::Y * 0.14 * c.lean.length();
+            place.rotation = Quat::from_scaled_axis(Vec3::Y.cross(c.lean) * 0.62) * c.from.rotation;
+            if let Some(body) = &mut c.body {
+                body.put(place.translation, place.rotation);
+            }
+        }
+        End::Spun => {
+            // it hangs there for a blink, and then it goes along the line of the shot, as flat as the disc
+            let go = ((c.age - 0.14) / (whole - 0.14)).clamp(0.0, 1.0);
+            let on = 1.0 - (1.0 - go) * (1.0 - go);
+            let to = c.from.translation + ahead * 0.40 * on;
+            if free(land, place.translation, to) {
+                (place.translation.x, place.translation.z) = (to.x, to.z);
+            }
+            place.translation.y = c.from.translation.y + 0.05 * (c.age * 20.0).min(1.0) + 0.26 * (go * PI).sin();
+            let round = Quat::from_rotation_y(on * 2.5 * TAU * if c.luck < 0.5 { 1.0 } else { -1.0 });
+            turn_about(place, c.heart, round * c.from.rotation);
+            if let Some(body) = &mut c.body {
+                body.put(place.translation, place.rotation);
+                // its legs fly outwards
+                let (at, out) = (body.at, 30.0 * step * (1.0 - go));
+                body.limbs.iter_mut().for_each(|l| l.pull((l.ends().1 - at).with_y(0.03).normalize_or_zero() * out));
+            }
+            if go > 0.0 && go < 0.8 {
+                // two arcs that turn with it
+                let (middle, size, out) = (c.middle(place), c.size, 1.0 - go);
+                let (tone, turn) = (c.tone, on * 2.5 * TAU * if c.luck < 0.5 { -1.0 } else { 1.0 });
+                fx.show(0.05, move |canvas, _| {
+                    for k in 0..8 {
+                        let a = |k: i32| turn + (k / 4) as f32 * PI - (k % 4) as f32 * 0.36;
+                        let p = |a: f32| middle + Vec3::new(a.cos(), 0.0, a.sin()) * size * 0.95;
+                        let light = tone * (1.9 * out * (1.0 - (k % 4) as f32 / 4.0));
+                        canvas.line(true, p(a(k)), p(a(k) - 0.36), 0.05, light, light * 0.7);
+                    }
+                });
+            }
+        }
+        End::Quaked => {
+            // as on a drum: it hops three times, each time lower, with all its legs in the air
+            let hops = [(0.0, 0.42, 0.50), (0.42, 0.24, 0.17), (0.66, 0.12, 0.05)];
+            for (from, long, high) in hops {
+                let k = (c.age - from) / long;
+                if (0.0..1.0).contains(&k) {
+                    place.translation = c.from.translation + Vec3::Y * high * 4.0 * k * (1.0 - k);
+                    let rock = (c.luck - 0.5) * 0.7 * (k * PI).sin();
+                    place.rotation = Quat::from_rotation_y(rock) * c.from.rotation * Quat::from_rotation_z(rock * 0.5);
+                }
+                if at(from + long) {
+                    let foot = middle.with_y(land.height(middle.xz()));
+                    dust(fx, foot, c.size * (1.0 + 2.0 * high), 7);
+                }
+            }
+            if let Some(body) = &mut c.body {
+                body.put(place.translation, place.rotation);
+                body.jerk(|| Vec3::Y * 9.0 * step);
+            }
+        }
+        End::Crushed => {
+            // head down it goes into the ground like a nail, up to its middle
+            let go = (t * 1.4).min(1.0).powi(2);
+            let ground = land.height(c.from.translation.xz());
+            let down = Quat::from_rotation_x(-1.25 * go) * Quat::from_rotation_z((c.luck - 0.5) * 0.7 * go);
+            let long = c.reach.z * c.from.scale.x;
+            let from = c.from.translation + c.from.rotation * (c.heart * c.from.scale);
+            let mid = from.with_y(from.y.lerp(ground + long * 0.28, go) + 0.25 * (t * PI).sin());
+            place.rotation = c.from.rotation * down;
+            place.translation = mid - place.rotation * (c.heart * place.scale);
+            if at(whole * 0.72) {
+                dirt(fx, mid.with_y(ground), 8, 3.0, 0.06 + c.size * 0.06);
+                dust(fx, mid.with_y(ground), c.size * 1.3, 6);
+            }
+        }
+        End::Peels => {
+            place.translation = c.from.translation + fx.any().with_y(0.0) * 0.010 + ahead * 0.03 * t;
+        }
+        End::Cracks => {
+            // the crack runs through it from where it was hit
+            if at(0.0) {
+                c.holes.push(Hole { at: c.heart, size: 0.10 + c.size * 0.2, colour: FROST, age: 0.0, life: 0.2 });
+                cross(fx, middle, c.size * 1.2, FROST * 2.0, 0.12);
+            }
+            place.translation = c.from.translation + (ahead * 0.04 + fx.any() * 0.012).with_y(0.0) * t;
         }
         End::Pierced => {
             // time stands still: it is lifted onto its toes, stretched along the line
@@ -614,19 +719,19 @@ pub fn held(fx: &mut Effects, c: &mut Corpse, place: &mut Transform, land: &Land
         End::Cut => {
             // it doesn't move at all: the line burns through it (`shine` draws that)
             if at(0.0) {
-                let (side, w) = (place.rotation * Vec3::X, c.reach.x * place.scale.x * 1.6 + 0.12);
+                let (side, w) = (c.beam(), c.reach.x * place.scale.x * 1.6 + 0.12);
                 let foot = middle.with_y(land.height(middle.xz()));
                 scratch(fx, foot - side * w, foot + side * w, 0.055, c.tone, 1.7);
             }
             if fx.chance() < 60.0 * step {
-                let along = place.rotation * Vec3::X * (t * 2.0 - 1.0) * c.reach.x * place.scale.x;
+                let along = c.beam() * (t * 2.0 - 1.0) * c.reach.x * place.scale.x;
                 drops(fx, middle + along + Vec3::Y * c.reach.y * 0.5, 1, 1.3, 0.05, rgb(1.0, 0.62, 0.30) * 3.0);
             }
         }
         End::Carried => {
             // on the tip of the rocket it goes up and away
             let go = t * t * (1.6 - 0.6 * t);
-            let to = ahead * 1.5 + Vec3::Y * 0.85;
+            let to = ahead * 0.55 + Vec3::Y * 0.80;
             place.translation = c.from.translation + to * go;
             let over = Quat::from_scaled_axis(Vec3::Y.cross(ahead) * 0.9 * go);
             turn_about(place, c.heart, over * c.from.rotation);
@@ -670,17 +775,23 @@ pub fn held(fx: &mut Effects, c: &mut Corpse, place: &mut Transform, land: &Land
             }
         }
         End::Runs => {
-            // it runs on, to one side and the other, as long as nothing is in its way
-            let speed = c.own.length().clamp(0.35, 0.8) * 2.1 * (1.0 - 0.45 * t);
-            let turn = (now * 9.0 + c.luck * TAU).sin() * 0.55;
+            // a few hasty steps, as if the ground were hot, and a small puff at each
+            let speed = c.own.length().clamp(0.35, 0.8) * 1.6;
+            let turn = (c.age * 17.0 + c.luck * TAU).sin() * 0.65;
             let way = Quat::from_rotation_y(turn) * (c.from.rotation * Vec3::NEG_Z);
             let to = place.translation + way * speed * step;
-            let (low, high) = (land.height(place.translation.xz()), land.height(to.xz()));
-            let blocked = |p: &Pillar| p.at.distance(to.xz()) < p.radius + 0.10 && to.y < p.top;
-            if (high - low).abs() < 0.05 && !land.pillars().iter().any(blocked) {
-                place.translation = to;
+            if free(land, place.translation, to) {
+                (place.translation.x, place.translation.z) = (to.x, to.z);
             }
-            place.rotation = place.rotation.slerp(Quat::from_rotation_y(turn) * c.from.rotation, (step * 12.0).min(1.0));
+            let hop = (c.age / 0.12).fract();
+            place.translation.y = c.from.translation.y + 0.36 * hop * (1.0 - hop);
+            let rock = Quat::from_rotation_z((c.age / 0.12 * PI).sin() * 0.28);
+            place.rotation = place.rotation.slerp(Quat::from_rotation_y(turn) * c.from.rotation * rock, (step * 20.0).min(1.0));
+            for when in [0.12, 0.24] {
+                if at(when) {
+                    fx.smoke(middle.with_y(0.03), 1, 0.12 + c.size * 0.35, PUFF);
+                }
+            }
         }
         End::Slumps => {
             place.translation = c.from.translation + fx.any().with_y(0.0) * 0.012;
@@ -721,6 +832,28 @@ pub fn held(fx: &mut Effects, c: &mut Corpse, place: &mut Transform, land: &Land
     }
 }
 
+/// Whether nothing is in the way of who goes from here to there: no step in the ground and no tower.
+fn free(land: &Land, from: Vec3, to: Vec3) -> bool {
+    let blocked = |p: &Pillar| p.at.distance(to.xz()) < p.radius + 0.10 && to.y < p.top;
+    (land.height(to.xz()) - land.height(from.xz())).abs() < 0.05 && !land.pillars().iter().any(blocked)
+}
+
+/// A limb of a boss comes off at `at`: a crack, light out of the joint, and plates that spring off with it.
+pub fn comes_off(fx: &mut Effects, c: &mut Corpse, at: Vec3, middle: Vec3) {
+    let out = (at - middle).with_y(0.0).normalize_or(Vec3::X);
+    let colour = ichor(c.kind);
+    cross(fx, at, 0.55, colour * 2.4, 0.13);
+    fx.sparks(at, 9, 2.6, colour);
+    fx.shards(at, 5, 2.4, 0.15, LinearRgba::new(0.20, 0.18, 0.22, 1.0));
+    fx.smoke(at, 1, 0.5, LinearRgba::new(0.16, 0.15, 0.18, 0.4));
+    fx.shake = fx.shake.max(0.28);
+    for _ in 0..4 {
+        let speed = out * fx.between(1.0, 2.6) + Vec3::Y * fx.between(1.0, 2.4) + fx.any() * 0.5;
+        fx.bit(Bit { at, speed, fall: 7.0, life: 0.55, size: (0.09, 0.03), colour: EMBER * 2.6, streak: 0.05, ..default() });
+    }
+    c.lean = (c.lean + out).clamp_length_max(1.4);
+}
+
 /// A ring round the line of a shot, at `off` from its middle, that widens.
 fn ring(fx: &mut Effects, middle: Vec3, off: Vec3, ahead: Vec3, size: f32, colour: LinearRgba, life: f32) {
     let side = ahead.cross(Vec3::Y).normalize_or(Vec3::X);
@@ -759,8 +892,23 @@ pub fn let_go(fx: &mut Effects, c: &mut Corpse, place: &mut Transform) -> bool {
             shatter(fx, c.size, middle, c.blow);
             false
         }
-        End::Topples => {
-            fx.shards(middle, 4 + (c.size * 10.0) as u32, 1.4, 0.05 + c.size * 0.1, LinearRgba::new(0.42, 0.75, 0.95, 0.95));
+        End::Cracks if c.whole => {
+            shatter(fx, c.size, middle, c.blow);
+            false
+        }
+        End::Cracks => {
+            // splinters out of the crack, most of them the way the shot goes
+            let (ahead, ice) = (c.blow.normalize_or(Vec3::X), LinearRgba::new(0.42, 0.75, 0.95, 0.95));
+            fx.shards(middle, 3 + (c.size * 7.0) as u32, 1.4, 0.05 + c.size * 0.10, ice);
+            fx.shards(middle + ahead * 0.2, 3 + (c.size * 6.0) as u32, 1.8, 0.07 + c.size * 0.14, ice);
+            fx.bit(Bit { at: middle, life: 0.16, size: (c.size * 1.6, c.size * 0.6), colour: FROST * 1.8, look: Look::Star, ..default() });
+            fx.smoke(middle, 1, c.size * 0.8, LinearRgba::new(0.55, 0.75, 0.9, 0.3));
+            true
+        }
+        End::Runs => {
+            // puff
+            fx.smoke(middle, 3, 0.16 + c.size * 0.55, PUFF);
+            dust(fx, ground, c.size * 1.1, 5);
             true
         }
         End::Huge => {
@@ -943,9 +1091,21 @@ pub fn goes_on(fx: &mut Effects, c: &Corpse, middle: Vec3, step: f32) {
 }
 
 /// What glows on them: holes, the edges of a cut, and lightning in their bones.
-pub fn shine(corpses: Query<(&Corpse, &Transform)>, mut canvas: ResMut<Canvas>, time: Res<Time>) {
+pub fn shine(
+    corpses: Query<(Entity, &Corpse, &Transform)>,
+    bones: Bones,
+    moulds: Res<Moulds>,
+    mut canvas: ResMut<Canvas>,
+    time: Res<Time>,
+) {
     let beat = (time.elapsed_secs() * 34.0) as u32;
-    for (c, place) in &corpses {
+    for (e, c, place) in &corpses {
+        // the outline of a cut, where it is now
+        let edge = |part: Part| {
+            let (Some(mould), Some(pose), Some(was)) = (moulds.get(c.kind), bones.pose(e), bones.place(e)) else { return vec![] };
+            let on = place.compute_affine() * was.inverse();
+            mould.edge(part, &pose.iter().map(|b| on * *b).collect::<Vec<_>>())
+        };
         for h in c.holes.iter().filter(|h| h.age < h.life) {
             let t = h.age / h.life;
             let at = place.transform_point(h.at);
@@ -955,41 +1115,40 @@ pub fn shine(corpses: Query<(&Corpse, &Transform)>, mut canvas: ResMut<Canvas>, 
         let after = c.age - c.end.held();
         match c.end {
             End::Cut if after < 0.0 => {
-                // the line eats its way through
-                let part = c.age / c.end.held();
-                let (w, h) = (c.reach.x * 0.8, c.reach.y * 0.55);
-                let p = |k: f32| {
-                    let a = PI * (1.0 - k);
-                    place.transform_point(Vec3::new(c.heart.x + a.cos() * w, c.heart.y + a.sin() * h, 0.0))
-                };
-                for i in 0..8 {
-                    let (a, b) = (i as f32 / 8.0, (i as f32 + 1.0) / 8.0);
-                    if a < part {
-                        let light = heat(c.tone, (part - a) * 0.3);
-                        canvas.line(true, p(a), p(b.min(part)), 0.05, light, light);
+                // the line eats its way through, along the beam
+                let (part, beam) = (c.age / c.end.held(), c.beam());
+                let lines = edge(Part::Side(c.way, false));
+                let far = |p: &Vec3| p.dot(beam);
+                let (low, high) = lines.iter().flatten().map(far).fold((f32::MAX, f32::MIN), |b, f| (b.0.min(f), b.1.max(f)));
+                let now = low + (high - low) * part;
+                let mut tip = c.middle(place);
+                for [a, b] in lines.iter().filter(|l| far(&l[0]).min(far(&l[1])) < now) {
+                    let light = heat(c.tone, (now - far(a)).max(0.0) / (high - low).max(0.01) * 0.3);
+                    canvas.line(true, *a, *b, 0.035, light, light);
+                    for p in [a, b] {
+                        if far(p) <= now + 0.03 && (far(p) > far(&tip) + 0.02 || (far(p) > far(&tip) - 0.02 && p.y > tip.y)) {
+                            tip = *p;
+                        }
                     }
                 }
-                let tip = p(part);
-                canvas.spot(true, tip, 0.20, c.tone * 1.6);
-                canvas.spot(true, tip, 0.07, LinearRgba::rgb(1.0, 0.95, 0.85) * 3.0);
+                canvas.spot(true, tip, 0.18, c.tone * 1.5);
+                canvas.spot(true, tip, 0.06, LinearRgba::rgb(1.0, 0.95, 0.85) * 3.0);
             }
-            End::Cut | End::Pierced | End::Blown | End::Carried if c.half.is_some() => {
+            End::Cut | End::Pierced | End::Blown | End::Carried if c.part.is_some() => {
                 let life = match c.end {
-                    End::Cut => 1.9,
+                    End::Cut => 1.7,
                     End::Pierced => 0.8,
-                    _ => 0.7,
+                    _ => 0.6,
                 };
-                if after < life {
+                if after < life
+                    && let Some(part) = c.part
+                {
+                    // where it was cut its outline glows, and a little of what is inside
                     let light = heat(c.tone, after / life);
-                    let (w, h) = (c.reach.x * 0.45, c.reach.y * 0.55);
-                    // the face of the cut glows, and its upper edge, which is what one sees of it from above
-                    let p = |x: f32, y: f32| place.transform_point(Vec3::new(c.heart.x + x * w, c.heart.y + y * h, 0.0));
-                    let (middle, wide) = (p(0.0, 0.0), 0.02 + 0.05 * c.size);
-                    canvas.soft_face(middle, (p(1.0, 0.0) - middle) * 1.5, (p(0.0, 1.0) - middle) * 1.5, light * 0.4);
-                    for (a, b) in [((-1.0, 0.1), (-0.6, 0.8)), ((-0.6, 0.8), (0.6, 0.8)), ((0.6, 0.8), (1.0, 0.1))] {
-                        canvas.line(true, p(a.0, a.1), p(b.0, b.1), wide, light, light);
-                    }
-                    canvas.spot(true, place.transform_point(c.heart.with_z(0.0)), c.size * 0.34, light * 0.25);
+                    let lines = edge(part);
+                    let n = (lines.len() * 2).max(1) as f32;
+                    canvas.spot(true, lines.iter().flatten().sum::<Vec3>() / n, 0.05 + c.size * 0.30, light * 0.22);
+                    lines.iter().for_each(|[a, b]| canvas.line(true, *a, *b, 0.020 + 0.018 * c.size, light, light));
                 }
             }
             End::Shocked if after < 0.0 && !beat.wrapping_mul(7).wrapping_add(c.id).is_multiple_of(3) => {
