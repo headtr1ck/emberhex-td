@@ -37,8 +37,8 @@ WORK = ROOT / "target/scratch/tech"
 SIZE = 2048
 LOOP = 12  # seconds of the animation
 FPS = 24
-PLACE = Vector((0.80, 6.30, 0.97))  # the middle of the platform
-SCALE = 2.2  # of the tower on it
+PLACE = Vector((0.86, 6.30, 1.05))  # the middle of the platform
+SCALE = 2.6  # of the tower on it
 CAMERA = (Vector((0.20, -2.70, 1.25)), Vector((0.20, 0.0, 1.099)))
 NEAR = (Vector((0.13, -1.12, 1.52)), Vector((0.10, 0.0, 1.385)))
 FACING = 18  # degrees: how far he is turned from the camera towards the tower
@@ -557,7 +557,7 @@ def outside():
         far = nodes.new("ShaderNodeCameraData")
         fog = nodes.new("ShaderNodeMapRange")
         fog.interpolation_type = "SMOOTHSTEP"
-        for i, v in enumerate((12, 150, 0.0, 0.88)):
+        for i, v in enumerate((15, 170, 0.0, 0.85)):
             fog.inputs[i + 1].default_value = v
         links.new(far.outputs["View Distance"], fog.inputs[0])
         haze = nodes.new("ShaderNodeEmission")
@@ -572,7 +572,7 @@ def outside():
             shader.inputs["Emission Strength"].default_value = 5
         return m
 
-    stone = [ground("stone", (0.105, 0.070, 0.135)), ground("stone", (0.075, 0.048, 0.100)), ground("ember", (0.02, 0.01, 0.01), (1.0, 0.22, 0.02))]
+    stone = [ground("stone", (0.080, 0.050, 0.105)), ground("stone", (0.055, 0.034, 0.075)), ground("ember", (0.02, 0.01, 0.01), (1.0, 0.22, 0.02))]
     lit = []
 
     def column(x, y, top, size, material, taper=0.97):
@@ -674,9 +674,10 @@ def outside():
 
 # ── the room ──
 
-ROOF = 5.4
-LEFT, RIGHT, BACK, FRONT = -7.4, 4.6, 13.3, -4.0
-GATE = (-5.7, -0.25, 4.55)  # its sides and its upper edge
+ROOF = 5.6
+LEFT, RIGHT, BACK, FRONT = -7.4, 4.6, 15.8, -4.0
+FAN = (1.75, 4.35)  # the middle of the furnace in the wall behind
+GATE = (-6.0, -0.30, 4.90)  # its sides and its upper edge
 
 
 def beam_(a, b, size, material, deep=None, up=(0, 0, 1)):
@@ -723,7 +724,7 @@ def frame(points, y0, y1, wide, material, inner=None):
 def hall():
     """Floor, walls and roof, and the gate."""
     for i in range(12):
-        for j in range(17):
+        for j in range(20):
             x, y = LEFT + (i + 0.5), FRONT + 0.5 + j * 1.02
             crate((0.985, 1.005, 0.04), (x, y, -0.02), "floor", piece=2)
     # painted lines: round the platform and along the way through
@@ -732,13 +733,13 @@ def hall():
         a, b = Vector(ring_[i]), Vector(ring_[(i + 1) % 40])
         beam_((PLACE.x + a.x, PLACE.y + a.y, 0.001), (PLACE.x + b.x, PLACE.y + b.y, 0.001), 0.09, "line", 0.006)
     for x in (-2.35, -4.9):
-        beam_((x, -2, 0.001), (x, 13, 0.001), 0.10, "line", 0.006)
+        beam_((x, -2, 0.001), (x, 15.5, 0.001), 0.10, "line", 0.006)
     for i in range(18):
-        beam_((-2.2 + 0.3 * i, 12.4, 0.001), (-2.0 + 0.3 * i, 12.75, 0.001), 0.10, "line", 0.006)
+        beam_((-2.2 + 0.3 * i, 14.8, 0.001), (-2.0 + 0.3 * i, 15.15, 0.001), 0.10, "line", 0.006)
     # the side walls: plates between columns
     for x, s in ((LEFT, 1), (RIGHT, -1)):
-        crate((0.1, 17.6, ROOF + 0.4), (x - s * 0.15, 4.7, ROOF / 2), "rib", piece=2.5)
-        for i in range(12):
+        crate((0.1, 20.4, ROOF + 0.4), (x - s * 0.15, 6.1, ROOF / 2), "rib", piece=2.5)
+        for i in range(14):
             for j in range(4):
                 crate((0.07, 1.36, 1.24), (x - s * (0.03 if (i + j) % 3 else 0.06), FRONT + 0.7 + i * 1.44, 0.66 + j * 1.30), "wall", piece=1.5)
     # the wall behind: solid beside the gate and over it
@@ -773,7 +774,7 @@ def hall():
     rail((g0, y + 0.6, 0.08), (g1, y + 0.6, 0.08), 0.85, 6)
     sheet(15.4, 14.2, at(-6.0, 31.0, 5.75), "outside", (8, 8))
     # the steel frames that carry the roof
-    for y in (0.6, 4.4, 8.2, 12.0):
+    for y in (0.6, 4.4, 8.2, 12.0, 15.4):
         for x, s in ((LEFT + 0.35, 1), (RIGHT - 0.35, -1)):
             crate((0.42, 0.50, ROOF), (x, y, ROOF / 2), "rib", piece=1.4)
             crate((0.12, 0.62, ROOF - 0.2), (x + s * 0.20, y, ROOF / 2), "wall", piece=1.4)
@@ -782,7 +783,7 @@ def hall():
         crate((RIGHT - LEFT, 0.42, 0.10), ((LEFT + RIGHT) / 2, y, ROOF - 0.42), "wall", piece=1.5)
         crate((RIGHT - LEFT, 0.12, 0.40), ((LEFT + RIGHT) / 2, y, ROOF - 0.20), "rib", piece=1.5)
     # the roof: closed bays with skylights between the frames
-    for y0, y1 in ((-4.0, 0.6), (0.6, 4.4), (4.4, 8.2), (8.2, 12.0), (12.0, 13.6)):
+    for y0, y1 in ((-4.0, 0.6), (0.6, 4.4), (4.4, 8.2), (8.2, 12.0), (12.0, 16.2)):
         n = 6
         w = (RIGHT - LEFT) / n
         for i in range(n):
@@ -800,10 +801,10 @@ def hall():
             else:
                 crate((w - 0.04, y1 - y0 - 0.1, 0.10), (x, middle, ROOF + 0.10), "wall", piece=2)
                 crate((0.14, y1 - y0 - 0.1, 0.14), (x + w * 0.22, middle, ROOF), "rib", piece=2)
-    crate((RIGHT - LEFT + 1, 18, 0.1), ((LEFT + RIGHT) / 2, 4.8, ROOF + 0.62), "rib", piece=5)
+    crate((RIGHT - LEFT + 1, 20.6, 0.1), ((LEFT + RIGHT) / 2, 6.1, ROOF + 0.62), "rib", piece=5)
     for x, z, r_, m in ((-3.35, ROOF - 0.62, 0.13, "copper"), (-3.05, ROOF - 0.60, 0.08, "iron"), (2.05, ROOF - 0.60, 0.11, "wall"), (2.30, ROOF - 0.58, 0.06, "orange")):
-        for y in (-4.0, -0.4, 3.2, 6.8, 10.4):
-            rod((x, y, z), (x, min(y + 3.6, 13.3), z), r_, m, 12)
+        for y in (-4.0, -0.4, 3.2, 6.8, 10.4, 14.0):
+            rod((x, y, z), (x, min(y + 3.6, 15.9), z), r_, m, 12)
             round_([(0, r_ * 1.35), (0.10, r_ * 1.35)], at(x, y, z) @ turn(x=-90), "iron", 12)
 
 
@@ -820,16 +821,16 @@ def rail(a, b, high, posts, material="yellow"):
 def back_wall():
     """The right half of the wall behind, which is what the tower is seen before."""
     y = BACK + 0.12
-    for x in (0.55, 2.55, 4.1):  # deep ribs with a lamp
+    for x in (0.62, 2.88, 4.2):  # deep ribs with a lamp
         crate((0.34, 0.50, ROOF), (x, y - 0.12, ROOF / 2), "rib", piece=1.2)
         crate((0.16, 0.56, ROOF - 0.8), (x, y - 0.14, ROOF / 2 - 0.2), "wall", piece=1.2)
         crate((0.06, 0.05, 0.70), (x, y - 0.44, 3.55), "tube")
     # the furnace with its fan, high up
-    middle = at(1.55, y - 0.02, 3.62) @ turn(x=90)
+    middle = at(FAN[0], y - 0.02, FAN[1]) @ turn(x=90)
     ring(middle, 0.66, 0.11, "iron", 28, 8)
     ring(middle @ at(0, 0, 0.10), 0.62, 0.03, "orange", 28, 6)
-    put(rings([(0, 0.64), (0.01, 0.64)], 28), "flames", at(1.55, y + 0.05, 3.62) @ turn(x=90))
-    hub = at(1.55, y - 0.10, 3.62) @ turn(x=90)
+    put(rings([(0, 0.64), (0.01, 0.64)], 28), "flames", at(FAN[0], y + 0.05, FAN[1]) @ turn(x=90))
+    hub = at(FAN[0], y - 0.10, FAN[1]) @ turn(x=90)
     put(rings([(-0.05, 0.13), (0.07, 0.12), (0.10, 0.06)], 12), "iron", hub.copy(), smooth=True, part="fan")
     for i in range(5):
         bm = bmesh.new()
@@ -841,12 +842,12 @@ def back_wall():
     crate((4.6, 1.0, 0.10), (2.35, y - 0.75, 2.45), "iron", piece=1.6)
     crate((4.6, 0.05, 0.16), (2.35, y - 1.26, 2.45), "orange", piece=1.6)
     rail((0.1, y - 1.24, 2.5), (4.5, y - 1.24, 2.5), 0.85, 6)
-    for x in (0.55, 2.55, 4.1):
+    for x in (0.62, 2.88, 4.2):
         beam_((x, y - 0.2, 1.7), (x, y - 1.15, 2.40), 0.10, "rib")
     for i in range(4):  # what stands on it
         round_([(0, 0.16), (0.02, 0.18), (0.66, 0.18), (0.72, 0.10), (0.78, 0.06)], (2.95 + 0.42 * i, y - 0.55, 2.5), ("red", "cream", "blue", "red")[i], 14)
-    crate((0.9, 0.05, 0.62), (3.35, y - 0.03, 4.1), "rib")
-    sheet(0.84, 0.56, (3.35, y - 0.06, 4.1), "screen_a")
+    crate((0.9, 0.05, 0.62), (3.55, y - 0.03, 4.3), "rib")
+    sheet(0.84, 0.56, (3.55, y - 0.06, 4.3), "screen_a")
 
 
 def crates():
@@ -909,22 +910,24 @@ def scaffold(x0, y0, x1, y1, floors, high, ladder=True, planks="wooden", bars="y
 def platform():
     """Where the chosen tower stands: a round stand with steps, light in it, and a ring that could turn."""
     x, y, z = PLACE
-    w = at(x, y, 0)
-    round_([(0, 2.05), (0.16, 2.05), (0.24, 1.96), (0.28, 1.86)], w, "iron", 48, bare=True)
+    low = z - 0.97
+    w = at(x, y, low)
+    z = 0.97
+    round_([(-low, 2.05), (0.16, 2.05), (0.24, 1.96), (0.28, 1.86)], w, "iron", 48, bare=True)
     round_([(0.28, 1.86), (0.62, 1.78)], w, "wall", 48, bare=True)
     round_([(0.62, 1.80), (0.68, 1.80)], w, "cyan", 48, bare=True)
-    round_([(0.68, 1.78), (0.70, 1.86), (0.88, 1.86), (0.93, 1.80), (0.93, 1.42)], w, "rib", 48, bare=True)
-    round_([(0.93, 1.48), (0.96, 1.46), (z, 1.40), (z, 1.24)], w, "brass", 48, bare=True)
-    round_([(z - 0.03, 1.26), (z - 0.004, 1.24)], w, "steel", 48)
+    round_([(0.68, 1.78), (0.70, 1.86), (0.88, 1.86), (0.93, 1.80), (0.93, 1.54)], w, "rib", 48, bare=True)
+    round_([(0.93, 1.60), (0.96, 1.58), (z, 1.53), (z, 1.36)], w, "brass", 48, bare=True)
+    round_([(z - 0.03, 1.38), (z - 0.004, 1.36)], w, "steel", 48)
     for i in range(48):
         long = 0.10 if i % 4 == 0 else 0.055
-        crate((0.016, long, 0.006), w @ turn(z=i * 7.5) @ at(0, 1.39 - long / 2, z), "rubber")
+        crate((0.016, long, 0.006), w @ turn(z=i * 7.5) @ at(0, 1.52 - long / 2, z), "rubber")
     for i in range(12):
         a = w @ turn(z=30 * i + 15)
         crate((0.34, 0.10, 0.24), a @ at(0, 1.84, 0.43), "orange" if i % 2 else "rib")
         crate((0.20, 0.03, 0.08), a @ at(0, 1.90, 0.45), "cyan" if i % 2 else "iron")
         for s in (-1, 1):
-            put(bolt(a @ Vector((s * 0.13, 1.60, 0.93)), (0, 0, 1), 0.030, 0.022), "steel")
+            put(bolt(a @ Vector((s * 0.13, 1.70, 0.93)), (0, 0, 1), 0.030, 0.022), "steel")
     for i in range(36):  # yellow and black round its edge
         crate((0.155, 0.012, 0.10), w @ turn(z=i * 10) @ at(0, 1.862, 0.80), "yellow" if i % 2 else "rubber")
     for angle in (-28, 150):  # the steps
@@ -936,11 +939,11 @@ def platform():
             put(profile([(-2.86, 0), (-2.60, 0), (-1.80, 0.75), (-1.80, 0.95), (-1.95, 0.95), (-2.86, 0.20)], 0.07), "orange", a @ at(s * 0.51, 0, 0))
     for i in range(3):  # clamps
         c = w @ turn(z=30 + 120 * i)
-        crate((0.30, 0.34, 0.09), c @ at(0, 1.42, z + 0.03), "iron")
-        put(profile([(0.16, 0), (-0.09, 0), (-0.14, 0.18), (-0.05, 0.24), (0.06, 0.15), (0.16, 0.06)], 0.18), "orange", c @ at(0, 1.44, z + 0.07))
+        crate((0.30, 0.34, 0.09), c @ at(0, 1.60, z + 0.03), "iron")
+        put(profile([(0.16, 0), (-0.09, 0), (-0.14, 0.18), (-0.05, 0.24), (0.06, 0.15), (0.16, 0.06)], 0.18), "orange", c @ at(0, 1.62, z + 0.07))
     # thick cables that feed it
     for i, m in enumerate(("rubber", "red", "rubber")):
-        hose([(x + 1.6, y - 1.0 - 0.14 * i, 0.55), (x + 2.0, y - 1.3 - 0.14 * i, 0.40), (x + 2.3, y - 1.7 - 0.1 * i, 0.05), (x + 3.0, y - 1.7 - 0.12 * i, 0.05)], 0.045, m)
+        hose([(x + 1.6, y - 1.0 - 0.14 * i, 0.60), (x + 2.0, y - 1.3 - 0.14 * i, 0.40), (x + 2.3, y - 1.7 - 0.1 * i, 0.05), (x + 3.0, y - 1.7 - 0.12 * i, 0.05)], 0.045, m)
 
 
 def arm(name, foot, shoulder, elbow, wrist, tip, k, hanging=False):
@@ -1006,19 +1009,23 @@ def arm(name, foot, shoulder, elbow, wrist, tip, k, hanging=False):
 
 ARMS = {
     # foot, shoulder, elbow, wrist, tip, size, whether it hangs
-    "left": ((-0.12, 8.05, 1.25), (-0.12, 8.05, 1.62), (-0.36, 7.85, 2.62), (0.02, 7.38, 3.02), (0.14, 7.05, 2.74), 2.2, False),
-    "right": ((1.25, 7.35, 4.52), (1.25, 7.35, 4.16), (1.78, 7.18, 3.80), (1.62, 6.98, 3.42), (1.40, 6.86, 3.18), 2.3, True),
+    "left": ((0.30, 7.95, 4.58), (0.30, 7.95, 4.24), (-0.14, 7.80, 3.86), (0.06, 7.55, 3.42), (0.27, 7.42, 3.16), 2.1, True),
+    "right": ((1.40, 7.95, 4.58), (1.40, 7.95, 4.20), (1.90, 7.72, 3.80), (1.76, 7.46, 3.38), (1.52, 7.32, 3.10), 2.3, True),
 }
 
 
 def cranes():
     """Two orange girders under the roof: from one hangs a tower, from the other a robot arm."""
-    y, z = 9.9, 4.42
+    y, z = 9.9, 4.80
     truss((LEFT + 0.5, y, z), (RIGHT - 0.5, y, z), 0.42, 0.42, "orange", 0.055, 0.55)
-    y2 = 7.35
-    truss((LEFT + 0.5, y2, 4.72), (RIGHT - 0.5, y2, 4.72), 0.40, 0.40, "orange", 0.055, 0.60)
-    crate((0.62, 0.62, 0.22), (1.25, y2, 4.62), "iron")
-    crate((0.70, 0.30, 0.10), (1.25, y2, 4.74), "yellow")
+    y2 = 7.95
+    truss((LEFT + 0.5, y2, 5.12), (RIGHT - 0.5, y2, 5.12), 0.36, 0.40, "orange", 0.055, 0.60)
+    for x in (0.30, 1.40):
+        crate((0.58, 0.60, 0.22), (x, y2, 5.02), "iron")
+        crate((0.66, 0.30, 0.10), (x, y2, 5.12), "yellow")
+        crate((0.26, 0.26, 0.36), (x, y2, 4.76), "rib")
+        for s in (-1, 1):
+            crate((0.05, 0.30, 0.34), (x + s * 0.12, y2, 4.77), "orange")
     # the trolley with its hook, and slings to the tower
     x = HANG.x
     crate((0.80, 0.60, 0.24), (x, y, z - 0.10), "iron")
@@ -1030,16 +1037,16 @@ def cranes():
     rod((x, y, z - 0.55), (x, y, z - 0.64), 0.035, "iron", 8, "hang")
     top = Vector((x, y, z - 0.66))
     for s, t in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
-        rod(top, HANG + Vector((s * 0.50, t * 0.40, 0.42)), 0.012, "rubber", 5, "hang")
-    piece("flak", built("flak", 4, 0), at(*HANG) @ turn(z=-68), 1.42, "foot", part="hang")
+        rod(top, HANG + Vector((s * 0.42, t * 0.34, 0.34)), 0.012, "rubber", 5, "hang")
+    piece("flak", built("flak", 4, 0), at(*HANG) @ turn(z=-68), 1.18, "foot", part="hang")
     hinges["hang"] = (Vector((x, y, z - 0.2)), None)
     # cables that sag under the roof
-    for a, b, low in (((-6, 11, 5.0), (4, 11.2, 5.0), 0.55), ((-5, 8.8, 5.0), (3.8, 9.2, 4.95), 0.35)):
+    for a, b, low in (((-6, 11, 5.2), (4, 11.2, 5.2), 0.55), ((-5, 8.8, 5.2), (3.8, 9.2, 5.2), 0.35)):
         a, b = Vector(a), Vector(b)
         hose([a, a.lerp(b, 0.3) - Vector((0, 0, low * 0.8)), a.lerp(b, 0.55) - Vector((0, 0, low)), a.lerp(b, 0.8) - Vector((0, 0, low * 0.6)), b], 0.022, "rubber")
 
 
-HANG = Vector((-1.56, 9.9, 2.66))  # the foot of the tower that hangs
+HANG = Vector((-1.62, 9.9, 3.16))  # the foot of the tower that hangs
 
 
 def others():
@@ -1048,19 +1055,19 @@ def others():
         round_([(0, r_ * 1.12), (z * 0.45, r_ * 1.12), (z * 0.6, r_), (z, r_), (z, r_ * 0.9)], (x, y, 0), "rib", 28)
         round_([(z * 0.60, r_ * 1.01), (z * 0.72, r_ * 1.01)], (x, y, 0), "amber", 28, bare=True)
 
-    stand(-2.05, 11.5, 0.75, 1.15)
-    piece("tesla", built("tesla", 5, 1), at(-2.05, 11.5, 0.75), 2.15, "foot")
+    stand(-2.10, 11.5, 1.15, 1.15)
+    piece("tesla", built("tesla", 5, 1), at(-2.10, 11.5, 1.15), 2.15, "foot")
     stand(-4.6, 12.0, 0.4, 1.1)
     piece("cryo", built("cryo", 5, 0), at(-4.6, 12.0, 0.4), 2.2, "foot")
     # the rockets stand on a lift of steel beside the gate
-    x, y, z = 0.42, 11.5, 2.02
+    x, y, z = -0.02, 11.5, 2.50
     crate((1.75, 1.6, 0.14), (x, y, z - 0.07), "iron", piece=1)
     crate((1.79, 0.05, 0.18), (x, y - 0.82, z - 0.07), "yellow", piece=1)
     for sx in (-1, 1):
         for sy in (-1, 1):
             beam_((x + sx * 0.75, y + sy * 0.65, 0), (x + sx * 0.75, y + sy * 0.65, z - 0.14), 0.13, "orange")
         beam_((x + sx * 0.75, y - 0.65, 0.1), (x - sx * 0.75, y - 0.65, z - 0.2), 0.07, "orange")
-    piece("rockets", built("rockets", 5, 0, 1), at(x, y, z) @ turn(z=158), 1.6, "foot")
+    piece("rockets", built("rockets", 5, 0, 1), at(x, y, z) @ turn(z=162), 1.5, "foot")
 
 
 def workbench():
@@ -1209,23 +1216,23 @@ def light(kind, where, towards, energy, colour, size=0.1, wide=None):
 def lights():
     warm, cool, dusk, ember = (1.0, 0.58, 0.26), (0.55, 0.78, 1.0), (0.78, 0.30, 0.95), (1.0, 0.36, 0.08)
     # daylight through the glass
-    for y, k in ((2.5, 0.3), (6.3, 0.7), (10.1, 0.9)):
+    for y, k in ((2.5, 0.3), (6.3, 0.6), (10.1, 0.8), (14.1, 0.4)):
         for x in (LEFT + 5.0, LEFT + 9.0):
             light("AREA", (x, y, ROOF + 0.40), (x, y, 0), 330 * k, cool, 1.7, 2.9)
     # dusk through the gate
-    light("AREA", (-3.0, 14.4, 2.4), (-1.5, 6.0, 1.2), 420, dusk, 4.6, 3.8)
-    light("AREA", (-3.0, 14.2, 0.6), (-2.5, 9.0, 1.5), 140, (1.0, 0.36, 0.34), 4.6, 0.8)
+    light("AREA", (-3.1, 16.9, 2.6), (-1.5, 7.0, 1.2), 520, dusk, 4.6, 3.8)
+    light("AREA", (-3.1, 16.7, 0.6), (-2.5, 10.0, 1.5), 170, (1.0, 0.36, 0.34), 4.6, 0.8)
     # warm lamps: on the platform, on the wall, on the tower that hangs, on the bench
     light("SPOT", (3.6, 3.6, 4.9), (PLACE.x, PLACE.y, 1.0), 800, warm, 0.12, 62)
-    light("SPOT", (2.4, 10.2, 5.0), (1.6, 13.2, 3.0), 260, warm, 0.15, 95)
-    light("SPOT", (-3.6, 6.6, 3.9), tuple(HANG + Vector((0, 0, 0.6))), 700, warm, 0.12, 48)
-    light("SPOT", (1.4, 8.6, 4.6), (0.42, 11.5, 2.6), 420, warm, 0.12, 48)
+    light("AREA", (2.0, 13.6, 5.3), (2.0, 15.8, 2.0), 60, (0.30, 0.50, 1.0), 3.0, 0.4)
+    light("SPOT", (-3.6, 6.6, 3.9), tuple(HANG + Vector((0, 0, 0.5))), 700, warm, 0.12, 48)
+    light("SPOT", (0.9, 8.9, 4.9), (-0.02, 11.5, 3.1), 420, warm, 0.12, 48)
     light("AREA", (-1.57, 1.14, 1.62), (-1.57, 1.25, 1.1), 14, warm, 1.2, 0.07)
     light("AREA", (1.6, -2.6, 3.6), (0.2, 1.2, 0.8), 34, (1.0, 0.80, 0.62), 1.2)
-    light("POINT", (1.55, 12.6, 3.6), (0, 0, 0), 90, ember, 0.4)
+    light("POINT", (FAN[0], BACK - 0.8, FAN[1]), (0, 0, 0), 70, ember, 0.4)
     for x, y, z in ((PLACE.x - 1.7, PLACE.y - 1.7, 0.65), (PLACE.x + 1.9, PLACE.y - 1.3, 0.65)):
         light("POINT", (x, y, z), (0, 0, 0), 14, (0.1, 0.7, 1.0), 0.25)
-    light("POINT", (-2.05, 10.3, 2.4), (0, 0, 0), 60, (0.75, 0.25, 1.0), 0.4)
+    light("POINT", (-2.10, 10.3, 2.8), (0, 0, 0), 60, (0.75, 0.25, 1.0), 0.4)
     for name in ARMS:  # where they weld
         p = Vector(ARMS[name][4])
         light("POINT", tuple(p), (0, 0, 0), 26, (1.0, 0.62, 0.30), 0.05)
@@ -1258,17 +1265,16 @@ def build():
         stuff(name)
     for name, (colour, strength) in GLOWS.items():
         glow(name, colour, strength)
-    flames("flames", (1.55, BACK + 0.17, 3.52), 0.62)
+    flames("flames", (FAN[0], BACK + 0.17, FAN[1] - 0.10), 0.62)
     for name, image in drawings().items():
         pictured(name, image, 2.2 if name.startswith("screen") else 0)
     pictured("outside", outside(), 1.0)
     hall()
     back_wall()
     platform()
-    scaffold(1.95, 7.9, 3.35, 8.8, 2, 1.62)
+    scaffold(2.15, 8.4, 3.55, 9.3, 2, 1.62)
     scaffold(-3.75, 7.2, -2.75, 8.0, 1, 1.75, False)
     cranes()
-    round_([(0, 0.36), (0.10, 0.36), (0.14, 0.26), (1.22, 0.22), (1.25, 0.28)], (ARMS["left"][0][0], ARMS["left"][0][1], 0), "rib", 20)
     tips = [arm(name, *a) for name, a in ARMS.items()]
     others()
     crates()
@@ -1488,18 +1494,15 @@ def air():
     eye = CAMERA[0]
     warm, ember, cool, dusk = (1.0, 0.60, 0.26), (1.0, 0.30, 0.05), (0.45, 0.72, 1.0), (0.55, 0.16, 0.60)
     g = (GATE[0] + GATE[1]) / 2
-    painted("haze", [disc((g, 13.0, 1.5), 4.6, dusk, 0.20, eye, 28, 1.3, 0.75), disc((1.9, 12.2, 2.6), 3.6, (0.20, 0.32, 0.50), 0.10, eye, 24, 1.2)])
-    shafts = []
-    for x, y in ((LEFT + 9.0, 10.0), (LEFT + 5.0, 10.0), (LEFT + 9.0, 8.9), (LEFT + 5.0, 9.4)):
-        shafts.append(beam((x, y, ROOF + 0.25), (x - 0.9, y - 0.5, 0.6), 0.85, 1.25, cool, 0.13, eye))
-    painted("shafts", shafts)
-    halos = [disc((1.55, 12.7, 3.62), 1.15, ember, 0.16, eye), disc((-2.05, 10.4, 2.5), 0.95, (0.70, 0.28, 1.0), 0.14, eye)]
+    painted("haze", [disc((g, BACK - 0.35, 1.7), 5.0, dusk, 0.13, eye, 28, 1.3, 0.75), disc((1.9, 13.6, 2.4), 4.2, (0.030, 0.075, 0.190), 0.62, eye, 28, 0.9)])
+    painted("shafts", [beam((x, y, ROOF + 0.25), (x - 0.9, y - 0.5, 0.6), 0.85, 1.25, cool, k, eye) for x, y, k in ((LEFT + 9.0, 12.8, 0.08), (LEFT + 5.0, 10.4, 0.13), (LEFT + 5.0, 9.3, 0.08))])
+    halos = [disc((FAN[0], BACK - 0.6, FAN[1]), 1.25, ember, 0.20, eye), disc((-2.10, 10.4, 2.75), 0.95, (0.70, 0.28, 1.0), 0.16, eye)]
     for x in (GATE[0] + 1.6, g, GATE[1] - 1.3):
-        halos.append(disc((x, 12.6, GATE[2] + 0.44), 0.62, warm, 0.30, eye, 16, 2.0, 0.5))
-    for x in (0.55, 2.55, 4.1):
-        halos.append(disc((x, 12.7, 3.55), 0.50, warm, 0.24, eye, 16, 2.2))
+        halos.append(disc((x, BACK - 0.7, GATE[2] + 0.44), 0.62, warm, 0.30, eye, 16, 2.0, 0.5))
+    for x in (0.62, 2.88, 4.2):
+        halos.append(disc((x, BACK - 0.6, 3.55), 0.50, warm, 0.24, eye, 16, 2.2))
     for a in (0.7, 2.0, 3.4, 4.6, 5.6):
-        halos.append(disc((PLACE.x + 1.95 * math.cos(a), PLACE.y + 1.95 * math.sin(a), 0.65), 0.34, (0.1, 0.7, 1.0), 0.16, eye, 14, 2.0, 0.6))
+        halos.append(disc((PLACE.x + 1.95 * math.cos(a), PLACE.y + 1.95 * math.sin(a), 0.73), 0.34, (0.1, 0.7, 1.0), 0.16, eye, 14, 2.0, 0.6))
     painted("halos", halos)
     moves = {}
     for name, a in ARMS.items():
@@ -1508,7 +1511,7 @@ def air():
         o.location = tip
         moves[o.name] = o
     view = turn(x=14) @ turn(z=-38)
-    moves["screen_left"] = floating("screen_left", picture_point(0.105, 0.42, 2.25), 0.140, 0.135, "railgun", built("railgun", 3), turn(x=14) @ turn(z=-60), 0)
+    moves["screen_left"] = floating("screen_left", picture_point(-0.20, 0.36, 3.3), 0.34, 0.23, "railgun", built("railgun", 3), turn(x=14) @ turn(z=-60))
     moves["screen_right"] = floating("screen_right", picture_point(0.795, 0.545, 2.0), 0.255, 0.165, "pulse", built("pulse", 3), view)
     motes = []
     for i in range(60):
@@ -1883,10 +1886,11 @@ def animate(moving):
 # ── the file ──
 
 
-LAMPS = (  # for him and the tower: where, colour, watts
+LAMPS = (  # for him, then the tower from the front and from behind, and an edge of violet on him: where, colour, watts
     ((0.95, -1.75, 2.30), (1.0, 0.78, 0.56), 95),
-    ((-0.30, 3.90, 4.10), (0.70, 0.86, 1.0), 480),
-    ((-1.00, 0.85, 1.85), (0.72, 0.42, 1.0), 26),
+    ((3.10, 3.70, 4.00), (1.0, 0.76, 0.50), 950),
+    ((-0.90, 8.60, 4.20), (0.42, 0.50, 1.0), 800),
+    ((-1.00, 0.85, 1.85), (0.72, 0.42, 1.0), 20),
 )
 
 
@@ -1966,8 +1970,16 @@ def look():
         m.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.7
     named = {o.name: o for o in bpy.data.objects if o.type == "EMPTY"}
     bpy.context.view_layer.update()
-    dummy(named["stand"].matrix_world @ turn(z=180))
-    for i in range(3):
+    people = [f for f in (ROOT / "assets/models/reyes.glb", ROOT.parent / "game3-people/assets/models/reyes.glb", ROOT.parent / "game3-people/assets/models/nwosu.glb") if f.exists()]
+    if people:  # somebody real, if there is one yet
+        before = set(bpy.data.objects)
+        bpy.ops.import_scene.gltf(filepath=str(people[0]))
+        for o in set(bpy.data.objects) - before:
+            if not o.parent:
+                o.matrix_world = named["stand"].matrix_world @ o.matrix_world
+    else:
+        dummy(named["stand"].matrix_world @ turn(z=180))
+    for i in range(len(LAMPS)):
         o = named[f"lamp_{i}"]
         light("POINT", o.matrix_world.translation, (0, 0, 0), o["power"], (o["r"], o["g"], o["b"]), 0.03)
     for name in ("camera", "camera_near"):
@@ -1979,7 +1991,7 @@ def look():
     scene.world = bpy.data.worlds.new("none")
     scene.world.color = (0, 0, 0)
     towers = {"pulse": ("pulse", 1), "tesla": ("tesla", 5, 1), "railgun": ("railgun", 3)}
-    shots = [("camera", "railgun", 0, (824, 1830)), ("camera_near", "pulse", 30, (824, 1830)), ("camera", "tesla", 162, (412, 915)), ("camera", "pulse", 200, (1000, 1333))]
+    shots = [("camera", "railgun", 0, (824, 1830)), ("camera_near", "pulse", 30, (824, 1830)), ("camera", "tesla", 162, (824, 1830)), ("camera", "pulse", 200, (1000, 1333))]
     if asked("one"):
         shots = shots[:2]
     shown = []
