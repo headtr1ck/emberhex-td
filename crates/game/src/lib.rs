@@ -8,6 +8,7 @@ mod bloom;
 mod board;
 mod camera;
 mod canvas;
+mod device;
 mod effects;
 mod fps;
 mod hud;
@@ -22,6 +23,7 @@ mod view;
 use std::time::Duration;
 
 use bevy::prelude::*;
+use bevy::render::RenderPlugin;
 use bevy::window::{PresentMode, WindowMode};
 use bevy::winit::{UpdateMode, WinitSettings};
 
@@ -29,6 +31,7 @@ pub const NAME: &str = "EMBERHEX";
 
 #[bevy_main]
 pub fn main() {
+    device::keep_panics();
     let window = Window {
         title: "Emberhex".into(),
         // the shape of a phone held upright, when run on the desktop
@@ -45,7 +48,12 @@ pub fn main() {
     };
     App::new()
         .insert_resource(save::Progress::load())
-        .add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() }).set(assets))
+        .add_plugins(
+            DefaultPlugins
+                .set(WindowPlugin { primary_window: Some(window), ..default() })
+                .set(assets)
+                .add_after::<RenderPlugin>(device::PlainMeshes),
+        )
         // As fast as the screen allows while playing, next to nothing in the background.
         .insert_resource(WinitSettings {
             focused_mode: UpdateMode::Continuous,
