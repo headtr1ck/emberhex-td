@@ -891,7 +891,8 @@ fn events(
             sounds.play(name);
         }
     };
-    for event in b.events.clone() {
+    let mut jumps = 0;
+    for (n, event) in b.events.clone().into_iter().enumerate() {
         let mut muzzle = |tower: u32| {
             let t = b.sim.tower(tower)?;
             let from = shown.towers.get(&tower).and_then(|e| views.get_mut(*e).ok()).and_then(|(mut v, p)| {
@@ -903,18 +904,20 @@ fn events(
             });
             Some((t, from.unwrap_or(world(t.at, 0.6))))
         };
-        let aim = |at: Pos| fire::aim(&b.sim, at);
+        let aim = |at: Pos| fire::aim(&b, at);
         match event {
             Event::Fired { tower, at } => {
                 let Some((t, from)) = muzzle(tower) else { continue };
+                jumps = 0;
                 // (a bomb that hung there makes its own smoke)
                 let hung = b.sim.shots.iter().any(|s| s.tower == tower && shown.flights.contains_key(&s.id));
-                if let Some(heard) = fire::fired(&mut fire::Fired { sim: &b.sim, t, from, to: at, fx: &mut fx }, hung) {
+                if let Some(heard) = fire::fired(&mut fire::Fired { b: &b, sim: &b.sim, t, from, to: at, fx: &mut fx }, hung) {
                     play(heard);
                 }
             }
             Event::Bounced { from, at } => {
-                fire::pulse::bounces(&mut fx, aim(from), aim(at));
+                fire::pulse::bounces(&mut fx, aim(from), aim(at), jumps);
+                jumps += 1;
             }
             Event::Ray { tower, to } => {
                 let Some((t, from)) = muzzle(tower) else { continue };
@@ -931,6 +934,14 @@ fn events(
                 if let Some(at) = dress::plates_at(&b.sim, at, radius).filter(|_| harm != Harm::Toxin) {
                     fx.glance(at);
                     fx.glance(at);
+                }
+                if fire::own_burst(&b, &mut fx, n) {
+                    if radius > 1.05 {
+                        play("burst_big");
+                    } else if !high {
+                        play("burst");
+                    }
+                    continue;
                 }
                 let at = world(at, if high { HIGH } else { 0.05 });
                 if let Some(by) = by {

@@ -80,6 +80,11 @@ impl Canvas {
         if light { &mut self.light } else { &mut self.cover }
     }
 
+    /// So far to the right and up, as it is seen from the eye.
+    pub fn facing(&self, right: f32, up: f32) -> Vec3 {
+        self.right * right + self.up * up
+    }
+
     /// A soft spot that faces the eye.
     pub fn spot(&mut self, light: bool, at: Vec3, size: f32, colour: LinearRgba) {
         let (r, u) = (self.right * size, self.up * size);
