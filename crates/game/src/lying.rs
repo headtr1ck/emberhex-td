@@ -57,7 +57,6 @@ pub fn lies(e: Enemy) -> Transform {
 #[rustfmt::skip]
 pub fn cut(e: Enemy) -> Option<Transform> {
     Some(match e {
-        Enemy::Swarmling => laid([-0.037, 0.000, 0.086, 0.996], [-0.050, 0.209, 0.000], 0.75),
         Enemy::Skitterer => laid([-0.030, 0.000, 0.321, 0.947], [-0.030, 0.083, 0.100], 0.62),
         Enemy::Spore => laid([0.049, 0.000, 0.040, 0.998], [-0.050, 0.093, 0.000], 1.0),
         Enemy::Mender => laid([-0.098, 0.000, 0.077, 0.992], [-0.060, 0.173, 0.100], 0.85),
