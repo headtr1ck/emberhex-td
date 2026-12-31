@@ -42,7 +42,7 @@ public class MainActivity extends Activity {
         finish();
     }
 
-    /** The newest crash that was not shown yet, or null. */
+    /** What is known of the last crash, if it was not shown yet, or null. */
     private String unseen() {
         SharedPreferences kept = getSharedPreferences("start", MODE_PRIVATE);
         long seen = kept.getLong(SEEN, 0);
@@ -55,7 +55,8 @@ public class MainActivity extends Activity {
                 return CrashReport.write(this, exit);
             }
         }
-        return null;
+        // the game can also give up in good order, and leave a note
+        return CrashReport.note(this).exists() ? CrashReport.write(this, null) : null;
     }
 
     private void show(String report) {

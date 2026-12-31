@@ -34,7 +34,10 @@ pub const NAME: &str = "EMBERHEX";
 
 #[bevy_main]
 pub fn main() {
-    device::keep_panics();
+    device::watch(run);
+}
+
+fn run() -> AppExit {
     let window = Window {
         title: "Emberhex".into(),
         // the shape of a phone held upright, when run on the desktop
@@ -55,6 +58,7 @@ pub fn main() {
             DefaultPlugins
                 .set(WindowPlugin { primary_window: Some(window), ..default() })
                 .set(assets)
+                .set(device::log())
                 .add_after::<RenderPlugin>(device::PlainMeshes),
         )
         // As fast as the screen allows while playing, next to nothing in the background.
@@ -79,5 +83,5 @@ pub fn main() {
             powers::plugin,
             fps::plugin,
         ))
-        .run();
+        .run()
 }

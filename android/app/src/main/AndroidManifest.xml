@@ -20,7 +20,7 @@
         </activity>
         <activity
             android:name=".PlayActivity"
-            android:configChanges="layoutDirection|locale|orientation|keyboardHidden|screenSize|smallestScreenSize|density|keyboard|navigation|screenLayout|uiMode"
+            android:configChanges="layoutDirection|locale|orientation|keyboardHidden|screenSize|smallestScreenSize|density|keyboard|navigation|screenLayout|uiMode|fontScale|colorMode|touchscreen|mcc|mnc"
             android:exported="false"
             android:launchMode="singleTask"
             android:screenOrientation="portrait">
