@@ -166,7 +166,8 @@ The `reactor` stands on three hexes as well: its origin is the one in front, the
 `room_bio.glb`, made by `room_bio.py`: she stands in front on the right, and behind her on the left one of the dead
 lies on a tray before the window. 1 unit is 1 metre. All that is solid is lit by Cycles once, as seen from `camera`,
 and shows two sheets of 2048 points as they are (`KHR_materials_unlit`); all one can see through is on a third,
-`effects`, coloured by the corners. What no camera can see is left out: two metres to the side there are holes.
+`effects`, coloured by the corners. What none of the two cameras can see, from where
+they are and half a metre around, is left out: elsewhere there are holes.
 
 Points: `camera` and `camera_near` (they look along their own -z, y up), `stand`, `bench`, `fx_0`, `fx_1`, and
 `lamp_0` to `lamp_2` (`r g b power`, watts as in Blender). The animation `room` repeats after 20 seconds.

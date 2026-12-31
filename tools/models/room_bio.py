@@ -232,8 +232,8 @@ def paint_screen():
     teal, orange = (0.45, 0.95, 0.90), (1.0, 0.62, 0.25)
     s.text(40, 66, "EMBER 14", 46, teal, True)
     s.text(40, 104, "one pattern, over and over", 27, (0.30, 0.66, 0.63))
-    s.text(706, 700, "the way up", 32, orange, True)
-    s.text(706, 732, "10 cm above ground", 24, (0.72, 0.42, 0.16))
+    s.text(752, 706, "the way up", 32, orange, True)
+    s.text(752, 738, "10 cm above ground", 23, (0.72, 0.42, 0.16))
     s.line([[(18, 150), (18, 18), (150, 18)], [(w - 18, h - 150), (w - 18, h - 18), (w - 150, h - 18)]], 4, teal)
     beat = [(40 + 3 * k, 724 - (34 * math.exp(-(((k % 32) - 14) / 1.6) ** 2) - 18 * math.exp(-(((k % 32) - 18) / 1.8) ** 2))) for k in range(100)]
     s.line([beat], 3, orange, glow=5)
@@ -698,7 +698,7 @@ def jar(place, r, h, words, part=None):
 
 
 jars = []
-WORDS = ["canyon", "the limp", "her?", "4 days|old", "800|years", "wings", "home?", "mother", "rain", "the way|up", "drill", "young", "ice", "not|ours", "k. 7", "a voice", "fire", "first|one", "deep", "sleep?"]
+WORDS = ["canyon", "the limp", "her?", "4 days|old", "800|years", "wings", "home?", "mother", "rain", "the way|up", "drill", "young", "ice", "not|ours", "k. 7", "a voice", "fire", "first|one", "deep", "sleep?", "a sun", "who?"]
 
 
 def shelves():
@@ -708,7 +708,7 @@ def shelves():
         put("wood", box((0.98, 0.19, 0.022)), LEFT(LEFT.long - 0.60, 0.13, z), bevel=0.004)
         put("brass", between((0, 0, 0), (0.94, 0, 0), 0.004, 0.004, 6), LEFT(LEFT.long - 1.07, 0.225, z + 0.030))
         s = LEFT.long - 0.19
-        for k in range(4):
+        for k in range(5):
             r = chance.uniform(0.054, 0.064)
             if (n, k) in ((1, 3), (3, 2)):  # a gap: she has taken one out
                 s -= 0.10
@@ -788,7 +788,7 @@ def specimen(name, mesh, matrix, part, long, glow=0.35):
 
 
 TANKS = {  # where, radius, where the liquid begins and ends, what it is
-    "wing": ((-0.80, 0.98), 0.265, 0.62, 2.16, "liquid"),
+    "wing": ((-0.765, 0.98), 0.265, 0.62, 2.16, "liquid"),
     "shell": ((-1.52, 0.55), 0.270, 0.62, 1.96, "liquid"),
     "egg": ((-0.52, 2.18), 0.125, 1.05, 1.60, "honey"),
 }
@@ -1528,7 +1528,7 @@ def effects():
     # a few of the panes are coloured
     v = Veil("panes")
     r = OPEN * 2 / 3 / math.sqrt(3)
-    for col, row, tint in ((-1, 0, (0.10, 0.80, 0.70)), (1, 0, (1.0, 0.45, 0.10)), (-1, 1, (1.0, 0.50, 0.12)), (0, -1, (0.95, 0.30, 0.45)), (0, 2, (0.10, 0.80, 0.70))):
+    for col, row, tint in ((-1, 0, (0.10, 0.80, 0.70)), (1, 0, (1.0, 0.45, 0.10)), (0, -1, (0.95, 0.30, 0.45)), (0, 2, (0.10, 0.80, 0.70))):
         c = Vector(((col + 0.5 * (row % 2)) * r * math.sqrt(3), 1.98 + row * r * 1.5))
         ring = [c + r * Vector((math.cos(math.radians(30 + 60 * k)), math.sin(math.radians(30 + 60 * k)))) for k in range(6)]
         ring = [(max(-OPEN, min(OPEN, p.x)), 2.875, min(p.y, SHOULDER + (OPEN - abs(p.x)) * math.tan(math.radians(30)))) for p in ring]
@@ -1750,7 +1750,7 @@ def cull(o, others):
                 hit = tree.ray_cast(eye, way_there.normalized(), way_there.length - 0.0015)
                 if hit[0] is None:
                     best = k
-        if not best and f.calc_area() > 0.12 and f.normal.y < -0.2:
+        if not best and f.calc_area() > 0.12 and any(f.normal.dot(eye - f.calc_center_median()) > 0 for eye in (EYE, NEAR)):
             best = 60.0  # (what is behind the gaps between other things: hardly seen, but not a hole)
         if best:
             f[fine] = best * detail[f.material_index]
@@ -1980,7 +1980,7 @@ SAMPLES = 400
 
 LAMPS = [  # where the game puts its lights: colour and watts
     (Vector((-0.25, -5.20, 2.35)), (1.0, 0.90, 0.78), 75),
-    (Vector((-0.55, -1.75, 2.15)), (0.90, 1.0, 0.94), 80),
+    (Vector((-0.55, -1.75, 2.15)), (0.90, 1.0, 0.94), 115),
     (Vector((1.35, -2.90, 1.85)), (0.55, 0.38, 1.0), 45),
 ]
 
@@ -2133,6 +2133,21 @@ def show(names=("crawler", "shellback", "manta", "swarmling", "spore", "burrower
             shoot("show_wide", eyes["camera"], (1373, 1830), 32, False)
 
 
+def sheet():
+    """All the pictures of `show` side by side."""
+    def read(name):
+        i = bpy.data.images.load(str(SCRATCH / f"{name}.png"))
+        w, h = i.size
+        return np.array(i.pixels[:], np.float32).reshape(h, w, 4)[::2, ::2]
+
+    names = ["show_crawler", "show_near", "show_shellback", "show_manta", "show_swarmling", "show_spore", "show_burrower", "show_wide"]
+    a = np.concatenate([read(n) for n in names], 1)
+    i = bpy.data.images.new("sheet", a.shape[1], a.shape[0])
+    i.pixels.foreach_set(a.ravel())
+    i.filepath_raw, i.file_format = str(SCRATCH / "sheet_bio.png"), "PNG"
+    i.save()
+
+
 if __name__ == "__main__" and wanted("look"):
     build()
     if not wanted("plain"):
@@ -2152,3 +2167,5 @@ elif __name__ == "__main__":
     if not wanted("show"):
         finish()
     show()
+    if wanted("sheet"):
+        sheet()
