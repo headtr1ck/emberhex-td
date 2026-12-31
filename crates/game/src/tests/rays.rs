@@ -83,9 +83,9 @@ fn a_shot_of_the_tesla_coil_is_not_dear() {
         let (bits, shows) = cost(&mut g, |fx, b| {
             let t = &b.sim.towers[0];
             let chain: Vec<Vec3> = (1..=t.stats.count + 1).map(|n| world(t.at + Pos::new(n as f32 * 0.8, 1.0), 0.12)).collect();
-            fire::tesla::fires(fx, t, world(t.at, 0.8), &chain);
+            fire::tesla::fires(fx, b, t, world(t.at, 0.8), &chain);
             // and nothing comes of a shot at nobody
-            fire::tesla::fires(fx, t, world(t.at, 0.8), &[]);
+            fire::tesla::fires(fx, b, t, world(t.at, 0.8), &[]);
         });
         println!("tesla {look:?}: {bits} bits, {shows} shows");
         assert!((5..=60).contains(&bits) && shows == 1, "{look:?}: {bits} bits, {shows} shows");
@@ -100,6 +100,9 @@ fn a_shot_of_a_drone_is_cheap() {
         g.change::<Battle>().paused = true;
         let (bits, shows) = cost(&mut g, |fx, b| {
             let d = &b.sim.drones[0];
+            if look == (TOP, 2) {
+                return fire::drones::bombed(fx, world(d.at, 0.05), 0.75);
+            }
             fire::drones::fires(fx, &b.sim, d, Transform::from_translation(world(d.at, 1.1)), world(d.at + Pos::new(0.6, 0.0), 0.15));
         });
         println!("drone {look:?}: {bits} bits, {shows} shows");

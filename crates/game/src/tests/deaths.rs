@@ -312,6 +312,7 @@ fn thirty_deaths_within_two_seconds_are_cheap() {
         g.frames(4);
         most = most.max(g.get::<Effects>().bits());
     }
+    println!("{most} at once");
     assert!(most < 600, "{most}");
 }
 

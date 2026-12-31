@@ -10,7 +10,9 @@ use super::game::*;
 use crate::battle::Battle;
 use crate::board::world;
 use crate::canvas::Shown;
+use crate::corpses::Corpse;
 use crate::save::Progress;
+use crate::shells::Heap;
 use crate::sound::Sounds;
 use crate::view::CreatureView;
 
@@ -194,7 +196,12 @@ fn who_dies_at_once_is_not_left_standing() {
     g.frames(3);
     assert_eq!(models(&mut g), empty + 2, "they are seen falling");
     g.seconds(3.0);
-    assert_eq!(models(&mut g), empty + 2, "and lie there");
+    // (as a body, or as the shell that is left of it)
+    let world = g.app.world_mut();
+    let bodies: Vec<Enemy> = world.query::<&Corpse>().iter(world).map(|c| c.kind).collect();
+    let shells: Vec<Enemy> = world.query::<&Heap>().iter(world).flat_map(Heap::seen).map(|s| s.kind).collect();
+    let lies = |kind| bodies.contains(&kind) || shells.contains(&kind);
+    assert!(lies(Enemy::Crawler) && lies(Enemy::Titan), "and lie there: {bodies:?}, {shells:?}");
     send(&mut g, &[]);
     g.seconds(10.0);
     assert_eq!(models(&mut g), empty);

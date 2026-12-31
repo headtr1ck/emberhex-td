@@ -6,6 +6,7 @@ use std::f32::consts::TAU;
 
 use bevy::prelude::*;
 
+use super::round;
 use crate::canvas::{Canvas, Look};
 use crate::effects::*;
 
@@ -32,17 +33,19 @@ pub struct Strand {
     /// How far it drifts apart, and up.
     pub sway: f32,
     pub rise: f32,
-    /// It winds round its way like a screw, this wide.
+    /// It winds round its way like a screw, this wide. (One the other way round is less than 0.)
     pub coil: f32,
+    /// It is no band, but rings across the way, so far apart. Their `wide` is how wide they are.
+    pub rings: f32,
 }
 
 impl Strand {
     pub fn smoke(life: f32, from: f32, to: f32, hot: LinearRgba, cold: LinearRgba) -> Self {
-        Self { light: false, life, wide: (from, to), hot, cold, sway: 0.07, rise: 0.10, coil: 0.0 }
+        Self { light: false, life, wide: (from, to), hot, cold, sway: 0.07, rise: 0.10, coil: 0.0, rings: 0.0 }
     }
 
     pub fn glow(life: f32, from: f32, hot: LinearRgba, cold: LinearRgba) -> Self {
-        Self { light: true, life, wide: (from, from * 0.25), hot, cold, sway: 0.0, rise: 0.0, coil: 0.0 }
+        Self { light: true, life, wide: (from, from * 0.25), hot, cold, sway: 0.0, rise: 0.0, coil: 0.0, rings: 0.0 }
     }
 }
 
@@ -98,8 +101,33 @@ impl Trail {
 
     pub fn draw(&self, canvas: &mut Canvas) {
         for s in &self.strands {
+            if s.rings > 0.0 {
+                self.rings(canvas, s);
+                continue;
+            }
             let points: Vec<_> = self.knots.iter().chain([&self.tip]).filter(|k| k.age < s.life).map(|k| self.point(s, k)).collect();
             canvas.ribbon(s.light, &points);
+        }
+    }
+
+    /// Rings that stay where it flew, and get wider and thinner.
+    fn rings(&self, canvas: &mut Canvas, s: &Strand) {
+        let every = (s.rings / GAP).round().max(1.0) as usize;
+        for (a, b) in self.knots.iter().zip(self.knots.iter().skip(1)) {
+            let n = (a.along / GAP).round() as usize;
+            if n % every != every / 2 || a.age >= s.life {
+                continue;
+            }
+            let t = a.age / s.life;
+            let (side, up) = round((b.at - a.at).normalize_or(Vec3::Y));
+            let wide = s.wide.0 + (s.wide.1 - s.wide.0) * (1.0 - (1.0 - t) * (1.0 - t));
+            let colour = s.hot.mix(&s.cold, (t * 4.0).min(1.0));
+            let colour = colour.with_alpha(colour.alpha * (1.0 - t));
+            let point = |i: u32| {
+                let (sin, cos) = (i as f32 / 14.0 * TAU).sin_cos();
+                (a.at + (side * cos + up * sin) * wide, 0.05 + 0.04 * t, colour)
+            };
+            canvas.ribbon(s.light, &(0..=14).map(point).collect::<Vec<_>>());
         }
     }
 

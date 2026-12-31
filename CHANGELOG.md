@@ -38,9 +38,27 @@ that of its release.
   shadow is left, burnt into the ground. What lies there afterwards still tells what it was.
 - **Bosses break piece by piece**: wings, tail and legs one after the other, a moment of silence, the last blast
   and a fountain of ember. What is left of them stays on the field for long.
+- **Lava flows.** What the Magma Shell and the Eruption throw is one glowing pool on the way: it runs together,
+  a dark crust closes over it, and it cools. Hellfire leaves a low carpet of small flames. Neither climbs onto
+  the raised hexes any more, and one sees who walks through.
+- **The first bombs have a character of their own, too.** A new mortar throws iron balls with a burning fuse,
+  later shells that wind two threads round each other, and heavy ones that leave rings in the air and a mushroom
+  of smoke. Clusters whirl and crack like fireworks, and Sleepers come down on small parachutes.
+- **The pulse gun has a pulse.** Its beads of light push a bow before them and ring twice where they strike.
+  Powder kegs burst when they hit.
 
 ### Changed
 
+- Drones shoot from their guns, each level in its own way, and their bombs burst in a green ring.
+- Shock mines burst in violet lightning that runs round them, and the ground freezes where a cryo mine lands.
+- The rockets of a Salvo fan out, each along its tube to its own target.
+- **Shots hold together from the muzzle to whoever they hit.** Flames hang on their nozzle and swing after it, both
+  nozzles of a Wall of Fire lay one low curtain across the way, and the two torches of the Blue Flame cross and cut a
+  hissing line. Poison pulls a thread that tears, both bundles of the Bullet Storm fire along their barrels, and
+  sparks stay on those that lightning struck, wherever they go. The railgun leaves a string of beads at first, bores like a
+  drill at level 3, and as a Lance throws a blade that parts the air into feathers; the Ion Storm is no lightning any
+  more, but arcs with beads of light that snap shut. Each crystal of the Prism has a beam of its own colour, which
+  swings over to the next one, and the Focus gathers its light in one point.
 - **Towers take aim.** Their barrels follow the next target up and down too while they load, and every
   shot, beam, bomb and mine leaves the right barrel along it. Guns side by side, the three of the Trident, the
   five of the Hydra and the three rays of the Prism each turn to a target of their own, and drones look at theirs.

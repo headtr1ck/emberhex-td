@@ -10,14 +10,12 @@ use game3_sim::sim::{Built, Event};
 use super::{Stage, aim, hoop, luck, round};
 use crate::battle::Battle;
 use crate::board::world;
-use crate::canvas::Look;
+use crate::canvas::{Canvas, Look};
 use crate::effects::*;
 
 const WHITE: LinearRgba = LinearRgba::rgb(1.0, 0.93, 0.74);
 const GOLD: LinearRgba = LinearRgba::rgb(1.0, 0.66, 0.22);
 const COPPER: LinearRgba = LinearRgba::rgb(1.0, 0.30, 0.07);
-/// What is left of torn air.
-const PALE: LinearRgba = LinearRgba::rgb(0.62, 0.60, 0.68);
 
 /// How long it glows after a shot, in seconds.
 const COOLS: f32 = 0.75;
@@ -146,14 +144,18 @@ pub fn fires(fx: &mut Effects, b: &Battle, t: &Built, from: Vec3, guns: &[Vec3],
     let foot = world(t.at, from.y);
     let way = (to - from).normalize_or(Vec3::NEG_Z);
     let (side, up) = round(way);
+    // (it jumps back at once, and the beam still comes out of it)
+    let mouth = from;
+    let from = from - way * 0.09;
     match style {
         Style::Twin => {
-            let far = |a: &&Vec3, b: &&Vec3| a.distance(from).total_cmp(&b.distance(from));
-            twins(fx, from, guns.iter().max_by(far).copied().unwrap_or(from), to);
+            let far = |a: &&Vec3, b: &&Vec3| a.distance(mouth).total_cmp(&b.distance(mouth));
+            twins(fx, from, guns.iter().max_by(far).copied().unwrap_or(mouth) - way * 0.09, to);
         }
         Style::Breaker => cracks(fx, from, to),
-        Style::Plain(level) => lance(fx, from, to, 0.10 + 0.02 * f32::from(level), f32::from(level) * 0.12 + 0.45, usize::from(level)),
-        Style::Lance => lance(fx, from, to, 0.26, 1.15, 5),
+        Style::Plain(3) => drill(fx, from, to),
+        Style::Plain(level) => needle(fx, from, to, 0.10 + 0.02 * f32::from(level), level > 1),
+        Style::Lance => spear(fx, from, to),
     }
 
     // the mouth: a star, and the blast to both sides of it
@@ -216,73 +218,175 @@ pub fn fires(fx: &mut Effects, b: &Battle, t: &Built, from: Vec3, guns: &[Vec3],
     fx.shake = fx.shake.max(if style == Style::Lance { 0.12 } else { 0.08 });
 }
 
-/// The lance itself, and the air it has torn: strands that unwind and rings that widen, both drifting off.
-fn lance(fx: &mut Effects, from: Vec3, to: Vec3, wide: f32, life: f32, rich: usize) {
+/// The beam itself, `age` seconds after it was there: broad at the mouth and a needle at its end. It goes out from
+/// the mouth on, as if its end flew after it.
+fn core(canvas: &mut Canvas, from: Vec3, to: Vec3, wide: f32, age: f32) {
+    let long = from.distance(to);
+    let pieces = (long * 1.6) as usize + 3;
+    let on = |i: usize| i as f32 / pieces as f32;
+    let there = |x: f32| 1.0 - ((age - 0.05 - 0.09 * x) / (0.10 + 0.10 * wide)).clamp(0.0, 1.0);
+    if there(1.0) <= 0.0 {
+        return;
+    }
+    let w = |x: f32| wide * (1.0 - 0.80 * x) * (0.25 + 0.75 * there(x)) * (0.35 + x * long * 3.0).min(1.0);
+    canvas.glow(pieces, |i| (from.lerp(to, on(i)), w(on(i)) * 2.4, GOLD * (1.1 * there(on(i)))));
+    canvas.glow(pieces, |i| (from.lerp(to, on(i)), w(on(i)) * 0.8, WHITE * (3.2 * there(on(i)))));
+}
+
+/// Levels 1 and 2: a needle, which breaks into a string of glowing beads that shrink, sink and go out from the mouth
+/// on. Level 2 has a thread that winds round them.
+fn needle(fx: &mut Effects, from: Vec3, to: Vec3, wide: f32, thread: bool) {
     let (long, way) = (from.distance(to), (to - from).normalize_or(Vec3::NEG_Z));
     let (side, up) = round(way);
     let (phase, seed) = (fx.chance() * TAU, (fx.chance() * 1000.0) as u32);
-    let hoops = (long * 0.55) as usize + rich.min(3);
-    let strands = if rich > 1 { 2 } else { 1 };
-    let great = rich > 3;
+    let beads = (long * 3.4) as usize + 2;
+    let life = if thread { 0.70 } else { 0.58 };
     fx.show(life, move |canvas, part| {
         let age = part * life;
-        // It goes out from the mouth on, as if its end flew after it.
-        let pieces = (long * 1.6) as usize + 3;
-        let gone = |x: f32| ((age - 0.05 - 0.09 * x) / (0.10 + 0.10 * wide)).clamp(0.0, 1.0);
-        for i in 0..pieces {
-            let (a, b) = (i as f32 / pieces as f32, (i + 1) as f32 / pieces as f32);
-            let (p, q) = (from.lerp(to, a), from.lerp(to, b));
-            let (ga, gb) = (1.0 - gone(a), 1.0 - gone(b));
-            if gb <= 0.0 {
+        core(canvas, from, to, wide, age);
+        if thread {
+            let strand = Strand { from, way, side, up, phase: phase + age * 1.6, turns: 1.15 };
+            unwinds(canvas, &strand, long, (0.05, 0.05 + 0.5 * wide), (age, part), 0.04, GOLD, seed);
+        }
+        for k in 0..beads {
+            let any = |n: usize| luck(seed + (k * 7 + n) as u32);
+            let x = (k as f32 + 0.5) / beads as f32;
+            let own = (age - 0.05 - 0.07 * x) / ((life - 0.12) * (0.6 + 0.4 * any(0)));
+            if !(0.0..1.0).contains(&own) {
                 continue;
             }
-            // broad at the mouth, a needle at its end
-            let w = |x: f32, g: f32| wide * (1.0 - 0.80 * x) * (0.25 + 0.75 * g) * (0.35 + x * long * 3.0).min(1.0);
-            canvas.taper(p, q, (w(a, ga) * 2.4, w(b, gb) * 2.4), GOLD * (1.1 * ga), GOLD * (1.1 * gb));
-            canvas.taper(p, q, (w(a, ga) * 0.8, w(b, gb) * 0.8), WHITE * (3.2 * ga), WHITE * (3.2 * gb));
-        }
-        if great {
-            // so much light falls on the ground under it
-            let light = GOLD * (0.42 * (1.0 - part * 2.4).max(0.0));
-            let pools = long as usize + 1;
-            for k in 0..pools {
-                canvas.pool(true, from.lerp(to, (k as f32 + 0.5) / pools as f32).with_y(0.25), 1.0, light);
-            }
-        }
-        // the torn air
-        let out = (1.0 - part) * (1.0 - part);
-        let come = (age / 0.06).min(1.0);
-        let spread = 1.0 - (-age * 4.5).exp();
-        for k in 0..strands {
-            let strand = Strand { from, way, side, up, phase: phase + k as f32 * PI + age * 1.6, turns: if great { 0.85 } else { 1.15 } };
-            let tint = if k == 0 { GOLD } else { PALE };
-            let steps = (long * if great { 12.0 } else { 14.0 }) as usize + 2;
-            let point = |i: usize| {
-                let on = long * i as f32 / steps as f32;
-                let loose = (luck(seed + i as u32 + 77 * k as u32) - 0.5) * 0.04 * spread;
-                strand.at(on, (0.05 + (0.10 + 0.5 * wide) * spread + loose) * (on * 3.0).min(1.0)) + Vec3::Y * 0.12 * part
-            };
-            let bright = |i: usize| {
-                let x = i as f32 / steps as f32;
-                // (it frays: some of it lasts longer)
-                let last = 0.45 + 0.75 * luck(seed + i as u32 / 3);
-                tint * (1.7 * come * out * (1.0 - 0.6 * x) * (1.0 - part / last).max(0.0))
-            };
-            canvas.glow(steps, |i| (point(i), 0.035 + 0.03 * wide, bright(i)));
-        }
-        for k in 0..hoops {
-            let x = (k as f32 + 0.35) / hoops as f32;
-            // one after the other, from the mouth on
-            let own = ((age - 0.07 * x) / (life * (0.85 - 0.25 * x))).clamp(0.0, 1.0);
-            if own <= 0.0 || own >= 1.0 {
-                continue;
-            }
-            let wider = 1.0 - (1.0 - own) * (1.0 - own);
-            let radius = 0.05 + (0.13 + 0.9 * wide) * (1.0 - 0.45 * x) * wider;
-            let at = from.lerp(to, x) + way * 0.35 * wider;
-            hoop(canvas, at, (side, up), radius, 0.05 * (1.0 - own) + 0.018, WHITE.mix(&PALE, own) * (1.5 * (1.0 - own)));
+            // (they pull themselves together out of the needle)
+            let half = way * (0.14 * (1.0 - own).powi(2) + 0.012) * (0.7 + 0.6 * any(1));
+            let off = (side * (any(2) - 0.5) + up * (any(3) - 0.5)) * 0.10 * own - Vec3::Y * 0.16 * own * own;
+            let (at, left) = (from.lerp(to, x) + off, 1.0 - own * own);
+            let big = wide * (1.0 - 0.6 * x) * (0.5 + 0.5 * left);
+            let colour = GOLD.mix(&COPPER, own);
+            canvas.taper(at - half, at, (0.0, big), colour * (1.6 * left), colour * (2.2 * left));
+            canvas.taper(at, at + half, (big, 0.0), colour * (2.2 * left), colour * (1.6 * left));
+            canvas.spot(true, at, big * 0.42, WHITE * (2.4 * left * left));
         }
     });
+}
+
+/// A strand of torn air that gets wider by so much, and frays.
+fn unwinds(
+    canvas: &mut Canvas,
+    strand: &Strand,
+    long: f32,
+    (tight, wider): (f32, f32),
+    (age, part): (f32, f32),
+    width: f32,
+    tint: LinearRgba,
+    seed: u32,
+) {
+    let (out, come, spread) = ((1.0 - part) * (1.0 - part), (age / 0.06).min(1.0), 1.0 - (-age * 4.5).exp());
+    // (as many pieces as its turns need)
+    let steps = (long * 14.0_f32.max(strand.turns * 14.0)) as usize + 2;
+    let point = |i: usize| {
+        let on = long * i as f32 / steps as f32;
+        let loose = (luck(seed + i as u32) - 0.5) * 0.04 * spread;
+        strand.at(on, (tight + wider * spread + loose) * (on * 3.0).min(1.0)) + Vec3::Y * 0.12 * part
+    };
+    let bright = |i: usize| {
+        let x = i as f32 / steps as f32;
+        // (some of it lasts longer)
+        let last = 0.45 + 0.75 * luck(seed + i as u32 / 3);
+        tint * (1.7 * come * out * (1.0 - 0.6 * x) * (1.0 - part / last).max(0.0))
+    };
+    canvas.glow(steps, |i| (point(i), width, bright(i)));
+}
+
+/// Level 3: a drill. Three strands wound tightly round a thin core bore through the air, turn on, and spring apart.
+fn drill(fx: &mut Effects, from: Vec3, to: Vec3) {
+    let (long, way) = (from.distance(to), (to - from).normalize_or(Vec3::NEG_Z));
+    let (side, up) = round(way);
+    let (phase, seed) = (fx.chance() * TAU, (fx.chance() * 1000.0) as u32);
+    let life = 0.8;
+    fx.show(life, move |canvas, part| {
+        let age = part * life;
+        core(canvas, from, to, 0.10, age);
+        for (k, tint) in [WHITE, GOLD, COPPER].into_iter().enumerate() {
+            let phase = phase + k as f32 / 3.0 * TAU - age * 16.0 * (1.0 - part);
+            let strand = Strand { from, way, side, up, phase, turns: 1.5 };
+            // (bright as long as it bores)
+            let hot = tint * (1.0 + 1.6 * (1.0 - age / 0.16).max(0.0));
+            unwinds(canvas, &strand, long, (0.10, 0.20), (age, part), 0.050 + 0.03 * (1.0 - part), hot, seed + 77 * k as u32);
+        }
+    });
+}
+
+/// How wide the head of the lance is at `x` of its way: a blade, slim at the mouth, and it ends in a point.
+fn blade(x: f32) -> f32 {
+    if x < 0.12 { 0.25 + 0.75 * (x / 0.12 * PI / 2.0).sin() } else { ((1.0 - x) / 0.88).powf(0.8) }
+}
+
+/// Lance: a blade of light as long as the field, with a guard at its hilt. The air parts before it to both sides,
+/// feather after feather, and a glowing wire stays where it went.
+fn spear(fx: &mut Effects, from: Vec3, to: Vec3) {
+    let (long, way) = (from.distance(to), (to - from).normalize_or(Vec3::NEG_Z));
+    let side = round(way).0;
+    let feathers = (long * 2.2) as usize + 2;
+    let life = 1.1;
+    fx.show(life, move |canvas, part| {
+        let age = part * life;
+        let n = (long * 2.5) as usize + 8;
+        let on = |i: usize| i as f32 / n as f32;
+        // it goes out from the hilt on, and gets thin before that
+        let there = |x: f32| 1.0 - ((age - 0.09 - 0.12 * x) / 0.16).clamp(0.0, 1.0);
+        if there(1.0) > 0.0 {
+            let wide = |x: f32| blade(x) * (0.2 + 0.8 * there(x));
+            canvas.glow(n, |i| (from.lerp(to, on(i)), 0.80 * wide(on(i)), GOLD * (0.65 * there(on(i)))));
+            canvas.glow(n, |i| (from.lerp(to, on(i)), 0.20 * wide(on(i)), WHITE * (3.0 * there(on(i)))));
+            // its two edges
+            for x in [-0.21, 0.21] {
+                let edge = |i: usize| from.lerp(to, on(i)) + side * x * wide(on(i));
+                canvas.glow(n, |i| (edge(i), 0.035, WHITE * (1.8 * there(on(i)))));
+            }
+        }
+        // the guard
+        let guard = (1.0 - age / 0.22).max(0.0);
+        for x in [-1.0, 1.0] {
+            let tip = from + (side * x - way * 0.28) * 0.75 * (1.0 - 0.5 * guard);
+            canvas.taper(from, tip, (0.16 * guard, 0.0), WHITE * (2.6 * guard), GOLD * guard);
+        }
+        // so much light falls on the ground under it
+        let light = GOLD * (0.42 * (1.0 - part * 2.4).max(0.0));
+        let pools = if part < 0.42 { long as usize + 1 } else { 0 };
+        for k in 0..pools {
+            canvas.pool(true, from.lerp(to, (k as f32 + 0.5) / pools as f32).with_y(0.25), 1.0, light);
+        }
+        for k in 0..feathers {
+            let x = (k as f32 + 0.6) / feathers as f32;
+            let own = (age - 0.03 - 0.16 * x) / 0.55;
+            if !(0.0..1.0).contains(&own) {
+                continue;
+            }
+            // it folds back, and drifts out
+            let (open, big) = (1.0 - (1.0 - own).powi(3), 1.0 - 0.5 * x);
+            let glow = (1.0 - own) * (1.0 - own);
+            let root = from.lerp(to, x);
+            for out in [-1.0, 1.0] {
+                let near = root + side * out * (0.05 + 0.20 * open) * big;
+                let bend = near + (side * out * 0.26 - way * 0.18) * open * big;
+                let tip = bend + (side * out * 0.14 - way * 0.44) * open * big;
+                let way = [near, bend, tip];
+                let colour = GOLD.mix(&COPPER, own * 0.7) * (2.6 * glow);
+                canvas.glow(2, |i| (way[i], [0.05, 0.095, 0.0][i] * big, colour * [0.6, 1.0, 0.7][i]));
+            }
+        }
+        // the wire cools from white to copper, and is gone at the mouth first
+        let wire = |i: usize| {
+            let left = (1.0 - part * (1.35 - 0.35 * on(i))).max(0.0);
+            (from.lerp(to, on(i)) + Vec3::Y * 0.05 * part, 0.03 + 0.02 * left, COPPER.mix(&WHITE, left * left) * (1.5 * left))
+        };
+        canvas.glow(n, wire);
+    });
+}
+
+/// How far a strand of the twins has found the other one, so far from its gun: at first it goes straight on.
+fn finds(on: f32) -> f32 {
+    let part = ((on - 0.15) / 1.05).clamp(0.0, 1.0);
+    part * part * (3.0 - 2.0 * part)
 }
 
 /// Twin Rails: a strand from each of its guns, gold and copper, which find each other and wind on together.
@@ -290,22 +394,19 @@ fn twins(fx: &mut Effects, from: Vec3, other: Vec3, to: Vec3) {
     let start = from.midpoint(other);
     let (long, way) = (start.distance(to), (to - start).normalize_or(Vec3::NEG_Z));
     let (side, up) = round(way);
-    let beside = (from - start).dot(side);
+    // the one on the left begins its turn on the left, and they meet where that brings them together
+    let phase = if (from - start).dot(side) > 0.0 { 0.0 } else { PI };
     fx.bit(Bit { at: other, life: 0.12, size: (0.28, 0.08), colour: COPPER * 3.0, look: Look::Star, ..default() });
-    let (life, apart) = (0.55, beside.abs());
-    let phase = if beside > 0.0 { 0.0 } else { PI };
+    let life = 0.55;
     fx.show(life, move |canvas, part| {
         let age = part * life;
         let steps = (long * 14.0) as usize + 4;
         for (k, tint) in [GOLD, COPPER].into_iter().enumerate() {
             let strand = Strand { from: start, way, side, up, phase: phase + k as f32 * PI, turns: 0.75 };
-            // (its guns are not quite across the way: so far beside it each strand begins)
-            let off = [from, other][k] - strand.at(0.0, apart);
             let point = |i: usize| {
                 let on = long * i as f32 / steps as f32;
-                // from its gun to the other one, and later apart again
-                let gun = (1.0 - (on / 0.9).min(1.0)).powi(2);
-                strand.at(on, 0.085 + (apart - 0.085) * gun + 0.16 * part * (on / 0.6).min(1.0)) + off * gun
+                let gun = [from, other][k] + way * on;
+                gun.lerp(strand.at(on, 0.085 + 0.16 * part * (on / 1.2).min(1.0)), finds(on))
             };
             let light = |i: usize| {
                 let x = i as f32 / steps as f32;
@@ -332,12 +433,14 @@ fn cracks(fx: &mut Effects, from: Vec3, to: Vec3) {
         let x = i as f32 / steps as f32;
         // (mostly to and fro, but not always)
         let there = if (i % 2 == 0) == (fx.chance() < 0.8) { 1.0 } else { -1.0 };
-        let off = if i == steps { 0.0 } else { fx.between(0.03, 0.12) * there };
-        let next = from.lerp(to, x) + side * off + up * fx.between(-0.05, 0.05);
+        // (out of the mouth it goes straight on)
+        let straight = i == 1 || i == steps;
+        let off = if straight { 0.0 } else { fx.between(0.03, 0.12) * there };
+        let next = from.lerp(to, x) + side * off + up * if straight { 0.0 } else { fx.between(-0.05, 0.05) };
         let fall = fx.any() * 0.35 + side * off * 4.0;
         pieces.push((last, next, 0.17 * (1.0 - 0.7 * x), fall, x));
         // where it bends another crack runs off to the outside
-        if i < steps && fx.chance() < 0.75 {
+        if !straight && fx.chance() < 0.75 {
             let far = fx.between(0.14, 0.52) * (1.0 - 0.4 * x);
             let end = next + (side * off.signum() * 0.8 + way * fx.between(0.35, 0.9) + up * fx.between(-0.2, 0.5)).normalize() * far;
             let (elbow, fall) = (next.lerp(end, 0.5) + way * 0.05, fx.any() * 0.6 + side * off * 6.0);
@@ -358,7 +461,13 @@ fn cracks(fx: &mut Effects, from: Vec3, to: Vec3) {
             canvas.taper(from, waist, (0.10 * spike, 0.34 * spike), WHITE * (2.6 * spike), WHITE * (3.0 * spike));
             canvas.taper(waist, to, (0.34 * spike, 0.02), WHITE * (3.0 * spike), GOLD * (1.6 * spike));
         }
-        for (a, b, width, fall, x) in &pieces {
+        for (n, (a, b, width, fall, x)) in pieces.iter().enumerate() {
+            if n == 0 {
+                // the first of them runs out of the mouth after the rest, or it would hang there when the gun has turned on
+                let gone = (age / 0.16).min(1.0);
+                canvas.taper(a.lerp(*b, gone), *b, (width * 0.5, *width), GOLD * (1.5 * (1.0 - gone)), GOLD * (2.3 * (1.0 - gone)));
+                continue;
+            }
             let drop = *fall * loose + Vec3::NEG_Y * 0.35 * loose * loose;
             // (it gets shorter towards its middle)
             let mid = (*a + *b) * 0.5;
@@ -390,5 +499,17 @@ mod tests {
         let s = Strand { from: Vec3::Y, way: Vec3::NEG_Z, side, up, phase: PI, turns: 0.8 };
         assert!(s.at(0.0, 0.3).distance(Vec3::Y - side * 0.3) < 1e-5);
         assert!((s.at(2.0, 0.1).distance(Vec3::new(0.0, 1.0, -2.0)) - 0.1).abs() < 1e-5);
+    }
+
+    #[test]
+    fn twins_go_straight_on_before_they_meet() {
+        assert_eq!((finds(0.0), finds(0.1), finds(1.3)), (0.0, 0.0, 1.0));
+        assert!(finds(0.3) < 0.1 && finds(0.7) > 0.4);
+    }
+
+    #[test]
+    fn a_blade_is_slim_at_its_hilt_and_ends_in_a_point() {
+        assert!(blade(0.0) < 0.3 && blade(0.12) > 0.99 && blade(1.0) == 0.0);
+        assert!((2..10).all(|i| blade(i as f32 / 10.0) > blade((i + 1) as f32 / 10.0)));
     }
 }

@@ -38,9 +38,10 @@ pub fn fires(s: &mut Fired) {
     match (t.stats.ending, path(t.form)) {
         (Some(Ending::BulletStorm), _) => {
             let heat = t.heat;
-            // like water from a hose that is swung
-            way.bend = across * (s.sim.ticks as f32 * 0.31).sin() * (0.12 + 0.16 * heat);
-            fx.show(way.time + 0.26, move |c, part| storm(c, &way, part * (way.time + 0.26), heat));
+            // like water from a hose that is swung, and out of both its bundles
+            way.bend = across * (s.sim.ticks as f32 * 0.31).sin() * (0.05 + 0.07 * heat);
+            let ways = [way, Way { from: from - across * 2.0 * side, ..way }];
+            fx.show(way.time + 0.26, move |c, part| storm(c, &ways, part * (way.time + 0.26), heat));
             if luck < 0.5 {
                 casing(fx, foot, from, across);
             }
@@ -56,6 +57,7 @@ pub fn fires(s: &mut Fired) {
         (Some(Ending::PowderKeg), _) => {
             (way.time, way.bend) = (quick + 0.06, Vec3::Y * 0.45);
             fx.show(way.time + 0.6, move |c, part| keg(c, &way, part * (way.time + 0.6)));
+            fx.after(way.time, move |fx| breaks_open(fx, way.hit()));
         }
         (Some(_), _) => {
             way.bend = across * side * 0.9;
@@ -63,7 +65,8 @@ pub fn fires(s: &mut Fired) {
         }
         _ if t.level < TOP => {
             let level = t.level;
-            let life = way.time + GAP * f32::from(level) + 0.18;
+            way.time = quick + 0.015;
+            let life = way.time + GAP * f32::from(level) + SPLASH;
             fx.show(life, move |c, part| slugs(c, &way, part * life, level));
         }
         (_, 0) => {
@@ -75,58 +78,113 @@ pub fn fires(s: &mut Fired) {
             fx.show(way.time + 0.6, move |c, part| coal(c, &way, part * (way.time + 0.6)));
         }
         _ => {
-            way.bend = across * side * 1.1;
             fx.show(way.time + 0.2, move |c, part| fork(c, &way, part * (way.time + 0.2)));
         }
     }
 }
 
-/// So long after one slug comes the next of the same shot.
-const GAP: f32 = 0.036;
+/// So long after one bolt comes the next of the same shot.
+const GAP: f32 = 0.050;
+/// How long one sees where it hit.
+const SPLASH: f32 = 0.26;
 
-/// How large the slugs of one shot are at this level: from the third on a heavy one comes last.
+/// How large the bolts of one shot are at this level: from the third on a heavy one comes last.
 fn sizes(level: u8) -> &'static [f32] {
     match level {
         1 => &[1.0],
         2 => &[1.0, 1.0],
-        _ => &[0.9, 0.9, 1.6],
+        _ => &[0.85, 0.85, 1.7],
     }
 }
 
-/// Levels 1 to 3: short, fat slugs, a cross at the muzzle, a small splash. One, two, or two and a heavy one.
+/// It beats twice, as a heart does: the second time weaker.
+fn beats(t: f32, life: f32) -> f32 {
+    fades(t, life) + 0.55 * fades(t - life * 0.9, life)
+}
+
+/// Levels 1 to 3: a bead of plasma that pushes waves before it, and rings where it strikes. One, two, or two and
+/// a heavy one.
 fn slugs(c: &mut Canvas, w: &Way, t: f32, level: u8) {
     for (i, big) in sizes(level).iter().enumerate() {
         let t = t - GAP * i as f32;
-        let cross = fades(t, 0.075);
-        if cross > 0.0 {
-            c.stamp(true, Look::Star, w.from, 0.24 * big, 0.0, lit(TEAL, 2.4 * cross));
-            c.spot(true, w.from, 0.10 * big, lit(PALE, 1.6 * cross));
+        let heavy = *big > 1.2;
+        let flash = beats(t, 0.045);
+        if flash > 0.0 {
+            // (it sits in the mouth, also while the barrel jumps back)
+            let ahead = w.ahead(0.0);
+            let root = w.from - ahead * 0.08;
+            splinter(c, root, w.from + ahead * 0.24 * big, 0.17 * big.sqrt(), lit(TEAL, 2.2 * flash));
+            splinter(c, root, w.from + ahead * 0.14 * big, 0.08 * big.sqrt(), lit(PALE, 2.6 * flash));
         }
         let part = t / w.time;
         if (0.0..1.0).contains(&part) {
-            slug(c, w, part, *big);
+            bolt(c, w, part, *big);
         }
-        let there = fades(t - w.time, 0.17);
-        if there > 0.0 {
-            let out = bursts((t - w.time) / 0.17) * 0.26 * big;
-            fan(c, w.hit(), -w.ahead(1.0), 4, 2.6, (out * 0.55, out + 0.07), 0.07 * big, lit(TEAL, 3.0 * there));
-            c.spot(true, w.hit(), 0.12 * big, lit(PALE, 1.4 * there * there));
-            if *big > 1.2 {
-                hoop(c, w.hit(), 0.12 + out * 0.5, 10, 0.0, 0.07 * there, lit(TEAL, 2.2 * there));
+        // two rings go out from there, one after the other
+        let hit = t - w.time;
+        for (late, far) in [(0.0, 0.24), (0.07, 0.17)] {
+            let there = fades(hit - late, SPLASH - 0.07);
+            if there > 0.0 {
+                let wide = far * big.sqrt() * (0.25 + 0.75 * bursts((hit - late) / 0.15));
+                let corners = if heavy { 14 } else { 10 };
+                hoop(
+                    c,
+                    w.hit(),
+                    wide,
+                    corners,
+                    0.0,
+                    0.075 * big.sqrt() * (0.3 + 0.7 * there),
+                    lit(TEAL.mix(&PALE, 0.5 * there), 2.4 * there),
+                );
             }
+        }
+        let there = fades(hit, 0.12);
+        if there > 0.0 {
+            c.spot(true, w.hit(), 0.17 * big.sqrt(), lit(PALE, 1.8 * there));
+            let out = bursts(hit / 0.12) * 0.24 * big.sqrt();
+            fan(
+                c,
+                w.hit(),
+                -w.ahead(1.0),
+                if heavy { 5 } else { 3 },
+                2.4,
+                (out * 0.5, out + 0.09),
+                0.065 * big.sqrt(),
+                lit(TEAL, 3.0 * there),
+            );
         }
     }
 }
 
-/// Pointed in front, drawn out behind, and white inside.
-fn slug(c: &mut Canvas, w: &Way, part: f32, big: f32) {
-    let at = w.at(part);
-    let tail = w.at((part - 0.42 * big / w.long()).max(0.0));
-    let tip = at + w.ahead(part) * 0.09 * big;
-    c.ray(at, tail, 0.17 * big, lit(TEAL, 2.4));
-    c.ray(at, tip, 0.17 * big, lit(TEAL, 2.4));
-    c.ray(at, at.lerp(tail, 0.6), 0.08 * big, lit(LinearRgba::WHITE, 3.0));
-    c.spot(true, at, 0.13 * big, lit(TEAL, 1.0));
+/// A round bead, white inside, that pushes a bow of light before it, and echoes behind it that get smaller: one beat
+/// and its rest. The heavy one is a ring that turns round its bead, with two bows.
+fn bolt(c: &mut Canvas, w: &Way, part: f32, big: f32) {
+    let (at, ahead) = (w.at(part), w.ahead(part));
+    let across = ahead.cross(Vec3::Y).normalize_or(Vec3::X);
+    let gone = w.long() * part;
+    let heavy = big > 1.2;
+    let throb = 1.0 + 0.18 * (part * 3.0 * TAU).sin();
+    c.spot(true, at, 0.14 * big * throb, lit(TEAL, 1.5));
+    c.spot(true, at, 0.065 * big * throb, lit(PALE, 3.4));
+    for k in 1..if heavy { 5 } else { 4 } {
+        let back = 0.115 * big.sqrt() * k as f32;
+        if back < gone {
+            let left = 1.0 - k as f32 / 5.0;
+            c.spot(true, at - ahead * back, 0.075 * big.sqrt() * left, lit(TEAL.mix(&PALE, 0.4 * left), 3.0 * left));
+        }
+    }
+    for k in 0..if heavy { 2 } else { 1 } {
+        let (front, half) = ((0.10 + 0.08 * k as f32) * big.sqrt(), (0.135 + 0.05 * k as f32) * big.sqrt() * throb);
+        let point = |i: usize| {
+            let x = i as f32 / 3.0 - 1.0;
+            let light = lit(TEAL.mix(&PALE, 0.5), 2.4 * (1.0 - 0.75 * x * x) / (1.0 + k as f32));
+            (at + ahead * (front - half * 1.15 * x * x) + across * (half * x), 0.045 * (1.0 - 0.7 * x * x), light)
+        };
+        c.glow(6, point);
+    }
+    if heavy {
+        hoop(c, at, 0.13 * throb, 8, part * 5.0, 0.05, lit(PALE, 2.2));
+    }
 }
 
 /// The gatling: needles, thin and long, so many that they are a stream, and a tongue of flame that never rests.
@@ -198,13 +256,15 @@ fn casing(fx: &mut Effects, foot: Vec3, from: Vec3, across: Vec3) {
 
 /// Bullet Storm: the stream sways like a jet of water. The hotter it runs the denser and the more golden it is,
 /// and the more petals the flame at its mouth has.
-fn storm(c: &mut Canvas, w: &Way, t: f32, heat: f32) {
+fn storm(c: &mut Canvas, ways: &[Way; 2], t: f32, heat: f32) {
     let colour = PALE.mix(&GOLD, heat);
     for i in 0..2 + (heat * 2.0).round() as u32 {
-        let t = t - 0.022 * i as f32;
-        tongue(c, w, t, i, 0.4 + heat);
+        let (w, t) = (&ways[i as usize % 2], t - 0.022 * i as f32);
+        // (its flame stands along the barrels, however the stream sways)
+        tongue(c, &Way { bend: Vec3::ZERO, ..*w }, t, i, 0.4 + heat);
         jet(c, w, t, i, colour, heat);
     }
+    let w = &ways[0];
     // sparks off whoever stands in it
     let hit = t - w.time;
     let there = fades(hit, 0.24) * heat;
@@ -217,11 +277,16 @@ fn storm(c: &mut Canvas, w: &Way, t: f32, heat: f32) {
     }
 }
 
+/// How a jet of it goes: straight out of the barrel, and it sways only further out.
+fn sways(w: &Way, part: f32) -> Vec3 {
+    w.from.lerp(w.to, part) + w.bend * (6.75 * part * part * (1.0 - part))
+}
+
 /// A piece of it, bent as its way is.
 fn jet(c: &mut Canvas, w: &Way, t: f32, i: u32, colour: LinearRgba, heat: f32) {
     let part = t / w.time;
     let long = (0.42 + 0.14 * heat) / w.long();
-    let point = |k: u32| w.at((part - long * k as f32 / 4.0).clamp(0.0, 1.0));
+    let point = |k: u32| sways(w, (part - long * k as f32 / 4.0).clamp(0.0, 1.0));
     for k in 0..4 {
         if part - long * k as f32 / 4.0 > 0.0 && part - long * (k + 1) as f32 / 4.0 < 1.0 {
             let glow = |k: u32| lit(colour, 3.4 * (1.0 - k as f32 / 4.0).powi(2) + 0.1);
@@ -415,9 +480,7 @@ fn keg(c: &mut Canvas, w: &Way, t: f32) {
     }
     let hit = t - w.time;
     if hit >= 0.0 {
-        let there = fades(hit, 0.12);
-        c.stamp(true, Look::Star, w.hit(), 0.42, w.luck * PI, lit(FIRE, 2.8 * there));
-        puff(c, w.hit() + Vec3::Y * 0.1, 0.30, w.odd(3), (hit, 0.5), SMOKE);
+        puff(c, w.hit() + Vec3::Y * 0.15, 0.36, w.odd(3), (hit - 0.05, 0.5), SMOKE);
         // the powder: a crackle here, a crackle there
         for i in 0..3 {
             let beat = (hit * 18.0) as u32 + 7 * i;
@@ -425,6 +488,18 @@ fn keg(c: &mut Canvas, w: &Way, t: f32) {
             c.stamp(true, Look::Star, at, 0.12, w.odd(beat) * PI, lit(GOLD, 3.2 * (1.0 - hit / 0.6) * (1.0 - (hit * 18.0).fract())));
         }
     }
+}
+
+/// A keg that hits somebody goes off, too: small, but with all that belongs to it.
+fn breaks_open(fx: &mut Effects, at: Vec3) {
+    let way = Way { from: at, to: at, bend: Vec3::ZERO, time: 0.0, luck: fx.chance() };
+    fx.show(0.5, move |c, part| {
+        staves(c, &way, part * 0.7, 0.38);
+        let there = fades(part, 0.5);
+        c.ring(true, at.with_y(at.y.max(OVER)), 0.12 + 0.32 * bursts(part * 2.0), 0.08, lit(FIRE, 2.0 * there));
+    });
+    fx.flames(at, 1, 0.30, FIRE);
+    fx.sparks(at, 3, 2.0, GOLD);
 }
 
 /// The burning end of a fuse.
@@ -437,17 +512,26 @@ fn spits(c: &mut Canvas, w: &Way, at: Vec3, t: f32) {
     }
 }
 
-/// Trident: three darts with barbs, from the outside round to where they meet.
+/// Trident: a dart with three points from each of its arms, straight along that, and a shaft of light behind it.
 fn fork(c: &mut Canvas, w: &Way, t: f32) {
-    let flash = fades(t, 0.07);
+    let flash = fades(t, 0.05);
     if flash > 0.0 {
-        fan(c, w.from, w.ahead(0.0), 3, 1.1, (0.0, 0.26), 0.09, lit(TEAL, 2.6 * flash));
+        // (it is over when the dart is out)
+        c.ray(w.from, w.from + w.ahead(0.0) * 0.30, 0.16, lit(TEAL, 2.4 * flash));
+        c.spot(true, w.from, 0.11, lit(PALE, 1.8 * flash));
     }
     let part = t / w.time;
     if (0.0..1.0).contains(&part) {
         let (at, ahead) = (w.at(part), w.ahead(part));
-        barbs(c, at + ahead * 0.10, ahead, 0.34);
-        c.ray(at, w.at((part - 0.55 / w.long()).max(0.0)), 0.06, lit(TEAL, 2.0));
+        let across = ahead.cross(Vec3::Y).normalize_or_zero();
+        // (it unfolds as it flies)
+        let wide = 0.10 * (part * 4.0).min(1.0);
+        for (side, tip) in [(-1.0, 0.10), (0.0, 0.20), (1.0, 0.10)] {
+            let root = at + across * side * wide - ahead * 0.10;
+            c.line(true, at - ahead * 0.16, root, 0.045, lit(TEAL, 2.2), lit(TEAL, 2.6));
+            splinter(c, at + across * side * wide + ahead * tip, root, 0.085, lit(PALE.mix(&TEAL, 0.35), 3.0));
+        }
+        c.ray(at, w.at((part - 0.6 / w.long()).max(0.0)), 0.07, lit(TEAL, 2.4));
     }
     let hit = t - w.time;
     let there = fades(hit, 0.2);
@@ -455,14 +539,6 @@ fn fork(c: &mut Canvas, w: &Way, t: f32) {
         // three pricks that go on through
         let far = 0.16 + 0.26 * bursts(hit / 0.2);
         fan(c, w.hit(), w.ahead(1.0), 3, 1.2, (far - 0.24, far), 0.09, lit(TEAL.mix(&PALE, there), 3.0 * there));
-    }
-}
-
-/// The head of an arrow.
-fn barbs(c: &mut Canvas, tip: Vec3, ahead: Vec3, long: f32) {
-    let across = ahead.cross(Vec3::Y).normalize_or_zero();
-    for side in [-0.5, 0.5] {
-        c.ray(tip, tip - (ahead + across * side) * long, 0.11, lit(PALE.mix(&TEAL, 0.35), 2.8));
     }
 }
 
@@ -571,5 +647,13 @@ mod tests {
     fn a_higher_level_sends_more() {
         let much = |level| sizes(level).iter().sum::<f32>();
         assert!(much(1) < much(2) && much(2) < much(3));
+    }
+
+    #[test]
+    fn the_storm_leaves_along_its_barrels_and_arrives() {
+        let w = Way { from: Vec3::Y, to: Vec3::new(2.0, 0.0, 0.0), bend: Vec3::Z * 0.12, time: 0.1, luck: 0.3 };
+        assert!(sways(&w, 0.0).distance(w.from) < 1e-5 && sways(&w, 1.0).distance(w.to) < 1e-5);
+        assert!((sways(&w, 0.05) - w.from).angle_between(w.to - w.from) < 0.03);
+        assert!(sways(&w, 0.66).z > 0.11);
     }
 }

@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use game3_sim::kinds::*;
 
 use super::smoke::{self, BLACK, EARTH, HOT, Strand, WHITE};
-use super::{Landed, Make};
+use super::{Landed, Make, ground, luck};
 use crate::canvas::{Canvas, Look};
 use crate::effects::*;
 
@@ -204,11 +204,8 @@ pub fn bursts(fx: &mut Effects, l: &Landed, at: Vec3, radius: f32) {
         }
         (Some(Ending::Hellfire), _) => {
             // it breaks open, and fire runs out along the ground
-            smoke::blast(fx, at, radius * 0.8, 4, ground);
+            smoke::blast(fx, at, radius * 0.55, 2, ground);
             smoke::drops(fx, at, 8, on * 1.6 + Vec3::Y * 2.6, 1.9, 0.09, rgb(1.0, 0.16, 0.01));
-            if ground {
-                tongues(fx, at, radius * 0.75, 5, 0.32);
-            }
             fx.smoke(at + Vec3::Y * 0.2, 2, radius * 0.7, BLACK);
         }
         (_, Some(1)) => {
@@ -226,7 +223,7 @@ pub fn bursts(fx: &mut Effects, l: &Landed, at: Vec3, radius: f32) {
             smoke::blast(fx, at, radius, 5, ground);
             smoke::drops(fx, at, 6, on * 1.8 + Vec3::Y * 2.2, 1.6, 0.08, rgb(1.0, 0.2, 0.02));
             if ground {
-                tongues(fx, at, radius * 0.55, 4, 0.26);
+                tongues(fx, at.with_y(l.low + 0.03), radius * 0.75);
             }
         }
         (_, path) => {
@@ -243,15 +240,19 @@ pub fn bursts(fx: &mut Effects, l: &Landed, at: Vec3, radius: f32) {
     }
 }
 
-/// Small flames that spring up round a place, from the middle outward.
-fn tongues(fx: &mut Effects, at: Vec3, far: f32, n: u32, size: f32) {
+/// Small flames that spring up round a place, from the middle outward, and burn down the same way.
+fn tongues(fx: &mut Effects, at: Vec3, far: f32) {
+    const N: u32 = 16;
+    let seed = (fx.chance() * 1e4) as u32;
     let turn = fx.chance() * TAU;
-    for i in 0..n {
-        let a = turn + i as f32 * 2.4;
-        let part = ((i as f32 + 0.5) / n as f32).sqrt();
-        let there = at + Vec3::new(a.cos(), 0.0, a.sin()) * far * part;
-        fx.after(0.16 * part, move |fx| fx.lick(there, size));
-    }
+    fx.show(1.0, move |canvas, t| {
+        for i in 0..N {
+            let part = ((i as f32 + 0.5) / N as f32).sqrt();
+            let (z, x) = (turn + i as f32 * 2.4).sin_cos();
+            let strong = ((t - 0.16 * part) * 9.0).clamp(0.0, 1.0) * ((1.25 - 0.35 * part - t) * 2.5).clamp(0.0, 1.0);
+            ground::flame(canvas, at + Vec3::new(x, 0.0, z) * far * part, luck(seed + i), strong, t + turn);
+        }
+    });
 }
 
 /// The one that is never forgotten: a dome of light swells over the ground, stands there for a moment, and
