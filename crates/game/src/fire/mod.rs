@@ -108,10 +108,10 @@ pub fn burst(fx: &mut Effects, by: Ending, at: Vec3, radius: f32) {
     }
 }
 
-/// A shot in the air that has no model.
-pub fn flies(canvas: &mut Canvas, fx: &mut Effects, s: &Shot, at: Vec3, dt: f32, going: bool) {
+/// A shot in the air that has no model, and how much of its way it has flown.
+pub fn flies(canvas: &mut Canvas, fx: &mut Effects, s: &Shot, at: Vec3, flown: f32, dt: f32, going: bool) {
     match s.kind {
-        ShotKind::Glob => toxin::flies(canvas, at),
+        ShotKind::Glob => toxin::flies(canvas, fx, s, flown, dt, going),
         _ => mortar::flies(canvas, fx, s, at, dt, going),
     }
 }

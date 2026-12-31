@@ -345,7 +345,7 @@ pub struct Creature {
     plague: bool,
     brittle: f32,
     pub brittle_time: f32,
-    corroded: f32,
+    pub corroded: f32,
     pub under: bool,
     /// What a warden's shield still holds back.
     pub shield: f32,
@@ -537,10 +537,10 @@ pub struct Zone {
     damage: f32,
     lasting: f32,
     lasting_time: f32,
-    corrode: bool,
-    plague: bool,
+    pub corrode: bool,
+    pub plague: bool,
     brittle: f32,
-    slow: f32,
+    pub slow: f32,
     slow_time: f32,
     tower: u32,
 }

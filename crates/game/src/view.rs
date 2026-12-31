@@ -1210,33 +1210,24 @@ fn draw(
             Tower::Flamer => fire::flamer::burns(&mut stage),
             Tower::Cryo => fire::cryo::breathes(&mut stage),
             Tower::Relay => fire::relay::feeds(&mut stage),
+            Tower::Toxin => fire::toxin::drips(&mut stage),
             _ => {}
         }
     }
 
     for z in &sim.zones {
+        if z.harm == Harm::Toxin {
+            fire::toxin::lies(&mut canvas, &mut fx, map, z, now, dt, going);
+            continue;
+        }
         let at = world(z.at, height(map.cell(game3_sim::hex::Hex::at(z.at))) + 0.03);
         let part = (z.left / z.whole).clamp(0.0, 1.0);
         let strong = (part * 4.0).min(1.0) * ((1.0 - part) * 8.0).min(1.0);
-        let fire = z.harm == Harm::Fire;
-        let colour = if fire { FIRE } else { POISON };
-        canvas.pool(true, at, z.radius * 1.2, colour * 0.35 * strong);
+        canvas.pool(true, at, z.radius * 1.2, FIRE * 0.35 * strong);
         if going && fx.chance() < dt * 26.0 * z.radius {
             let way = fx.any();
             let at = at + Vec3::new(way.x, 0.0, way.z) * z.radius * 0.75;
-            if fire {
-                fx.lick(at, 0.30);
-            } else {
-                fx.bit(Bit {
-                    at,
-                    speed: Vec3::Y * 0.25 + way * 0.1,
-                    life: 1.0,
-                    size: (0.18, 0.38),
-                    colour: LinearRgba::new(0.12, 0.36, 0.05, 0.34),
-                    light: false,
-                    ..default()
-                });
-            }
+            fx.lick(at, 0.30);
         }
     }
 
@@ -1247,9 +1238,11 @@ fn draw(
             continue;
         }
         let far = s.from.distance(s.goal);
-        let up = 0.6 * (1.0 - s.flown) + (s.flown * PI).sin() * (0.7 + far * 0.32);
-        let at = world(s.at, up);
-        fire::flies(&mut canvas, &mut fx, s, at, dt, going);
+        // (the rules move it only now and then)
+        let flown = (s.flown + b.part * DT / s.time).min(1.0);
+        let up = 0.6 * (1.0 - flown) + (flown * PI).sin() * (0.7 + far * 0.32);
+        let at = world(s.from.lerp(s.goal, flown), up);
+        fire::flies(&mut canvas, &mut fx, s, at, flown, dt, going);
     }
     for m in sim.mines.iter().filter(|m| m.arming <= 0.0) {
         fire::minelayer::waits(&mut canvas, m, now);
