@@ -17,6 +17,8 @@ Built with `make()`. Named points (`pivot()`), all optional except `head` for to
 | `barrels` (child of `head`) | Kicks it back along its own forward when firing |
 | `spin` | Turns it steadily about its own vertical while working |
 | `muzzle_0`, `muzzle_1`, … | Where shots come from |
+| `tube_0`, `tube_1`, … | A rocket or a bomb that is really fired, lying along +y: see below |
+| `load` | Where a new one waits: so far behind its tube (-y), so far below it (-z) |
 | `level_2`, `level_3`, `level_4` | Hides everything below it until the tower has that level |
 | `until_2`, `until_3`, `until_4` | Hides everything below it from that level on: something else takes its place |
 | `form_0`, `form_1`, `form_2` | Shows what is below it from level 4 on, if the tower took that path |
@@ -29,6 +31,14 @@ These can also be `head_level_2`, `barrels_until_4`, `head_form_1` and so on, wh
 those. A form or a level may bring its own muzzles, rotors and flames: `form_1_muzzle_0`,
 `level_3_muzzle_0`, `form_2_spin`, `form_0_fire`, `end_0_1_muzzle_0`, `end_0_1_spin`. If it has muzzles, only those are used:
 those of the ending before those of the form.
+
+**What is seen in a tube is what flies.** A shot takes the next tube in turn: what hangs there is gone from the
+model at that moment and is itself the shot, as large as it was and from where it was, and turns to its goal.
+Then the next one comes from `load`, up from below first and then forward, and is in its place just before the
+tube's next turn. `tube_2` has its tip at `muzzle_2`, under the same parent (`loaded()` in `machines.py` makes
+both, `feed()` the `load`), and as with muzzles a form or a level may bring its own: `form_0_tube_3`,
+`end_0_1_load`. Where it waits it must be hidden, in a drum or below the ground, and an empty tube must look like one. All of
+a kind share one mesh.
 
 **Each step must change the outline**, as seen from the game's angle at 130 pixels a hex: level 2 and 3 are
 clearly more of a weapon than the one before, and the three forms look like three different
@@ -59,7 +69,7 @@ which the game lets flicker.
 | `relay` | Mast with dish or rings; boosts the towers next to it |
 
 Also: `drone` (the pad's drone, up to 1,500 triangles, about 0.3 wide), `mine` (500, 0.2 wide),
-`rocket` (400, 0.2 long), and `reactor` (what is defended: 25,000, up to 1.4 wide and 1.5 high).
+and `reactor` (what is defended: 25,000, up to 1.4 wide and 1.5 high).
 
 ## Creatures
 

@@ -67,6 +67,11 @@ impl Battle {
     pub fn way(&self, id: u32, now: Pos) -> Pos {
         self.before.get(&id).map_or(now, |b| b.1.lerp(now, self.part))
     }
+    /// How much time goes by on the field while so much does outside.
+    pub fn passes(&self, dt: f32) -> f32 {
+        let still = self.paused || matches!(self.sim.phase, Phase::Won | Phase::Lost);
+        if still { 0.0 } else { dt.min(0.1) * f32::from(self.speed) * self.pace }
+    }
 }
 
 fn begin(

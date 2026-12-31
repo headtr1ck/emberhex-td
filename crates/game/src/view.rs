@@ -9,7 +9,7 @@ use game3_sim::hex::Pos;
 use game3_sim::kinds::{EVERYWHERE, Ending, Enemy, Harm, LAST, TOP, Tower, end, path};
 use game3_sim::map::Cell;
 use game3_sim::powers::Power;
-use game3_sim::sim::{DT, Event, Group, Phase, RISING, ShotKind, Wave};
+use game3_sim::sim::{Built, DT, Event, Group, Phase, RISING, Shot, ShotKind, Wave};
 
 use crate::battle::{Advance, Battle};
 use crate::board::{BIOMES, OnField, deep, den, height, into_ground, middle_of_reactor, world};
@@ -27,6 +27,8 @@ struct Shown {
     towers: HashMap<u32, Entity>,
     creatures: HashMap<u32, Entity>,
     others: HashMap<u32, Entity>,
+    /// Shots that are a rocket or a bomb from the model of their tower.
+    flights: HashMap<u32, Flight>,
     battle: u32,
 }
 
@@ -42,7 +44,7 @@ struct TowerView {
 
 /// The named points found in a tower's model.
 #[derive(Component, Default)]
-struct Parts {
+pub(crate) struct Parts {
     head: Option<Entity>,
     barrels: Option<(Entity, Vec3)>,
     spins: Vec<Entity>,
@@ -50,10 +52,39 @@ struct Parts {
     steps: Vec<(Entity, Step)>,
     /// The flames of the flamethrower.
     fires: Vec<Entity>,
+    pub(crate) tubes: Vec<Tube>,
+    /// Where a new rocket waits, seen from its tube: so far behind it, and so far below.
+    loads: Vec<(Step, f32, f32)>,
+    /// How many shots have got a tube since the tower has its level, and which of them is the next to leave.
+    given: usize,
+    next: usize,
+}
+
+/// A rocket or a bomb of a model that is really fired, and the next one that takes its place.
+pub(crate) struct Tube {
+    step: Step,
+    number: u8,
+    pub(crate) node: Entity,
+    rest: Transform,
+    /// From its tail to its tip.
+    long: f32,
+    pub(crate) wears: (Handle<Mesh>, Handle<StandardMaterial>),
+    /// From 0, when it has just been fired, to 1, when there is another one.
+    pub(crate) full: f32,
+}
+
+/// A shot that has left its tube, or is about to.
+struct Flight {
+    turn: usize,
+    tube: Entity,
+    long: f32,
+    wears: (Handle<Mesh>, Handle<StandardMaterial>),
+    /// Where it hung, once it is gone from there.
+    start: Option<Transform>,
 }
 
 /// When a part of a tower is there: see `docs/models.md`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Step {
     Always,
     /// From this level on.
@@ -112,6 +143,31 @@ impl Parts {
         let best = self.muzzles.iter().map(|m| m.0).filter(|s| s.there(level, form)).max();
         self.muzzles.iter().filter(move |m| Some(m.0) == best).map(|m| m.2)
     }
+
+    /// The tubes that are fired from now, in their order, and where they get new rockets from. (They are sorted.)
+    fn tubes(&mut self, level: u8, form: u8) -> (&mut [Tube], f32, f32) {
+        let best = self.tubes.iter().map(|t| t.step).filter(|s| s.there(level, form)).max();
+        let load = self.loads.iter().find(|l| Some(l.0) == best).map_or((0.0, 0.0), |l| (l.1, l.2));
+        let from = self.tubes.iter().position(|t| Some(t.step) == best).unwrap_or(0);
+        let n = self.tubes.iter().filter(|t| Some(t.step) == best).count();
+        (&mut self.tubes[from..from + n], load.0, load.1)
+    }
+}
+
+/// How much of its way a new rocket still has before it, back in its tube and up to there, or nothing
+/// while none is seen. If it has to go `both` ways it comes up first and slides in then.
+fn loading(full: f32, both: bool) -> Option<(f32, f32)> {
+    let part = (full - 0.12) / (CLICKS - 0.12);
+    let left = |from: f32, to: f32| 1.0 - smooth((part - from) / (to - from));
+    (part > 0.0).then(|| if both { (left(0.45, 1.0), left(0.0, 0.6)) } else { (left(0.0, 1.0), left(0.0, 1.0)) })
+}
+
+/// So much of the time that a tube has is over when the new rocket is in its place.
+const CLICKS: f32 = 0.86;
+
+fn smooth(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
 }
 
 #[derive(Component)]
@@ -206,9 +262,16 @@ fn turn(from: f32, to: f32, most: f32) -> f32 {
     from + d.clamp(-most, most)
 }
 
-fn find_parts(ready: On<WorldInstanceReady>, children: Query<&Children>, names: Query<(&Name, &Transform)>, mut views: Query<&mut Parts>) {
+fn find_parts(
+    ready: On<WorldInstanceReady>,
+    children: Query<&Children>,
+    names: Query<(&Name, &Transform)>,
+    worn: Query<(&Mesh3d, &MeshMaterial3d<StandardMaterial>)>,
+    mut views: Query<&mut Parts>,
+) {
     let Ok(mut parts) = views.get_mut(ready.entity) else { return };
     let mut muzzles = vec![];
+    let mut tips = HashMap::new();
     for e in children.iter_descendants(ready.entity) {
         let Ok((name, at)) = names.get(e) else { continue };
         let name = name.as_str();
@@ -230,7 +293,17 @@ fn find_parts(ready: On<WorldInstanceReady>, children: Query<&Children>, names: 
         } else if name == "barrels" {
             parts.barrels = Some((e, at.translation));
         } else if let Some((_, n)) = name.rsplit_once("muzzle_") {
-            muzzles.push((step, n.parse::<u8>().unwrap_or(0), e));
+            let n = n.parse::<u8>().unwrap_or(0);
+            muzzles.push((step, n, e));
+            tips.insert((step, n), at.translation);
+        } else if let Some((_, n)) = name.rsplit_once("tube_") {
+            let wears = children.iter_descendants(e).find_map(|c| worn.get(c).ok());
+            if let (Ok(number), Some((mesh, material))) = (n.parse(), wears) {
+                let wears = (mesh.0.clone(), material.0.clone());
+                parts.tubes.push(Tube { step, number, node: e, rest: *at, long: 0.0, wears, full: 1.0 });
+            }
+        } else if name == "load" || name.ends_with("_load") {
+            parts.loads.push((step, at.translation.z, -at.translation.y));
         } else if name.starts_with("drone_") {
             // the real ones fly
             parts.steps.push((e, Step::Never));
@@ -246,6 +319,10 @@ fn find_parts(ready: On<WorldInstanceReady>, children: Query<&Children>, names: 
     }
     muzzles.sort();
     parts.muzzles = muzzles;
+    parts.tubes.sort_by_key(|t| (t.step, t.number));
+    for t in &mut parts.tubes {
+        t.long = tips.get(&(t.step, t.number)).map_or(0.0, |tip| tip.distance(t.rest.translation));
+    }
 }
 
 fn find_player(
@@ -317,8 +394,9 @@ fn towers(
     battle: Option<Res<Battle>>,
     mut shown: ResMut<Shown>,
     models: Res<Models>,
-    mut views: Query<(&mut TowerView, &Parts, &mut Transform), Without<Turning>>,
+    mut views: Query<(&mut TowerView, &mut Parts, &mut Transform), Without<Turning>>,
     mut nodes: Query<(&mut Transform, &mut Visibility), (Without<TowerView>, Without<Turning>)>,
+    spots: Query<&GlobalTransform>,
     mut fx: ResMut<Effects>,
     time: Res<Time>,
 ) {
@@ -343,7 +421,7 @@ fn towers(
             shown.towers.insert(t.id, e);
             continue;
         };
-        let Ok((mut view, parts, mut place)) = views.get_mut(*e) else { continue };
+        let Ok((mut view, mut parts, mut place)) = views.get_mut(*e) else { continue };
         view.age += dt;
         // it springs up out of the ground
         let s = (view.age / 0.32).min(1.0);
@@ -360,6 +438,14 @@ fn towers(
                 fx.sparks(at + Vec3::Y * 0.4, 14, 1.6, CYAN);
             }
             view.level = t.level;
+            // a new launcher comes with all its rockets
+            (parts.given, parts.next) = (0, 0);
+            for tube in &mut parts.tubes {
+                tube.full = 1.0;
+                if let Ok((mut at, mut v)) = nodes.get_mut(tube.node) {
+                    (*at, *v) = (tube.rest, Visibility::Inherited);
+                }
+            }
         }
         let idle = b.paused || t.out > 0.0;
         if !idle {
@@ -384,8 +470,18 @@ fn towers(
             Tower::Cryo | Tower::Tesla => 1.6,
             _ => 1.2,
         };
+        let run = if idle { 0.0 } else { b.passes(dt) };
+        let more = if b.sim.surge > 0.0 { Power::Surge.strength(b.sim.setup.perks.power(Power::Surge)) } else { 0.0 };
+        reload(&mut parts, t, run * (1.0 + more), &mut nodes, &spots);
         if !idle {
-            view.turn += dt * quick;
+            if t.stats.ending == Some(Ending::Barrage) {
+                // the next one comes up to the top
+                let goal = -TAU / 6.0 * (parts.next % 6) as f32;
+                let far = (goal - view.turn + PI).rem_euclid(TAU) - PI;
+                view.turn += far * (1.0 - (-14.0 * run).exp());
+            } else {
+                view.turn += dt * quick;
+            }
             for e in &parts.spins {
                 if let Ok((mut spin, mut v)) = nodes.get_mut(*e) {
                     if t.kind == Tower::Tesla {
@@ -421,6 +517,33 @@ fn towers(
         }
         there
     });
+}
+
+/// New rockets slide into the tubes that were fired, each just in time for its next turn.
+fn reload(
+    parts: &mut Parts,
+    t: &Built,
+    run: f32,
+    nodes: &mut Query<(&mut Transform, &mut Visibility), (Without<TowerView>, Without<Turning>)>,
+    spots: &Query<&GlobalTransform>,
+) {
+    let (tubes, back, down) = parts.tubes(t.level, t.form);
+    // who fires fast has more tubes, and more time for each
+    let share = (tubes.len() / t.stats.count.max(1) as usize).max(1) as f32;
+    let shots = (0.9 * t.stats.rate).ceil().clamp(1.0, share);
+    for tube in tubes.iter_mut().filter(|t| t.full < 1.0) {
+        tube.full = (tube.full + run * t.stats.rate / shots).min(1.0);
+        let (Ok((mut at, mut seen)), Ok(spot)) = (nodes.get_mut(tube.node), spots.get(tube.node)) else { continue };
+        let Some((behind, below)) = loading(tube.full, back > 0.0 && down > 0.0) else {
+            *seen = Visibility::Hidden;
+            continue;
+        };
+        *seen = Visibility::Inherited;
+        // it goes a little too far, and settles
+        let click = 0.022 * ((tube.full - CLICKS).max(0.0) / (1.0 - CLICKS) * PI).sin();
+        let up = tube.rest.rotation * spot.rotation().inverse() * Vec3::Y;
+        at.translation = tube.rest.translation + tube.rest.rotation * Vec3::Z * (back * behind - click) - up * down * below;
+    }
 }
 
 fn turning(mut nodes: Query<&mut Transform>, all: Query<(&Parts, &Turning)>, time: Res<Time>) {
@@ -940,13 +1063,38 @@ enum Worn {
     Hot,
 }
 
-/// Rockets, mines and drones have models of their own.
+/// Where a shot is so many seconds after its last step. `start` is where it hung in its tower, and which way
+/// it pointed there.
+fn on_its_way(s: &Shot, start: Option<(Vec3, Vec3)>, ahead: f32) -> Vec3 {
+    let whole = s.from.distance(s.goal);
+    let (way, age, speed, turned) = if s.kind == ShotKind::Rocket {
+        let flown = (s.flown + 2.0 * ahead).min(1.0);
+        let high = if s.high { HIGH } else { 0.15 };
+        let up = 0.6 + (high - 0.6) * flown + 0.5 * (flown * PI).sin();
+        // (its first step is already behind it)
+        let age = (s.flown / 2.0 - DT + ahead).max(0.0);
+        (world(s.at + (s.goal - s.at).unit() * (5.5 * ahead), up), age, 5.5, 5.5 * age / (0.75 * whole).clamp(0.5, 2.0))
+    } else {
+        let flown = (s.flown + ahead / s.time).min(1.0);
+        let up = 0.6 * (1.0 - flown) + (flown * PI).sin() * (0.7 + whole * 0.32);
+        (world(s.from.lerp(s.goal, flown), up), (s.flown * s.time - DT + ahead).max(0.0), 4.0, flown / 0.45)
+    };
+    // out of the tube the way it points, and from there to where it is going
+    let Some((from, out)) = start else { return way };
+    let straight = from + out * speed * age * (age / 0.12).min(1.0);
+    straight.lerp(way, smooth(turned))
+}
+
+/// Rockets and bombs are the ones that hung in their tower; mines and drones have models of their own.
 fn others(
     mut commands: Commands,
     battle: Option<Res<Battle>>,
     mut shown: ResMut<Shown>,
     models: Res<Models>,
     mut places: Query<&mut Transform, (Without<TowerView>, Without<CreatureView>)>,
+    mut towers: Query<(&mut TowerView, &mut Parts)>,
+    mut hung: Query<&mut Visibility>,
+    spots: Query<&GlobalTransform>,
     mut fx: ResMut<Effects>,
     mut sounds: ResMut<Sounds>,
     time: Res<Time>,
@@ -956,27 +1104,86 @@ fn others(
     let sim = &b.sim;
     let ahead = b.part * DT;
     let mut seen: Vec<(u32, &str, Transform)> = vec![];
-    for s in sim.shots.iter().filter(|s| s.kind == ShotKind::Rocket && s.flown > 0.0 && sim.phase == Phase::Fighting) {
-        let to = (s.goal - s.at).unit();
-        let high = if s.high { HIGH } else { 0.15 };
-        let up = 0.6 + (high - 0.6) * s.flown + 0.5 * (s.flown * PI).sin();
-        let at = world(s.at + to * (5.5 * ahead), up);
-        let look = Quat::from_rotation_y(yaw(to)) * Quat::from_rotation_x((0.5 - s.flown) * 1.3);
-        let size = match s.ending() {
-            Some(Ending::Hornets) => 0.7,
-            Some(Ending::Cataclysm) => 2.2,
-            Some(Ending::Headhunter) => 1.6,
+    for s in sim.shots.iter().filter(|_| sim.phase == Phase::Fighting) {
+        // the next tube is its own, as soon as there is one
+        let tower = sim.tower(s.tower).zip(shown.towers.get(&s.tower).copied());
+        let mut tower = tower.and_then(|(t, e)| Some((t, towers.get_mut(e).ok()?)));
+        if !shown.flights.contains_key(&s.id)
+            && let Some((t, (_, parts))) = &mut tower
+        {
+            let given = parts.given;
+            let (tubes, ..) = parts.tubes(t.level, t.form);
+            if !tubes.is_empty() {
+                let tube = &tubes[given % tubes.len()];
+                shown
+                    .flights
+                    .insert(s.id, Flight { turn: given, tube: tube.node, long: tube.long, wears: tube.wears.clone(), start: None });
+                parts.given += 1;
+            }
+        }
+        if s.flown <= 0.0 {
+            continue;
+        }
+        let rocket = s.kind == ShotKind::Rocket;
+        let mut flight = shown.flights.get_mut(&s.id);
+        let big = match (s.ending(), &flight) {
+            (Some(Ending::Hornets), _) => 0.8,
+            (Some(Ending::Cataclysm), _) => 3.0,
+            (Some(Ending::Headhunter), _) => 1.2,
+            (None, Some(f)) if f.long > 0.9 => 1.8,
             _ => 1.0,
         };
-        seen.push((s.id, "rocket", Transform::from_translation(at).with_rotation(look).with_scale(Vec3::splat(size))));
-        if !b.paused {
-            let off = fx.any() * 0.02;
-            fx.bit(Bit { at: at + off, life: 0.22, size: (0.09, 0.03), colour: FIRE * 2.2, ..default() });
+        if let Some(f) = &mut flight
+            && f.start.is_none()
+        {
+            // now it goes
+            let spot = spots.get(f.tube).map_or(Transform::from_translation(world(s.from, 0.6)), |g| g.compute_transform());
+            f.start = Some(spot.with_scale(Vec3::ONE));
+            if let Ok(mut v) = hung.get_mut(f.tube) {
+                *v = Visibility::Hidden;
+            }
+            if let Some((t, (view, parts))) = &mut tower {
+                view.kick = view.kick.max(0.6);
+                // (a tower that became better meanwhile has other tubes)
+                if let Some(tube) = parts.tubes(t.level, t.form).0.iter_mut().find(|t| t.node == f.tube) {
+                    tube.full = 0.0;
+                    parts.next = f.turn + 1;
+                }
+            }
+            let tip = spot.translation + spot.forward() * f.long;
+            fx.bit(Bit { at: tip, life: 0.15, size: (0.24 * big, 0.1), colour: FIRE * 2.5, ..default() });
+            if !rocket {
+                puff(&mut fx, tip);
+            }
+        }
+        let flight = flight.and_then(|f| Some((f.start?, f.long / 2.0)));
+        let start = flight.map(|(hung, half)| (hung.translation + hung.forward() * half, *hung.forward()));
+        let at = on_its_way(s, start, ahead);
+        // it looks where it goes, but takes a moment to turn there
+        let mut tail = at;
+        if let Some((hung, half)) = flight {
+            let old = shown.others.get(&s.id).and_then(|e| places.get(*e).ok()).copied();
+            let from = old.map_or(hung.rotation, |t| t.rotation);
+            let to = (on_its_way(s, start, ahead + 0.02) - at).normalize_or_zero();
+            let look = if to == Vec3::ZERO { from } else { Quat::from_rotation_arc(from * Vec3::NEG_Z, to) * from };
+            let look = from.rotate_towards(look, 11.0 * b.passes(dt));
+            tail = at + look * Vec3::Z * half;
+            seen.push((s.id, "", Transform::from_translation(tail).with_rotation(look)));
+        }
+        if !b.paused && rocket {
+            // (a fast one leaves a trail, not dots)
+            let last = shown.others.get(&s.id).and_then(|e| places.get(*e).ok()).map_or(tail, |t| t.translation);
+            let n = (last.distance(tail) / 0.1).ceil().clamp(1.0, 2.0);
+            for k in 0..n as u32 {
+                let at = tail.lerp(last, k as f32 / n) + fx.any() * 0.02;
+                fx.bit(Bit { at, life: 0.22, size: (0.09 * big, 0.03), colour: FIRE * 2.2, ..default() });
+            }
             if fx.chance() < 0.5 {
+                let at = tail + fx.any() * 0.02;
                 fx.bit(Bit {
-                    at: at + off,
+                    at,
                     life: 0.6,
-                    size: (0.05, 0.15),
+                    size: (0.05 * big, 0.15 * big),
                     colour: LinearRgba::new(0.35, 0.33, 0.38, 0.35),
                     light: false,
                     ..default()
@@ -984,6 +1191,7 @@ fn others(
             }
         }
     }
+    shown.flights.retain(|id, _| sim.shots.iter().any(|s| s.id == *id));
     for m in &sim.mines {
         let t = 1.0 - (m.arming / 0.6).clamp(0.0, 1.0);
         let low = height(sim.setup.map.cell(game3_sim::hex::Hex::at(m.at)));
@@ -1014,8 +1222,12 @@ fn others(
                 }
             }
             None => {
-                let Some(m) = models.get(name) else { continue };
-                let mut e = commands.spawn((OnField, WorldAssetRoot(m.scene.clone()), *place));
+                let mut e = commands.spawn((OnField, *place));
+                if let Some(f) = shown.flights.get(id) {
+                    e.insert((Mesh3d(f.wears.0.clone()), MeshMaterial3d(f.wears.1.clone())));
+                } else if let Some(m) = models.get(name) {
+                    e.insert(WorldAssetRoot(m.scene.clone()));
+                }
                 if *name == "drone" {
                     e.insert((Turning(38.0), Parts::default())).observe(find_parts);
                 }
@@ -1047,6 +1259,22 @@ pub(crate) fn call(waves: &[Wave], wave: usize, endless: bool) -> Option<&'stati
 
 /// So long the horn sounds, in seconds.
 const HORN: f32 = 3.0;
+
+/// The smoke at a mouth from which a bomb was thrown.
+fn puff(fx: &mut Effects, at: Vec3) {
+    for _ in 0..5 {
+        let way = fx.any() * 0.4;
+        fx.bit(Bit {
+            at,
+            speed: way + Vec3::Y * 1.2,
+            life: 0.6,
+            size: (0.08, 0.24),
+            colour: LinearRgba::new(0.2, 0.19, 0.22, 0.45),
+            light: false,
+            ..default()
+        });
+    }
+}
 
 /// What happened, as light and sound.
 fn events(
@@ -1108,25 +1336,15 @@ fn events(
                         play("flak");
                     }
                     Tower::Mortar => {
-                        fx.bit(Bit { at: from, life: 0.12, size: (0.34, 0.1), colour: FIRE * 3.0, ..default() });
-                        for _ in 0..5 {
-                            let way = fx.any() * 0.4;
-                            fx.bit(Bit {
-                                at: from,
-                                speed: way + Vec3::Y * 1.2,
-                                life: 0.6,
-                                size: (0.08, 0.24),
-                                colour: LinearRgba::new(0.2, 0.19, 0.22, 0.45),
-                                light: false,
-                                ..default()
-                            });
+                        // (a bomb that hung there makes its own)
+                        if !b.sim.shots.iter().any(|s| s.tower == tower && shown.flights.contains_key(&s.id)) {
+                            fx.bit(Bit { at: from, life: 0.12, size: (0.34, 0.1), colour: FIRE * 3.0, ..default() });
+                            puff(&mut fx, from);
                         }
                         play("mortar");
                     }
-                    Tower::Rockets => {
-                        fx.bit(Bit { at: from, life: 0.15, size: (0.3, 0.1), colour: FIRE * 2.5, ..default() });
-                        play("rocket");
-                    }
+                    // (what is seen of it is where each rocket leaves its tube)
+                    Tower::Rockets => play("rocket"),
                     Tower::Toxin => {
                         fx.sparks(from, 6, 0.9, POISON);
                         play("glob");
@@ -1658,6 +1876,10 @@ fn draw(
 
     // what is still in the air when it is all over is not left hanging there
     for s in sim.shots.iter().filter(|s| s.kind != ShotKind::Rocket && sim.phase == Phase::Fighting) {
+        canvas.pool(false, world(s.at, 0.02), 0.13, LinearRgba::new(0.0, 0.0, 0.0, 0.4));
+        if shown.flights.contains_key(&s.id) {
+            continue;
+        }
         let far = s.from.distance(s.goal);
         let up = 0.6 * (1.0 - s.flown) + (s.flown * PI).sin() * (0.7 + far * 0.32);
         let at = world(s.at, up);
@@ -1675,7 +1897,6 @@ fn draw(
                 }
             }
         }
-        canvas.pool(false, world(s.at, 0.02), 0.13, LinearRgba::new(0.0, 0.0, 0.0, 0.4));
     }
     for m in sim.mines.iter().filter(|m| m.arming <= 0.0) {
         let blink = ((now * 1.4 + m.id as f32 * 0.3).fract() < 0.25) as u8 as f32;

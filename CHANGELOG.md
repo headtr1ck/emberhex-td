@@ -9,6 +9,9 @@ that of its release.
 
 - **One more step for the first four towers.** Pulse gun, mortar, flamethrower and rockets end each of
   their paths in one of two ways: twenty endings, each with a look, an effect and a trick of its own.
+- **Rockets fly out of their tubes.** The one you see in the launcher is the one that is fired, whether hornet,
+  fat bomb or red lance, and the next one slides in behind it in time for the next shot. The bombs of the
+  mortar do the same.
 
 ### Changed
 

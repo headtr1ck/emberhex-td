@@ -4,7 +4,8 @@ A box of four, a broad one of eight, then two boxes with a dish between them; at
 large rockets, a single huge one, or two round pods of burning ones round a fuel tank.
 The fan ends as a crown of twelve small ones that point everywhere (Hornets) or a turning barrel between
 two drums (Barrage), the huge one as a fat bomb (Cataclysm) or a lance in a sight (Headhunter), and the
-pods as one great pot of fire with horns (Hellfire)."""
+pods as one great pot of fire with horns (Hellfire).
+Every rocket is a piece of its own: it is the one that flies, and another one slides in after it."""
 import sys
 from pathlib import Path
 
@@ -37,8 +38,9 @@ def missile(parent, at, r=0.040, long=0.42, sides=16):
         add(plate([(r * 0.9, 0.0), (r * 1.75, -0.012), (r * 1.75, 0.035), (r * 0.9, 0.085)], 0.007), "red", parent, matrix=at @ roll(45 + 90 * k) @ move(0, 0, -0.0035))
 
 
-def rack(parent, at, across, up, r=0.043, long=0.44, gap=0.103):
-    """An open box: floor, walls, a frame in front that the tips look out of, an exhaust block behind."""
+def rack(parent, at, across, up, order, step="", r=0.043, long=0.44, gap=0.103):
+    """An open box: floor, walls, a frame in front that the tips look out of. `order` gives the number of the
+    rocket in each column, from the top down."""
     w, h = across * gap + 0.012, up * gap + 0.012
     add(box((w + 0.030, 0.31, 0.022), (0, 0.155, -h / 2 - 0.006)), "hull", parent, bevel=0.005, matrix=at)
     for x in (-1, 1):
@@ -54,7 +56,24 @@ def rack(parent, at, across, up, r=0.043, long=0.44, gap=0.103):
     stripes(parent, w + 0.02, 0.028, at @ move(0, 0.290, h / 2 + 0.0165), 4, 0.004)
     for i in range(across):
         for j in range(up):
-            missile(parent, at @ move((i - (across - 1) / 2) * gap, -0.01, (j - (up - 1) / 2) * gap), r * 0.93, long)
+            place = at @ move((i - (across - 1) / 2) * gap, -0.01, ((up - 1) / 2 - j) * gap)
+            missile(loaded(order[i][j], place, long, parent, step), move(), r * 0.93, long)
+
+
+def burning(parent, long, r=0.036):
+    """A rocket along +y that is full of fire: only its head looks out of the pod."""
+    add(lathe([(-0.012, r * 0.75), (0.0, r * 0.5), (0.004, r)], 12), "dark", parent, smooth="round")
+    add(lathe([(0.0, r), (long * 0.42, r)], 12), "fuel", parent, smooth="round")
+    add(lathe([(long * 0.42, r), (long - 0.110, r), (long - 0.060, r * 0.8), (long - 0.025, r * 0.39)], 12), "blaze", parent, smooth="round")
+    add(lathe([(long - 0.030, r * 0.45), (long, r * 0.08)], 12), "amber", parent, smooth="round")
+    for k in range(4):
+        add(plate([(r * 0.9, 0.0), (r * 1.6, -0.010), (r * 1.6, 0.030), (r * 0.9, 0.070)], 0.007), "dark", parent, matrix=roll(45 + 90 * k) @ move(0, 0, -0.0035))
+
+
+def hole(parent, at, r, sides=12):
+    """The mouth of a tube, seen when no rocket is in it."""
+    add(lathe([(-0.004, r * 1.22), (0.006, r * 1.22)], sides), "dark", parent, matrix=at)
+    add(lathe([(0.006, r * 1.05), (0.0065, r * 1.05)], sides), "black", parent, matrix=at)
 
 
 def arms(parent, x, k=1.0):
@@ -119,9 +138,8 @@ def build():
     on = until(2, head)
     arms(on, 0.142)
     on = until(2, barrels)
-    rack(on, move(0, -0.13, 0.045), 2, 2)
-    for i in range(4):
-        pivot(f"muzzle_{i}", ((i % 2 - 0.5) * 0.103, 0.30, 0.045 + (0.5 - i // 2) * 0.103), barrels)
+    rack(on, move(0, -0.13, 0.045), 2, 2, ((0, 3), (2, 1)))
+    feed(0.46, 0.50, on)
 
     # ── level 2: a box twice as broad, raised on a stand ──
     on = grown(2, until(3, head))
@@ -129,9 +147,8 @@ def build():
     add(box((0.54, 0.20, 0.030), (0, -0.03, 0.030)), "hull", on, bevel=0.007)
     on = grown(2, until(3, barrels))
     at = higher(0, 0.045) @ move(0, -0.14, 0.045)
-    rack(on, at, 4, 2)
-    for i in range(8):
-        pivot(f"level_2_muzzle_{i}", at @ Vector((((i * 3) % 8 % 4 - 1.5) * 0.103, 0.43, (0.5 - i % 2) * 0.103)), on)
+    rack(on, at, 4, 2, ((0, 5), (6, 3), (2, 7), (4, 1)), "level_2_")
+    feed(0.46, 0.55, on, "level_2_")
 
     # ── level 3: two tall boxes far apart, and a dish between them that finds the target ──
     on = grown(3, until(4, head))
@@ -145,9 +162,9 @@ def build():
     add(between((-0.20, 0, 0.02), (0.20, 0, 0.02), 0.045, 0.045, 16), "dark", on, smooth="round")
     for x in (-1, 1):
         at = higher(0, 0.03) @ move(x * 0.270, -0.15, 0.04)
-        rack(on, at, 2, 3)
-        for i in range(6):
-            pivot(f"level_3_muzzle_{2 * i + (x > 0)}", at @ Vector(((i % 2 - 0.5) * 0.103, 0.43, (1 - i // 2) * 0.103)), on)
+        side = int(x > 0)  # (from one box and from the other in turn)
+        rack(on, at, 2, 3, ((side, 6 + side, 8 + side), (4 + side, 2 + side, 10 + side)), "level_3_")
+    feed(0.46, 0.55, on, "level_3_")
 
     # ── form 0, Salvo: six large rockets side by side, spread like a fan ──
     on = path(0, head)
@@ -160,11 +177,15 @@ def build():
     add(plate([fan(0.585, a) for a in range(-46, 47, 4)] + [fan(0.565, a) for a in range(46, -47, -4)], 0.012), "cyan", on, matrix=middle)
     for i, a in enumerate((-40, -24, -8, 8, 24, 40)):
         at = middle @ spin_z(-a) @ move(0, 0.285, 0.062)
-        missile(on, at, 0.050, 0.54)
-        pivot(f"form_0_muzzle_{i}", at @ Vector((0, 0.54, 0)), on)
+        missile(loaded(i, at, 0.54, on, "form_0_"), move(), 0.050, 0.54)
     for a in (-48, -32, -16, 0, 16, 32, 48):  # walls between them
         add(box((0.014, 0.27, 0.075), (0, 0.425, 0.030)), "hull", on, bevel=0.004, matrix=middle @ spin_z(-a))
-    add(plate([fan(0.30, a) for a in range(-50, 51, 10)] + [fan(0.235, a) for a in range(50, -51, -10)], 0.125), "dark", on, bevel=0.007, matrix=middle @ move(0, 0, -0.020))
+    add(plate([fan(0.30, a) for a in range(-50, 51, 10)] + [fan(0.235, a) for a in range(50, -51, -10)], 0.150), "dark", on, bevel=0.007, matrix=middle @ move(0, 0, -0.020))
+    # the drum they are fed from
+    add(rings([(-0.020, 0.238), (0.140, 0.238), (0.152, 0.215)], 28), "hull", on, smooth="round", matrix=middle)
+    add(rings([(0.150, 0.150), (0.170, 0.135)], 20), "dark", on, smooth="round", matrix=middle)
+    add(torus(0.172, 0.008, 28, 6), "cyan", on, smooth=True, matrix=middle @ move(0, 0, 0.152))
+    feed(0.50, 0, on, "form_0_")
 
     # ── form 1, Warhead: a single huge rocket with a charged head, on a cradle ──
     on = path(1, head)
@@ -177,12 +198,12 @@ def build():
         add(ball(0.048, (x * 0.29, -0.06, 0.190), (14, 8)), "spark", on, smooth=True)
     on = path(1, barrels)
     at = tilt(8) @ move(0, -0.33, 0.105)
-    warhead(on, at)
+    warhead(loaded(0, at, 0.99, on, "form_1_"), move())
+    feed(1.35, 0, on, "form_1_")
     for x in (-1, 1):
         add(box((0.030, 0.58, 0.040), (x * 0.090, 0.36, -0.105)), "hull", on, bevel=0.006, matrix=at)
     for y in (0.17, 0.52):
         add(torus(0.128, 0.017, 24, 6, 200, 170), "dark", on, smooth=True, matrix=at @ move(0, y, 0) @ tilt(90))
-    pivot("form_1_muzzle_0", at @ Vector((0, 1.0, 0)), on)
 
     # ── form 2, Firestorm: two round pods of burning rockets, a fuel tank between them ──
     on = path(2, head)
@@ -206,10 +227,10 @@ def build():
             add(box((0.026, 0.085, 0.010), (0, 0.201, 0.156)), "blaze", on, matrix=at @ roll(a))
         add(cable([(x * 0.06, -0.20, 0.09), (x * 0.10, -0.31, 0.10), (x * 0.20, -0.33, 0.07), (x * 0.275, -0.23, 0.045)], 0.020, 10, 5), "black", on, smooth=True)
         for k in range(7):
-            hole = at @ (move() if k == 6 else roll(60 * k + 30) @ move(0, 0, 0.098))
-            add(lathe([(0.38, 0.036), (0.44, 0.036), (0.49, 0.029), (0.525, 0.014)], 12), "blaze", on, smooth="round", matrix=hole)
-            add(lathe([(0.52, 0.016), (0.55, 0.003)], 12), "amber", on, smooth="round", matrix=hole)
-            pivot(f"form_2_muzzle_{2 * k + i}", hole @ Vector((0, 0.55, 0)), on)
+            place = at @ (move() if k == 6 else roll(60 * k + 30) @ move(0, 0, 0.098))
+            hole(on, place @ move(0, 0.402, 0), 0.036)
+            burning(loaded(2 * k + i, place @ move(0, 0.17, 0), 0.38, on, "form_2_"), 0.38)
+    feed(0.17, 0, on, "form_2_")
 
     hornets(head)
     barrage(head, barrels)
@@ -227,19 +248,26 @@ def hornets(head):
     n = 0
     for count, start, up in ((8, 22.5, 17), (4, 0, 58)):
         for turn in around(count, start):
-            at = move(0, 0, 0.250) @ turn @ tilt(up) @ Matrix.Scale(1.13, 4)
+            place, k = move(0, 0, 0.250) @ turn @ tilt(up), Matrix.Scale(1.13, 4)
+            at = place @ k
             add(lathe([(0.09, 0.060), (0.205, 0.060), (0.205, 0.048), (0.18, 0.046)], 6), "hull", on, matrix=at @ roll(30))
-            add(lathe([(0.180, 0.0625), (0.198, 0.0625)], 6), "cyan", on, matrix=at @ roll(30))
-            r, a, b = 0.036, 0.17, 0.43
-            # striped like the insect
-            for k in range(4):
-                y = a + 0.045 + k * 0.036
-                add(lathe([(y, r), (y + 0.036, r)], 12), "black" if k % 2 else "fuse", on, smooth="round", matrix=at)
-            add(lathe([(b - 0.082, r), (b - 0.070, r * 1.12), (b - 0.045, r * 0.98), (b - 0.015, r * 0.45), (b + 0.015, 0.002)], 12), "red", on, smooth="round", matrix=at)
-            for k in range(4):
-                add(plate([(r * 0.9, 0.235), (r * 2.0, 0.232), (r * 1.7, 0.262), (r * 0.9, 0.300)], 0.007), "pale", on, matrix=at @ roll(45 + 90 * k))
-            pivot(f"end_0_0_muzzle_{(n * 5) % 12}", at @ Vector((0, 0.44, 0)), on)
+            add(lathe([(0.180, 0.0625), (0.198, 0.0625), (0.198, 0.055), (0.180, 0.055)], 6), "cyan", on, matrix=at @ roll(30))
+            add(lathe([(0.180, 0.046), (0.182, 0.046)], 6), "black", on, matrix=at @ roll(30))
+            hornet(loaded((n * 5) % 12, place @ move(0, 0.21, 0), 0.29, on, "end_0_0_"), k @ move(0, -0.186, 0))
             n += 1
+    feed(0.28, 0, on, "end_0_0_")
+
+
+def hornet(parent, at):
+    """A small rocket, striped like the insect."""
+    r, a, b = 0.036, 0.17, 0.43
+    add(lathe([(a + 0.018, r * 0.75), (a + 0.036, r * 0.5), (a + 0.045, r)], 12), "dark", parent, smooth="round", matrix=at)
+    for k in range(4):
+        y = a + 0.045 + k * 0.036
+        add(lathe([(y, r), (y + 0.036, r)], 12), "black" if k % 2 else "fuse", parent, smooth="round", matrix=at)
+    add(lathe([(b - 0.082, r), (b - 0.070, r * 1.12), (b - 0.045, r * 0.98), (b - 0.015, r * 0.45), (b + 0.015, 0.002)], 12), "red", parent, smooth="round", matrix=at)
+    for k in range(4):
+        add(plate([(r * 0.9, 0.235), (r * 2.0, 0.232), (r * 1.7, 0.262), (r * 0.9, 0.300)], 0.007), "pale", parent, matrix=at @ roll(45 + 90 * k))
 
 
 def barrage(head, barrels):
@@ -262,8 +290,11 @@ def barrage(head, barrels):
         add(rings([(z, 0.142), (z + thick, 0.142)], 26), "dark", turning, smooth="round")
     for i, turn in enumerate(around(6)):
         at = turn @ move(0, 0.093, 0)
-        add(rings([(-0.02, 0.043), (0.50, 0.043), (0.50, 0.050), (0.54, 0.050), (0.54, 0.038), (0.50, 0.036)], 14), "pale", turning, smooth="round", matrix=at)
-        add(rings([(0.51, 0.036), (0.55, 0.034), (0.585, 0.020), (0.605, 0.002)], 12), "red", turning, smooth="round", matrix=at)
+        add(rings([(-0.02, 0.043), (0.50, 0.043), (0.50, 0.050), (0.54, 0.050), (0.54, 0.038), (0.45, 0.036)], 14), "pale", turning, smooth="round", matrix=at)
+        add(rings([(0.45, 0.0365), (0.452, 0.0365)], 14), "black", turning, matrix=at)
+        # (the one on top is the first, and the next comes up as the barrel turns)
+        slug(loaded((i + 3) % 6, at @ move(0, 0, 0.16) @ tilt(90), 0.445, turning, "end_0_1_"), 0.445)
+    feed(0.22, 0, on, "end_0_1_")
     # the drums: rockets stand in a ring in each, and are fed in from the side
     for s in (-1, 1):
         drum = move(s * 0.330, -0.080, -0.015)
@@ -275,8 +306,15 @@ def barrage(head, barrels):
         add(rings([(0.08, 0.050), (0.120, 0.050), (0.130, 0.040)], 16), "yellow", on, smooth="round", matrix=drum)
         add(box((0.14, 0.125, 0.095), (s * 0.185, -0.085, 0.035)), "dark", on, bevel=0.010)
         stripes(on, 0.115, 0.050, move(s * 0.185, -0.085, 0.083), 3, 0.005)
-    for i in range(2):
-        pivot(f"end_0_1_muzzle_{i}", (0.05 * (2 * i - 1), 0.62, axis + 0.07), on)
+
+
+def slug(parent, long, r=0.034):
+    """A rocket along +y that fits into a barrel: its fins are folded."""
+    add(lathe([(-0.015, r * 0.75), (0.0, r * 0.5), (0.004, r)], 12), "dark", parent, smooth="round")
+    add(lathe([(0.0, r), (long - 0.095, r)], 12), "pale", parent, smooth="round")
+    for y in (0.05, 0.22):
+        add(lathe([(y, r * 1.04), (y + 0.045, r * 1.04)], 12), "yellow", parent, smooth="round")
+    add(lathe([(long - 0.095, r * 1.04), (long - 0.055, r), (long - 0.020, r * 0.6), (long, r * 0.06)], 12), "red", parent, smooth="round")
 
 
 def cataclysm(head, barrels):
@@ -287,22 +325,30 @@ def cataclysm(head, barrels):
         add(box((0.010, 0.20, 0.030), (x * 0.297, 0.02, 0.075)), "violet", on)
         add(between((x * 0.355, -0.13, 0.03), (x * 0.300, 0.10, 0.28), 0.030, 0.030, 12), "dark", on, smooth="round")
         add(between((x * 0.325, 0.00, 0.17), (x * 0.285, 0.15, 0.34), 0.018, 0.018, 10), "steel", on, smooth="round")
+    add(rings([(0.030, 0.185), (0.036, 0.185)], 24), "black", on)
+    add(torus(0.190, 0.012, 24, 6), "violet", on, smooth=True, matrix=move(0, 0, 0.034))
     on = end(1, 0, barrels)
     at = tilt(6) @ move(0, -0.30, 0.165)
+    bomb(loaded(0, at, 0.86, on, "end_1_0_"))
+    # it comes up out of the carriage, between the arms
+    feed(0, 1.0, on, "end_1_0_")
+
+
+def bomb(parent):
+    """As fat as the tower, along +y, with a skull that looks up."""
     r = 0.235
-    add(lathe([(-0.06, 0.100), (-0.03, 0.115), (0.02, 0.105), (0.10, 0.150), (0.20, 0.200), (0.30, 0.228), (0.38, r), (0.46, r)], 34), "pale", on, smooth="round", matrix=at)
-    add(lathe([(0.445, r + 0.004), (0.455, r + 0.012), (0.515, r + 0.012), (0.525, r + 0.004)], 34), "dark", on, smooth="round", matrix=at)
+    add(lathe([(-0.06, 0.100), (-0.03, 0.115), (0.02, 0.105), (0.10, 0.150), (0.20, 0.200), (0.30, 0.228), (0.38, r), (0.46, r)], 34), "pale", parent, smooth="round")
+    add(lathe([(0.445, r + 0.004), (0.455, r + 0.012), (0.515, r + 0.012), (0.525, r + 0.004)], 34), "dark", parent, smooth="round")
     for k in range(12):
-        add(box((0.066, 0.050, 0.010), (0, 0.485, r + 0.009)), "violet" if k % 2 else "yellow", on, matrix=at @ roll(30 * k))
-    add(lathe([(0.515, r), (0.57, 0.228), (0.65, 0.192), (0.715, 0.140), (0.755, 0.082), (0.77, 0.045)], 34), "red", on, smooth="round", matrix=at)
-    add(lathe([(0.765, 0.050), (0.80, 0.050), (0.81, 0.030), (0.85, 0.022), (0.86, 0.010)], 16), "yellow", on, smooth="round", matrix=at)
+        add(box((0.066, 0.050, 0.010), (0, 0.485, r + 0.009)), "violet" if k % 2 else "yellow", parent, matrix=roll(30 * k))
+    add(lathe([(0.515, r), (0.57, 0.228), (0.65, 0.192), (0.715, 0.140), (0.755, 0.082), (0.77, 0.045)], 34), "red", parent, smooth="round")
+    add(lathe([(0.765, 0.050), (0.80, 0.050), (0.81, 0.030), (0.85, 0.022), (0.86, 0.010)], 16), "yellow", parent, smooth="round")
     # a tail in a square box
     for k in range(4):
-        add(plate([(0.07, -0.13), (0.245, -0.13), (0.245, 0.03), (0.150, 0.15), (0.10, 0.11)], 0.018), "red", on, bevel=0.003, matrix=at @ roll(45 + 90 * k) @ move(0, 0, -0.009))
-        add(box((0.345, 0.095, 0.018), (0, -0.080, 0.172)), "red", on, bevel=0.004, matrix=at @ roll(90 * k))
-    add(lathe([(0.115, 0.163), (0.140, 0.176)], 30), "dark", on, smooth="round", matrix=at)
-    skull(on, "black", "pale", at @ move(0, 0.315, r - 0.012) @ tilt(6), 0.215)
-    pivot("end_1_0_muzzle_0", at @ Vector((0, 0.86, 0)), on)
+        add(plate([(0.07, -0.13), (0.245, -0.13), (0.245, 0.03), (0.150, 0.15), (0.10, 0.11)], 0.018), "red", parent, bevel=0.003, matrix=roll(45 + 90 * k) @ move(0, 0, -0.009))
+        add(box((0.345, 0.095, 0.018), (0, -0.080, 0.172)), "red", parent, bevel=0.004, matrix=roll(90 * k))
+    add(lathe([(0.115, 0.163), (0.140, 0.176)], 30), "dark", parent, smooth="round")
+    skull(parent, "black", "pale", move(0, 0.315, r - 0.012) @ tilt(6), 0.215)
 
 
 def headhunter(head, barrels):
@@ -325,19 +371,23 @@ def headhunter(head, barrels):
         add(box((0.018, 0.27, 0.012), (0, 0.255, 0.026)), "sight", on, matrix=move(0, centre) @ spin_z(a))
     for a in (45, 135, 225, 315):
         add(box((0.060, 0.070, 0.055), (0, big, 0.0)), "hull", on, bevel=0.008, matrix=move(0, centre) @ spin_z(a))
-    # the lance
-    at, r = move(0, -0.42, 0.062), 0.050
-    add(lathe([(-0.05, r * 1.25), (-0.01, r * 0.8), (0.0, r)], 18), "dark", on, smooth="round", matrix=at)
-    add(lathe([(0.0, r), (0.90, r * 0.88)], 18), "pale", on, smooth="round", matrix=at)
+    lance(loaded(0, move(0, -0.42, 0.062), 1.16, on, "end_1_1_"))
+    feed(1.45, 0, on, "end_1_1_")
+
+
+def lance(parent):
+    """Long and thin along +y, with a barbed head."""
+    r = 0.050
+    add(lathe([(-0.05, r * 1.25), (-0.01, r * 0.8), (0.0, r)], 18), "dark", parent, smooth="round")
+    add(lathe([(0.0, r), (0.90, r * 0.88)], 18), "pale", parent, smooth="round")
     for y in (0.24, 0.50, 0.76):
-        add(lathe([(y, r * 1.12), (y + 0.035, r * 1.12)], 18), "black", on, smooth="round", matrix=at)
-    add(lathe([(0.80, r * 1.02), (0.83, r * 1.25), (0.88, r * 1.25), (0.90, r * 1.0)], 18), "violet", on, smooth="round", matrix=at)
-    add(lathe([(0.89, r * 1.0), (0.97, r * 0.95), (1.08, r * 0.45), (1.16, 0.002)], 16), "red", on, smooth="round", matrix=at)
+        add(lathe([(y, r * 1.12), (y + 0.035, r * 1.12)], 18), "black", parent, smooth="round")
+    add(lathe([(0.80, r * 1.02), (0.83, r * 1.25), (0.88, r * 1.25), (0.90, r * 1.0)], 18), "violet", parent, smooth="round")
+    add(lathe([(0.89, r * 1.0), (0.97, r * 0.95), (1.08, r * 0.45), (1.16, 0.002)], 16), "red", parent, smooth="round")
     for k in range(4):
-        way = at @ roll(90 * k)
-        add(plate([(0.02, 1.155), (0.075, 1.02), (0.125, 0.885), (0.045, 0.930), (0.02, 0.93)], 0.018), "red", on, bevel=0.003, matrix=way @ move(0, 0, -0.009))
-        add(plate([(r * 0.9, -0.05), (0.180, -0.11), (0.180, -0.01), (r * 0.9, 0.17)], 0.014), "red", on, bevel=0.003, matrix=way @ move(0, 0, -0.007))
-    pivot("end_1_1_muzzle_0", at @ Vector((0, 1.16, 0)), on)
+        way = roll(90 * k)
+        add(plate([(0.02, 1.155), (0.075, 1.02), (0.125, 0.885), (0.045, 0.930), (0.02, 0.93)], 0.018), "red", parent, bevel=0.003, matrix=way @ move(0, 0, -0.009))
+        add(plate([(r * 0.9, -0.05), (0.180, -0.11), (0.180, -0.01), (r * 0.9, 0.17)], 0.014), "red", parent, bevel=0.003, matrix=way @ move(0, 0, -0.007))
 
 
 def hellfire(head, barrels, higher):
@@ -357,14 +407,14 @@ def hellfire(head, barrels, higher):
     for a in (-62, -38, 38, 62):  # heat shows through its slots
         add(box((0.034, 0.150, 0.012), (0, 0.210, r)), "blaze", on, matrix=at @ roll(a))
     n = 0
-    for count, far, more in ((1, 0, 0.09), (6, 0.098, 0.05), (12, 0.193, 0.0)):
+    for count, far, more in ((1, 0, 0.04), (6, 0.098, 0.025), (12, 0.193, 0.0)):
         for k in range(count):
-            hole = at @ roll(360 * k / count + 15) @ move(0, more, far)
-            add(lathe([(0.36, 0.040), (0.45, 0.040), (0.51, 0.030), (0.545, 0.016)], 10), "blaze", on, smooth="round", matrix=hole)
-            add(lathe([(0.535, 0.019), (0.575, 0.002)], 10), "amber", on, smooth="round", matrix=hole)
-            if k % 2 == 0:
-                pivot(f"end_2_0_muzzle_{n}", hole @ Vector((0, 0.57, 0)), on)
-                n += 1
+            place = at @ roll(360 * k / count + 15) @ move(0, 0, far)
+            hole(on, place @ move(0, 0.410, 0), 0.036, 10)
+            # (those that go one after the other are far apart)
+            burning(loaded(n * 11 % 19, place @ move(0, 0.21 + more, 0), 0.365, on, "end_2_0_"), 0.365)
+            n += 1
+    feed(0.20, 0, on, "end_2_0_")
     for x in (-1, 1):
         # a horn, and the tank below it
         horn = [at @ Vector(p) for p in ((x * 0.235, 0.20, 0.06), (x * 0.345, 0.24, 0.07), (x * 0.425, 0.36, 0.09), (x * 0.420, 0.50, 0.12), (x * 0.345, 0.64, 0.15))]
