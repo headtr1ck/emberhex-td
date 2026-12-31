@@ -67,3 +67,4 @@ gh workflow run android.yml     # waits for the checks, builds, starts it on an 
 [MIT](LICENSE). The font is [Chakra Petch](https://github.com/m4rc1e/Chakra-Petch), under the
 [SIL Open Font License](assets/fonts/OFL.txt). Many sounds are made from
 [CC0 recordings](tools/samples/CREDITS.md) by Kenney, rubberduck and qubodup.
+Most of the music was made with Google's Gemini.

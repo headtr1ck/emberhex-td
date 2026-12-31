@@ -272,8 +272,11 @@ Only the look is concerned: the rules know nothing of them.
   which would be dear on a phone. At most 40 fall and lie there on a phone and 70 elsewhere; then the
   smallest and most faded go first.
 - Sounds, music, icons and interface pictures come from scripts in `tools`, like the models. What
-  hits, breaks or screams is layered from CC0 recordings (`tools/samples`) and tones; the six pieces of
-  music are computed, share one tune, and change with the sector and with bosses. What is heard often
+  hits, breaks or screams is layered from CC0 recordings (`tools/samples`) and tones; two of the
+  six pieces of music are computed, and four were made with Gemini and cut by `tools/music.py` so that they
+  go round without a seam. They change with the sector and with bosses. While a boss is there the piece of
+  the place waits, and then goes on where it was. The notes of the horn and the waves are played in the
+  key of whatever piece is on. What is heard often
   exists in up to five versions, and all are brought to the same loudness; how loud each is among the
   others stands in `crates/game/src/sound.rs`.
 - On Android, meshes are prepared without compute shaders (`crates/game/src/device.rs`): the driver

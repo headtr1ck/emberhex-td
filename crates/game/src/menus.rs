@@ -328,13 +328,21 @@ fn act(
     }
 }
 
-fn tune(nav: Res<Nav>, battle: Option<Res<Battle>>, mut sounds: ResMut<Sounds>) {
+/// So many seconds the music of a boss goes on after the last one is gone: the next may be close behind.
+const AFTERWARDS: f32 = 5.0;
+
+fn tune(nav: Res<Nav>, battle: Option<Res<Battle>>, mut sounds: ResMut<Sounds>, time: Res<Time<Real>>, mut since: Local<f32>) {
+    *since += time.delta_secs();
+    let before = sounds.music;
     sounds.music = match (nav.screen, battle) {
         (Screen::Loading, _) => "",
         (Screen::Battle, Some(b)) if b.demo.is_none() => {
             let boss = b.sim.creatures.iter().find(|c| c.boss());
             if let Some(boss) = boss {
+                *since = 0.0;
                 if boss.kind == game3_sim::kinds::Enemy::Hollow { "finale" } else { "boss_music" }
+            } else if *since < AFTERWARDS && matches!(before, "boss_music" | "finale") {
+                before
             } else if b.sector() >= game3_sim::levels::DEEP {
                 "cold"
             } else if b.sector() % 2 == 0 {

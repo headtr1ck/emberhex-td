@@ -10,7 +10,7 @@ use super::field::*;
 use super::game::*;
 use crate::battle::Battle;
 use crate::save::{Progress, Settings};
-use crate::sound::Sounds;
+use crate::sound::{Music, Sounds, tuned};
 use crate::ui::{Act, Screen};
 use crate::view::call;
 
@@ -29,6 +29,49 @@ fn each_place_has_its_music() {
         g.seconds(1.5);
         assert_eq!(playing(&mut g), 1, "the last piece has faded away");
     }
+}
+
+/// The pieces that are there, and how much of each is heard.
+fn pieces(g: &mut Game) -> Vec<(&'static str, f32)> {
+    let world = g.app.world_mut();
+    let mut all: Vec<_> = world.query::<&Music>().iter(world).map(|m| (m.name, m.now)).collect();
+    all.sort_by_key(|m| m.0);
+    all
+}
+
+#[test]
+fn the_music_of_a_place_waits_for_the_boss_to_go() {
+    let mut g = Game::with(&veteran(60));
+    at_level(&mut g, 10, &[Tower::Pulse]);
+    g.seconds(2.0);
+    assert_eq!(pieces(&mut g), [("deep", 1.0)]);
+    let world = g.app.world_mut();
+    let place = world.query_filtered::<Entity, With<Music>>().single(world).unwrap();
+    send(&mut g, &[(Enemy::Burrower, 1)]);
+    g.seconds(2.0);
+    assert_eq!(pieces(&mut g), [("boss_music", 1.0), ("deep", 0.0)]);
+    // it doesn't stop at once: the next one may be close behind
+    g.change::<Battle>().sim.creatures.clear();
+    g.seconds(2.0);
+    assert_eq!(g.get::<Sounds>().music, "boss_music");
+    g.seconds(6.0);
+    assert_eq!(pieces(&mut g), [("deep", 1.0)]);
+    assert!(g.app.world().get_entity(place).is_ok(), "it is the same one, and goes on where it was");
+    // and whoever leaves during a boss leaves both behind
+    send(&mut g, &[(Enemy::Burrower, 1)]);
+    g.seconds(2.0);
+    g.tap(Act::Pause);
+    g.tap(Act::Leave);
+    g.seconds(2.0);
+    assert_eq!(pieces(&mut g), [("menu", 1.0)]);
+}
+
+#[test]
+fn what_has_notes_is_in_tune_with_the_music() {
+    assert_eq!((tuned("field"), tuned("")), (1.0, 1.0));
+    // from A down to G sharp, and up to C
+    assert!((440.0 * tuned("deep") - 415.3).abs() < 0.1);
+    assert!((440.0 * tuned("cold") - 523.25).abs() < 0.1);
 }
 
 #[test]

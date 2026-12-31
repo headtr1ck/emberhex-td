@@ -5,6 +5,11 @@ that of its release.
 
 ## Unreleased
 
+### New
+
+- **New music** for the menu, the deep, the ice and the bosses. After a boss the music of the place goes on
+  where it was, and the notes that call a wave are in tune with it.
+
 ## 0.2.0 - 2026-12-31
 
 ### New

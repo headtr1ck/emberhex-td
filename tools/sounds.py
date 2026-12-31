@@ -1,10 +1,11 @@
 # /// script
 # dependencies = ["numpy", "scipy"]
 # ///
-"""Makes every sound and all the music: `uv run tools/sounds.py [name ...]` (needs ffmpeg).
+"""Makes every sound and two pieces of music, `field` and `finale`: `uv run tools/sounds.py [name ...]` (needs ffmpeg).
 
 What hits, breaks, burns or screams is layered from recordings (tools/samples, all CC0, see the
-CREDITS there) and from tones; the music is made of nothing but sums. Each sound has its own chance,
+CREDITS there) and from tones; that music is made of nothing but sums
+(the other pieces come from `music.py`). Each sound has its own chance,
 so making one again changes none of the others."""
 import subprocess
 import sys
@@ -326,24 +327,6 @@ MINOR = [(45, 52, 57, 60), (41, 48, 57, 60), (48, 52, 55, 64), (43, 50, 55, 59)]
 TURN = [(38, 45, 53, 57), (41, 48, 57, 60), (40, 47, 56, 59), (40, 47, 52, 56)]
 
 
-def menu():
-    s = Song(66, 24)
-    for i, chord in enumerate(MINOR + TURN + MINOR):
-        s.put(i * 8, pad(chord, 8 * s.beat + 2.2, 900, 2.0), 0.55, wet=0.5)
-        s.put(i * 8, bass(chord[0] - 12, 6 * s.beat, 200), 0.32)
-        for k, step in enumerate((0, 1, 2, 3, 2, 1, 3, 2)):
-            if (k + i) % 3:
-                s.put(i * 8 + k, pluck(chord[step] + 12, 1.4, 0.9, 0.4), 0.16, 0.6 * (-1) ** k, 0.5, 0.5)
-    for turn, sound in ((1, 0.30), (3, 0.24), (4, 0.34)):
-        for at, long, n in THEME:
-            s.put(turn * 16 + at, glass(69 + n), sound, 0.15, 0.6, 0.35)
-    s.put(64, choir((57, 64, 69), 16 * s.beat), 0.30, wet=0.6)
-    s.put(80, choir((57, 60, 65), 8 * s.beat), 0.26, wet=0.6)
-    s.put(0, boom(), 0.5, wet=0.6)
-    s.put(64, boom(), 0.5, wet=0.6)
-    s.done("menu", 0.13, 4.0)
-
-
 def drive(name, bpm, chords, bright, sound, seed, half=False, loud=0.15):
     """A piece to fight to: it builds up, breaks off in the middle, and comes back with the tune."""
     s = Song(bpm, len(chords) * 2)
@@ -388,36 +371,6 @@ def drive(name, bpm, chords, bright, sound, seed, half=False, loud=0.15):
     s.done(name, loud)
 
 
-def cold():
-    """For the glass desert and the root: wide, slow and not from here."""
-    s = Song(84, 32)
-    chords = [(45, 52, 57, 58), (46, 53, 58, 62), (45, 52, 57, 60), (43, 50, 58, 62), (45, 52, 57, 58), (41, 48, 56, 60), (40, 47, 53, 56), (40, 47, 52, 56)] * 2
-    for i, chord in enumerate(chords):
-        at, second = i * 8, i >= 8
-        s.put(at, pad(chord, 8 * s.beat + 2.0, 620, 1.6, 0.5), 0.45, wet=0.55)
-        if i % 2 == 0 or second:
-            s.put(at, choir((chord[2], chord[3] + 12), 8 * s.beat + 0.8, (420, 1500, 2500)), 0.16, wet=0.7)
-        for k, b in enumerate((0, 1.5, 2.25, 3.75, 5, 6.5)):
-            s.put(at + b, glass(chord[(k * 3 + i) % 4] + 24, 2.2, 0.5), 0.16, (-1) ** k * 0.7, 0.6, 0.6)
-        for b in (0, 3.5) if not second else (0, 1.5, 3.5, 5, 6.5):
-            s.put(at + b, bass(chord[0] - 12, 1.3 * s.beat, 240), 0.5, wet=0.1)
-        for b in range(8):
-            if b in (0, 3, 6) or (second and b in (4,)):
-                s.put(at + b + (0.5 if b == 3 else 0), kick(), 0.5, wet=0.1)
-            if b == 4:
-                s.put(at + b, tom(), 0.35, 0.3, 0.5)
-            if second:
-                s.put(at + b + 0.5, hat(), 0.09, -0.4, 0.2)
-        if i % 4 == 2:
-            s.put(at + 6, anvil(), 0.22, 0.6, 0.7, 0.5)
-    for at, long, n in THEME:
-        s.put(64 + 16 + at, glass(69 + n - (1 if n == 2 else 0), 2.6, 0.8), 0.26, 0, 0.7, 0.5)
-        s.put(64 + 40 + at * 1.0, choir((57 + n,), long * s.beat + 0.9), 0.20, wet=0.7)
-    s.put(0, boom(), 0.6, wet=0.7)
-    s.put(64, boom(), 0.7, wet=0.7)
-    s.done("cold", 0.135, 4.5)
-
-
 def boss(name, bpm, chords, voices, loud):
     s = Song(bpm, len(chords) * 2)
     for i, chord in enumerate(chords):
@@ -460,11 +413,7 @@ def boss(name, bpm, chords, voices, loud):
 DARK = [(45, 52, 57, 60), (46, 53, 58, 62), (45, 52, 57, 60), (41, 48, 53, 56)]
 END = [(38, 45, 53, 57), (41, 48, 53, 60), (43, 50, 58, 62), (40, 47, 52, 56)]
 SONGS = {
-    "menu": menu,
     "field": lambda: drive("field", 100, MINOR + MINOR + TURN + MINOR + TURN, 1100, lambda n: pluck(n, 0.7, 1.5, 0.16), 3),
-    "deep": lambda: drive("deep", 92, DARK + DARK + END + DARK + END, 760, lambda n: pluck(n, 0.9, 0.8, 0.24), 8, half=True),
-    "cold": cold,
-    "boss_music": lambda: boss("boss_music", 132, DARK + DARK + END + DARK, False, 0.16),
     "finale": lambda: boss("finale", 140, DARK + END + MINOR + TURN, True, 0.165),
 }
 

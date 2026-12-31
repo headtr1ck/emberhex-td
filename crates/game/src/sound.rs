@@ -57,7 +57,17 @@ const SOUNDS: [(&str, f32, f32, usize); 44] = [
     ("ward", 0.45, 0.15, 2),
 ];
 
-const PIECES: [&str; 6] = ["menu", "field", "deep", "cold", "boss_music", "finale"];
+/// Every piece of music, and how many semitones its key lies above A, in which the horn and the notes of the waves are.
+const PIECES: [(&str, i8); 6] = [("menu", -1), ("field", 0), ("deep", -1), ("cold", 3), ("boss_music", -1), ("finale", 0)];
+
+/// The pieces for bosses: while they play, that of the place waits, and goes on where it was.
+const BOSSES: [&str; 2] = ["boss_music", "finale"];
+
+/// How fast something with notes has to be played to be in tune with a piece.
+pub fn tuned(piece: &str) -> f32 {
+    let up = PIECES.iter().find(|p| p.0 == piece).map_or(0, |p| p.1);
+    (f32::from(up) / 12.0).exp2()
+}
 
 #[derive(Resource, Default)]
 pub struct Sounds {
@@ -79,9 +89,10 @@ impl Sounds {
 struct Effect;
 
 #[derive(Component)]
-struct Music {
-    name: &'static str,
-    now: f32,
+pub struct Music {
+    pub name: &'static str,
+    /// How much of it is heard, from 0 to 1.
+    pub now: f32,
 }
 
 fn start(mut sounds: ResMut<Sounds>, assets: Res<AssetServer>) {
@@ -93,7 +104,7 @@ fn start(mut sounds: ResMut<Sounds>, assets: Res<AssetServer>) {
         };
         sounds.handles.insert(name, all);
     }
-    for name in PIECES {
+    for (name, _) in PIECES {
         sounds.handles.insert(name, vec![assets.load(format!("sounds/{name}.ogg"))]);
     }
 }
@@ -112,7 +123,7 @@ fn effects(mut commands: Commands, mut sounds: ResMut<Sounds>, playing: Query<&E
         let chance = (now * 7919.0).fract();
         let turn = if *count > 1 { (turn + 1 + (chance * (*count - 1) as f32) as usize) % count } else { 0 };
         // (but what has notes stays in tune with the music)
-        let pitch = if matches!(name, "horn" | "wave") { 1.0 } else { 0.94 + 0.12 * (now * 6101.0).fract() };
+        let pitch = if matches!(name, "horn" | "wave") { tuned(sounds.music) } else { 0.94 + 0.12 * (now * 6101.0).fract() };
         let Some(handle) = sounds.handles.get(name).and_then(|all| all.get(turn)) else { continue };
         commands.spawn((
             Effect,
@@ -137,10 +148,17 @@ fn music(
     for (entity, mut music, sink) in &mut playing {
         let wanted = music.name == sounds.music;
         there |= wanted;
+        let silent = music.now <= 0.0;
         music.now = (music.now + time.delta_secs() * if wanted { 0.7 } else { -0.9 }).clamp(0.0, 1.0);
-        if !wanted && music.now <= 0.0 {
+        let waits = BOSSES.contains(&sounds.music) && !BOSSES.contains(&music.name);
+        if !wanted && music.now <= 0.0 && !waits {
             commands.entity(entity).try_despawn();
         } else if let Some(mut sink) = sink {
+            if !wanted && music.now <= 0.0 {
+                sink.pause();
+            } else if wanted && silent {
+                sink.play();
+            }
             sink.set_volume(Volume::Linear(volume * music.now));
         }
     }
