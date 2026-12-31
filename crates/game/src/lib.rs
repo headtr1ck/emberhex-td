@@ -19,12 +19,15 @@ mod save;
 mod script;
 mod sound;
 mod story;
+#[cfg(test)]
+mod tests;
 mod ui;
 mod view;
 mod workshop;
 
 use std::time::Duration;
 
+use bevy::app::PluginGroupBuilder;
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
 use bevy::window::{PresentMode, WindowMode};
@@ -38,6 +41,11 @@ pub fn main() {
 }
 
 fn run() -> AppExit {
+    app(DefaultPlugins.build()).run()
+}
+
+/// The game, on top of the engine's plugins.
+fn app(engine: PluginGroupBuilder) -> App {
     let window = Window {
         title: NAME.into(),
         // the shape of a phone held upright, when run on the desktop
@@ -52,10 +60,10 @@ fn run() -> AppExit {
         file_path: if cfg!(target_os = "android") { "assets".into() } else { concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets").into() },
         ..default()
     };
-    App::new()
-        .insert_resource(save::Progress::load())
+    let mut app = App::new();
+    app.insert_resource(save::Progress::load())
         .add_plugins(
-            DefaultPlugins
+            engine
                 .set(WindowPlugin { primary_window: Some(window), ..default() })
                 .set(assets)
                 .set(device::log())
@@ -82,6 +90,6 @@ fn run() -> AppExit {
             hud::plugin,
             powers::plugin,
             fps::plugin,
-        ))
-        .run()
+        ));
+    app
 }

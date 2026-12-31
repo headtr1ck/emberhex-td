@@ -7,9 +7,10 @@ use bevy::window::AppLifecycle;
 use game3_sim::bot::Bot;
 use game3_sim::hex::Pos;
 use game3_sim::kinds::{Enemy, Tower};
-use game3_sim::levels::{self, LEVELS, Level};
+use game3_sim::levels::{self, LEVELS, Level, PER_SECTOR};
 use game3_sim::perks::Perks;
-use game3_sim::sim::{DT, Event, Phase, Sim};
+use game3_sim::powers::Power;
+use game3_sim::sim::{DT, Event, Group, Phase, Sim, Wave};
 
 use crate::board::{self, OnField};
 use crate::effects::Effects;
@@ -87,14 +88,15 @@ fn begin(
     let mut sim = Sim::new(if begin.endless { levels::setup_endless(begin.level, perks) } else { levels::setup(begin.level, perks) });
     let demo = begin.demo.then(|| Bot::new(&begin.loadout)).map(|mut bot| {
         sim.ember += 900;
+        // nobody wins or loses behind the menu
+        (sim.integrity, sim.most_integrity) = (1_000_000, 1_000_000);
+        sim.setup.perks.powers[Power::Lance as usize] = 1;
+        sim.setup.waves = parade(begin.level, sim.setup.map.entrances.len());
         while bot.act(&mut sim) {}
-        sim.call_wave();
         // in the middle of it, not at the start
-        for n in 0..1100 {
+        for _ in 0..2100 {
             sim.step();
-            if n % 20 == 0 {
-                bot.act(&mut sim);
-            }
+            entertain(&mut sim, &mut bot);
         }
         sim.events.clear();
         bot
@@ -120,6 +122,57 @@ fn begin(
         hurt: 0.0,
         record: begin.endless.then(|| progress.held(begin.level)),
     });
+}
+
+/// All kinds of a sector mixed, in a loose stream that has room for each to be seen.
+fn parade(level: usize, entrances: usize) -> Vec<Wave> {
+    let first = Level::sector(level) * PER_SECTOR;
+    let mut kinds: Vec<Enemy> = vec![];
+    for e in LEVELS[first..first + PER_SECTOR].iter().flat_map(Level::enemies) {
+        if !e.spec().boss && !kinds.contains(&e) {
+            kinds.push(e);
+        }
+    }
+    let every = 0.6 * kinds.len() as f32;
+    let wave = |w: usize| {
+        kinds.rotate_left(1);
+        let group = |(i, enemy): (usize, &Enemy)| Group {
+            enemy: *enemy,
+            // the slow ones would become a queue
+            count: if enemy.spec().speed < 0.9 { 1 } else { 3 },
+            gap: every,
+            start: i as f32 * 0.6,
+            entrance: (w + i) % entrances,
+        };
+        Wave(kinds.iter().enumerate().map(group).collect())
+    };
+    (0..30).map(wave).collect()
+}
+
+/// Keeps the fight behind the menu going: there is always a crowd, and it gets far but not through.
+fn entertain(sim: &mut Sim, bot: &mut Bot) {
+    if !sim.ticks.is_multiple_of(20) {
+        return;
+    }
+    bot.act(sim);
+    if sim.creatures.len() < 26 {
+        sim.call_wave();
+    }
+    let whole = sim.setup.map.entrances.iter().filter_map(|e| sim.field.steps(*e)).max().unwrap_or(1);
+    let front = sim.creatures.iter().min_by(|a, b| a.left.total_cmp(&b.left)).map(|c| (c.left / f32::from(whole), c.at));
+    // whoever comes next is as strong as it takes
+    let next = match front {
+        Some((left, _)) if left < 0.25 => 0.85,
+        Some((left, _)) if left < 0.45 => 1.0,
+        _ => 1.08,
+    };
+    sim.setup.strength = (sim.setup.strength * next).clamp(0.05, 1000.0);
+    if let Some((left, at)) = front.filter(|f| f.0 < 0.4) {
+        // the last way out, just in time
+        let charge = &mut sim.charge[Power::Lance as usize];
+        *charge = charge.min(if left < 0.15 { 0.0 } else { 10.0 });
+        sim.power(Power::Lance, at);
+    }
 }
 
 fn advance(battle: Option<ResMut<Battle>>, time: Res<Time>) {
@@ -150,10 +203,8 @@ fn advance(battle: Option<ResMut<Battle>>, time: Res<Time>) {
                 b.sim.creatures.iter().map(|c| (c.id, (c.at, c.way))).chain(b.sim.drones.iter().map(|d| (d.id, (d.at, d.way)))).collect();
         }
         b.sim.step();
-        if b.sim.ticks.is_multiple_of(20)
-            && let Some(bot) = &mut b.demo
-        {
-            bot.act(&mut b.sim);
+        if let Some(bot) = &mut b.demo {
+            entertain(&mut b.sim, bot);
         }
     }
     b.events.append(&mut b.sim.events);

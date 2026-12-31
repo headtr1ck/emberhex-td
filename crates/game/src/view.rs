@@ -1491,7 +1491,7 @@ fn draw(
         if c.kind == Enemy::Mender {
             canvas.pool(true, world(at, low + 0.01), 1.0, HEAL * 0.16);
         }
-        if c.health < c.most || spec.boss {
+        if b.demo.is_none() && (c.health < c.most || spec.boss) {
             let part = (c.health / c.most).clamp(0.0, 1.0);
             let wide = if spec.boss { 1.3 } else { 0.3 + spec.size * 0.55 };
             let tall = if spec.boss { 0.13 } else { 0.075 };

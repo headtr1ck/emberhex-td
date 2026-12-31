@@ -6,9 +6,10 @@ use bevy::light::CascadeShadowConfigBuilder;
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use game3_sim::map::{COLS, ROWS};
+use game3_sim::sim::Sim;
 
 use crate::battle::Battle;
-use crate::board::BIOMES;
+use crate::board::{BIOMES, world};
 use crate::effects::Effects;
 use crate::save::Progress;
 
@@ -125,6 +126,15 @@ fn overview(size: Vec2, scale: f32) -> Transform {
     Transform::from_translation(best).with_rotation(look)
 }
 
+/// The middle of those who have got furthest.
+fn front(sim: &Sim) -> Option<Vec3> {
+    let mut all: Vec<_> = sim.creatures.iter().map(|c| (c.left, c.at)).collect();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    all.truncate(5);
+    let sum: Vec3 = all.iter().map(|(_, at)| world(*at, 0.4)).sum();
+    (!all.is_empty()).then(|| sum / all.len() as f32)
+}
+
 fn place(
     battle: Option<Res<Battle>>,
     window: Single<&Window>,
@@ -133,15 +143,22 @@ fn place(
     mut fx: ResMut<Effects>,
     progress: Res<Progress>,
     time: Res<Time>,
+    mut last: Local<(u32, Vec3)>,
 ) {
     let size = Vec2::new(window.width(), window.height());
     if size.x < 1.0 || size.y < 1.0 {
         return;
     }
-    let mut at = if battle.is_some_and(|b| b.demo.is_some()) {
-        let t = time.elapsed_secs() * 0.045;
-        let eye = Vec3::new(t.sin() * 13.0, 11.5, t.cos() * 13.0 + 1.0);
-        Transform::from_translation(eye).looking_at(Vec3::new(0.0, 0.6, 0.5), Vec3::Y)
+    let mut at = if let Some(b) = battle.filter(|b| b.demo.is_some()) {
+        // round where the fight is, and there without haste when it moves
+        if let Some(there) = front(&b.sim) {
+            let pull = if last.0 == b.number { 1.0 - (-0.35 * time.delta_secs()).exp() } else { 1.0 };
+            last.1 = last.1.lerp(there, pull);
+            last.0 = b.number;
+        }
+        let t = time.elapsed_secs() * 0.06;
+        let eye = last.1 + Vec3::new(t.sin() * 13.0, 11.5, t.cos() * 13.0);
+        Transform::from_translation(eye).looking_at(last.1, Vec3::Y)
     } else {
         overview(size, scale.0)
     };
