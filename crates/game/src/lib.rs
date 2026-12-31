@@ -9,6 +9,7 @@ mod board;
 mod camera;
 mod canvas;
 mod device;
+mod dress;
 mod effects;
 mod fps;
 mod hud;
@@ -86,6 +87,7 @@ fn app(engine: PluginGroupBuilder) -> App {
             story::plugin,
             battle::plugin,
             view::plugin,
+            dress::plugin,
             bloom::plugin,
             hud::plugin,
             powers::plugin,

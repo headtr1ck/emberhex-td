@@ -13,6 +13,9 @@ that of its release.
 - **Five sorts of alphas:** large ones, slow ones under thick plates, slow ones that fly, some whose
   young come out when they are wounded, and some whose wounds close unless they burn. From the seventh
   level on, up to three of them lead the waves.
+  One sees which it is: a crown and a burning mane, plates of iron that shots glance off, bladders of
+  gas and wide sails, sacs in which something moves, or new leaves and veins of green light that go
+  dark in fire. The next wave shows them as they are, and the archive tells of those you have met.
 
 ### Changed
 

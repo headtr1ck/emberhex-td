@@ -302,7 +302,7 @@ fn coming(mut commands: Commands, battle: Option<Res<Battle>>, mut strips: Query
                     ..row(3.0)
                 };
                 s.spawn((node, BackgroundColor(PANEL), BorderColor::all(edge), Pickable::IGNORE)).with_children(|c| {
-                    c.spawn(art.portrait(k.spec().id, 30.0, Color::WHITE));
+                    c.spawn(art.portrait(&crate::dress::portrait(k, alpha), 30.0, Color::WHITE));
                     let alphas = wave.0.iter().filter(|g| g.enemy == k && g.alpha > 1.0).count() as u32;
                     let says = alpha.map_or_else(|| (wave.count(k) - alphas).to_string(), |b| b.told().0.to_uppercase());
                     c.spawn(art.strong(says, if alpha.is_some() { 13.0 } else { 16.0 }, if alpha.is_some() { BAD } else { INK }));

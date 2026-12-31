@@ -768,6 +768,7 @@ fn every_sort_of_alpha_comes_early_and_no_level_has_only_one() {
     let sorts = |n: usize| {
         let waves = LEVELS[n].waves(n);
         let all = waves.iter().flat_map(|w| &w.0).filter(|g| g.alpha > 1.0).map(|g| (g.enemy, g.breed)).collect::<Vec<_>>();
+        assert!(all.iter().all(|a| LEVELS[n].breeds().contains(&a.1)), "level {}", n + 1);
         for (enemy, breed) in &all {
             assert_eq!(*breed == Breed::Drifter, enemy.spec().flies, "{enemy:?} {breed:?} in level {}", n + 1);
         }

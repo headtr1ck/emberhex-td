@@ -1,6 +1,6 @@
 use bevy::prelude::*;
-use game3_sim::kinds::{Tower, path};
-use game3_sim::sim::Phase;
+use game3_sim::kinds::{Enemy, Tower, path};
+use game3_sim::sim::{Breed, Phase};
 
 use super::game::*;
 use crate::battle::Battle;
@@ -56,6 +56,15 @@ fn a_script_shows_them_all_one_after_the_other() {
     let mut g = told("level 3; wait 0.3; parade 0.1", &veteran(5));
     g.until("the level", fighting);
     g.until("the parade", |g| g.get::<Battle>().sim.creatures.len() > 15);
+}
+
+#[test]
+fn a_script_sends_alphas_and_hurts_them() {
+    let mut g = told("level 3; wait 0.3; alpha shellback mending nobody plated crawler plated; wait 0.5; wound 0.5; burn 9", &veteran(5));
+    g.until("the fire", |g| fighting(g) && g.get::<Battle>().sim.creatures.iter().any(|c| c.burn_time > 0.0));
+    let first = &g.get::<Battle>().sim.creatures[0];
+    assert_eq!((first.kind, first.breed), (Enemy::Shellback, Breed::Mending));
+    assert!(first.health < first.most * 0.51 && first.alpha > 1.0);
 }
 
 #[test]

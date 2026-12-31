@@ -7,6 +7,7 @@ mod archive;
 mod battle;
 mod briefing;
 mod device;
+mod dress;
 mod ends;
 mod field;
 mod game;

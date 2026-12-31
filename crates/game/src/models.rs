@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use bevy::world_serialization::WorldAsset;
 use game3_sim::kinds::{ENEMIES, Enemy, TOWERS};
 
-const OTHERS: [&str; 7] = ["drone", "mine", "rocket", "reactor", "cave", "nest", "rift"];
+const OTHERS: [&str; 8] = ["drone", "mine", "rocket", "reactor", "cave", "nest", "rift", "alphas"];
 
 #[derive(Clone)]
 pub struct Moves {
@@ -35,6 +35,11 @@ pub struct Models {
 impl Models {
     pub fn get(&self, id: &str) -> Option<&Model> {
         self.ready.get(id)
+    }
+
+    /// All that is in a file.
+    pub fn file(&self, id: &str) -> Option<&Handle<Gltf>> {
+        self.loading.get(id)
     }
 }
 
