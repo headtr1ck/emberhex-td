@@ -208,3 +208,22 @@ have normals that face it, and the floor of the face plate has normals that look
 dark. Its shape keys are the usual ones and `sad`. The eyes are the beads on the second wire, the mouth those on the
 fourth, and on the two others it counts, with a bone for each bead. After an animation every ring has gone round by
 thirds, which looks as at first. All of it is made by the script.
+
+## The tech lab
+
+`room_tech.glb`, made by `tools/models/room_tech.py` in metres, is the hangar in which Reyes works. All its light is baked
+into three pictures on materials without lighting; the game shows them as they are, without tone mapping. What is of the
+game comes from its own files (towers, drones, mines, a shell, the nests and the cave outside), so run the script again when
+those have changed; all else it makes itself. `-- quick` bakes small, `-- look` only takes pictures of the finished file
+(`target/scratch/tech`).
+
+| Name | What it is |
+|---|---|
+| `camera`, `camera_near` | Where the camera is, looking along its -z in the file; vertical field of view 45 degrees |
+| `stand` | Where he stands, a little turned towards the platform |
+| `bench` | The middle of the platform, with the scale of the tower on it |
+| `fx_0`, `fx_1` | The tips of the two robot arms, when they rest |
+| `lamp_0` … `lamp_3` | Lights (`r g b`, `power` in watts): for him, for the tower from the front, for it from behind, and an edge of violet on him that can be left out |
+
+The animation `room` repeats after 12 s: the fan, the arms and their welding, the tower on its hook, a
+drone, the drawings of light, dust.
