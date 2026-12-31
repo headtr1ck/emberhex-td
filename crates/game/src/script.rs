@@ -6,7 +6,7 @@
 //! game, `crowd N` sends N creatures that don't die, `parade N` one of each kind every N seconds, `row KIND N SECONDS`
 //! N of one kind so far apart, and `giants` the same as alphas, `alpha KIND BREED` an alpha of that sort (more pairs send
 //! more of them, one behind the other), `wound PART` leaves all alphas that much of their health and `burn N` sets them on
-//! fire for N seconds, `look COL ROW FAR` looks at a hex from close by, `skip N` lets N seconds of the game go by at once,
+//! fire for N seconds, `hold N` lets nobody move for so long, `look COL ROW FAR` looks at a hex from close by, `skip N` lets N seconds of the game go by at once,
 //! `fps` prints how fast it runs, and with `GAME3_FAST` how long the graphics chip needs for each step.
 //! `GAME3_SIZE=1280x2856` gives the window that size.
 
@@ -217,6 +217,11 @@ fn play(
                 for c in b.sim.creatures.iter_mut().filter(|c| c.alpha > 1.0) {
                     if words[0] == "burn" { c.burn_time = number(1) } else { c.health = c.most * number(1) }
                 }
+            }
+        }
+        "hold" => {
+            if let Some(mut b) = battle {
+                b.sim.creatures.iter_mut().for_each(|c| c.stun = number(1));
             }
         }
         "crowd" => {
