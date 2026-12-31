@@ -26,7 +26,7 @@ def middle(y):
     return Vector((0, y, thick(y) * 0.98 + 0.006))
 
 
-SHOVELS = [[Vector((s * x, y, z)) for x, y, z in ((0.110, 0.430, 0.130), (0.260, 0.440, 0.195), (0.345, 0.545, 0.010))] for s in (1, -1)]
+SHOVELS = [[Vector((s * x, y, z)) for x, y, z in ((0.110, 0.430, 0.130), (0.285, 0.440, 0.205), (0.400, 0.570, 0.010))] for s in (1, -1)]
 
 
 def build():
@@ -89,12 +89,12 @@ def build():
 
         def shape(u, v, s=s, elbow=elbow, tip=tip):
             q = elbow.lerp(tip, v)
-            w = 0.045 + 0.075 * smooth_step(0, 0.7, v)
+            w = 0.055 + 0.100 * smooth_step(0, 0.7, v)
             return q + Vector((s * 0.75, -0.55, 0.10)) * (u * w) + Vector((0, 0, 0.040 * math.sin(math.pi * v) - 0.030 * u * u * v + 0.012))
         put(f"paw_{n}", "shell", grown(shape, 30, 20, 0.040))
         for u in (-0.9, -0.3, 0.3, 0.9):
             p = Vector(shape(u, 0.86))
-            put(f"paw_{n}", "horn", cable([p, p + (tip - elbow) * 0.18 + Vector((0, 0, 0.012)), Vector((p.x, p.y, 0.012)) + Vector((s * 0.02, 0.110, 0))], [0.024, 0.021, 0.006], 12, 6))
+            put(f"paw_{n}", "horn", cable([p, p + (tip - elbow) * 0.18 + Vector((0, 0, 0.012)), Vector((p.x, p.y, 0.012)) + Vector((s * 0.02, 0.110, 0))], [0.032, 0.029, 0.008], 12, 6))
     return lumps
 
 
@@ -208,4 +208,4 @@ def death(t):
     return blend(walk(0), pose, smooth_step(0, 0.12, t))
 
 
-make_creature("burrower", build, bones, weigh, ember, walk, death, budget=9000, height=0.20, distance=3.3, walk_frames=48, death_frames=23, texture=1024, voxel=0.0070, uneven=1.2, veins={"shell": (9, 0.05, 0.60)})
+make_creature("burrower", build, bones, weigh, ember, walk, death, budget=9000, height=0.20, distance=3.3, walk_frames=48, death_frames=23, texture=1024, voxel=0.0070, uneven=1.2, veins={"shell": (9, 0.05, 0.60)}, tones={"horn": ((0.56, 0.42, 0.33), (0.28, 0.18, 0.15))})
