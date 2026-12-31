@@ -35,6 +35,9 @@ that of its release.
 - **Lava flows.** What the Magma Shell and the Eruption throw is one glowing pool on the way: it runs together,
   a dark crust closes over it, and it cools. Hellfire leaves a low carpet of small flames. Neither climbs onto
   the raised hexes any more, and one sees who walks through.
+- **The first bombs have a character of their own, too.** A new mortar throws iron balls with a burning fuse,
+  later shells that wind two threads round each other, and heavy ones that leave rings in the air and a mushroom
+  of smoke. Clusters whirl and crack like fireworks, and Sleepers come down on small parachutes.
 
 ### Changed
 

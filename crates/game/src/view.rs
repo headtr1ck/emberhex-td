@@ -860,7 +860,7 @@ fn others(
             let flown = (s.flown + ahead / s.time).min(1.0);
             fire::mortar::flies(&mut canvas, &f.make, (at, tail), (goal, flown), now);
         }
-        let size = if fire::mortar::molten(&f.make) { 0.0 } else { f.size };
+        let size = if fire::mortar::drawn(&f.make) { 0.0 } else { f.size };
         seen.push((s.id, "", Transform::from_translation(tail).with_rotation(look).with_scale(Vec3::splat(size))));
     }
     let low = |at: Pos| height(sim.setup.map.cell(game3_sim::hex::Hex::at(at)));
