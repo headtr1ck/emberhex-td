@@ -185,3 +185,26 @@ Also where they come from, still things, baked, up to 8,000 triangles:
 - `nest`, the mound of the Hive, stands on its three hexes at 1.75 times its size.
 
 The `reactor` stands on three hexes as well: its origin is the one in front, the two others are at -y.
+
+## The bridge and Tally
+
+`room_command.glb` (`room_command.py`) is the bridge, of the station and of the ship *Long Patience*: baked, about 40,000
+triangles, two pictures. What only one of the two has hangs below `only_station` (Tally's projector, a plant, a mug) or
+`only_ship` (the bell, a flask). `holo_lance`, `holo_stasis`, `holo_surge` and `holo_aegis` stand on the table, and the
+game shows one of them (`command_holo.py`). The view through the window is painted by `command_view.py`, from a real
+scene of the game's own models and its ground; the script says where each stands. `-- quick` bakes roughly, `-- view`
+paints the view anew: **do that when a turret, a creature or the ground has changed.**
+
+| Points | |
+|---|---|
+| `camera`, `camera_near` | From where one looks, along their -z in the file |
+| `stand`, `tally` | On the floor, where a person stands and where Tally's origin belongs |
+| `bench`, `fx_0`, `fx_1` | The middle of the table, and where sparks come from |
+| `lamp_0..2` | Lights for whoever stands there: `r g b power` |
+
+`tally.glb` (`tally.py`) is all of one material, `voice`: greys in the red channel of its picture and of its corners'
+colours, which the game draws as a hologram. The light comes from the same side for everything, so eyes, beads and lines
+have normals that face it, and the floor of the face plate has normals that look away: it hides what is behind it and is
+dark. Its shape keys are the usual ones and `sad`. The eyes are the beads on the second wire, the mouth those on the
+fourth, and on the two others it counts, with a bone for each bead. After an animation every ring has gone round by
+thirds, which looks as at first. All of it is made by the script.

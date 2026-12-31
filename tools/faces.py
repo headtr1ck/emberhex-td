@@ -25,6 +25,30 @@ def lamp(at, to, colour, power, size):
     o.rotation_euler = (Vector(to) - Vector(at)).to_track_quat("-Z", "Y").to_euler()
 
 
+def shine(stuff):
+    """A thing of light, as the game's hologram.wesl has it: its greys turned into dark, cyan and white."""
+    nodes, links = stuff.node_tree.nodes, stuff.node_tree.links
+    picture = next((n for n in nodes if n.type == "TEX_IMAGE"), None)
+    corners = nodes.new("ShaderNodeVertexColor")
+    tone = nodes.new("ShaderNodeMix")
+    tone.data_type, tone.blend_type = "RGBA", "MULTIPLY"
+    tone.inputs[0].default_value = 1
+    links.new(corners.outputs[0], tone.inputs[6])
+    if picture:
+        links.new(picture.outputs[0], tone.inputs[7])
+    else:
+        tone.inputs[7].default_value = (1, 1, 1, 1)
+    ramp = nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].color = (0.0, 0.02, 0.05, 1)
+    ramp.color_ramp.elements[1].color = (0.85, 1.0, 1.0, 1)
+    ramp.color_ramp.elements.new(0.45).color = (0.01, 0.36, 0.56, 1)
+    links.new(tone.outputs[2], ramp.inputs[0])
+    light = nodes.new("ShaderNodeEmission")
+    links.new(ramp.outputs[0], light.inputs[0])
+    links.new(light.outputs[0], next(n for n in nodes if n.type == "OUTPUT_MATERIAL").inputs[0])
+    stuff.surface_render_method = "DITHERED"
+
+
 for who in wanted:
     picture, high = FACES[who]
     model = ROOT / f"assets/models/{who}.glb"
@@ -45,11 +69,12 @@ for who in wanted:
             points += [shape.matrix_world @ v.co for v in shape.data.vertices]
     top = max(p.z for p in points)
     if high is None:
-        # a machine: all of it
+        # a thing of light: its head, without the rings
+        shine(bpy.data.materials["voice"])
         face = next((o for o in bpy.data.objects if o.name.startswith("tally_face")), None)
         around = [face.matrix_world @ v.co for v in face.evaluated_get(seen).data.vertices]
-        middle = sum(around, Vector()) / len(around)
-        wide = 1.5 * (max(p.x for p in around) - min(p.x for p in around))
+        middle = Vector([(min(p[i] for p in around) + max(p[i] for p in around)) / 2 for i in range(3)])
+        wide = 1.02 * (max(p.x for p in around) - min(p.x for p in around))
     else:
         head = [p for p in points if p.z > top - 0.25]
         middle = Vector(((min(p.x for p in head) + max(p.x for p in head)) / 2, 0, top - high / 2 + 0.015))
