@@ -373,7 +373,7 @@ def dusk():
             column(x, y, h - (0.5 if glows else 0), 1.13, stone[2] if glows else luck.choice(stone[:2]))
             if glows and y < 90:
                 lit.append((x, y, h + 1.2))
-    for x, y, h, r_ in ((-19, 62, 15, 5.2), (-30, 78, 10, 7), (10.4, 60, 12.5, 4.4), (15.5, 66, 6, 4.0), (22, 72, 13, 5.5), (-3.5, 105, 9, 6), (31, 95, 17, 8), (-7, 120, 7, 8), (-52, 110, 18, 9), (-10.5, 44, -3, 3.6), (22, 45, 0, 5.0), (13, 118, 12, 7), (47, 120, 16, 9)):  # towers of rock
+    for x, y, h, r_ in ((-19, 62, 15, 5.2), (-30, 78, 10, 7), (24, 60, 12.5, 4.4), (22, 72, 13, 5.5), (-3.5, 105, 9, 6), (31, 95, 17, 8), (-7, 120, 7, 8), (-52, 110, 18, 9), (-10.5, 44, -3, 3.6), (22, 45, 0, 5.0), (13, 118, 12, 7), (47, 120, 16, 9)):  # towers of rock
         size = 0.62 + 0.10 * r_
         n = int(r_ / size) + 1
         lean = luck.uniform(-0.5, 0.5)
@@ -384,7 +384,13 @@ def dusk():
                 if far < 1:  # steep at the top, a skirt of rubble at the foot
                     fall = min(1, far * (1.0 + 0.5 * hills(Vector((dx * 0.35, dy * 0.35, x)))))
                     column(x + dx, y + dy, -13 + (h + 13) * (1 - fall) ** 1.55 + luck.uniform(-0.9, 0.9), size, luck.choice(stone[:2]), 0.95)
-    for x, y, z, size, way in ((5.4, 58, -14.0, 9.0, 20), (-12.5, 52, -13.0, 9.0, 130), (-4.5, 98, -14.5, 9.0, 250)):  # nests of the Hive
+    for x, y, z, size, way in ((5.0, 57, -5.6, 8.0, 20), (15.0, 72, -4.6, 9.0, 130), (-7.5, 62, -8.0, 9.0, 250)):  # nests of the Hive, each on a hill
+        for j in range(-9, 10):
+            for i in range(-9, 10):
+                dx, dy = (i + (j % 2) / 2) * 1.38, j * 1.2
+                far = math.hypot(dx, dy)
+                if far < 11:
+                    column(x + dx, y + dy, z + 0.5 - max(0, far - size * 0.52) * 1.9 + luck.uniform(-0.5, 0.3), 0.79, luck.choice(stone[:2]), 0.95)
         before = set(bpy.data.objects)
         bpy.ops.import_scene.gltf(filepath=str(ROOT / "assets/models/nest.glb"))
         for o in set(bpy.data.objects) - before:
@@ -394,7 +400,15 @@ def dusk():
                 scene.collection.objects.link(o)
                 o.parent = None
                 o.matrix_world = Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.radians(way), 4, "Z") @ Matrix.Scale(size, 4)
-                lit.insert(0, (x, y - 3, z + 5))
+                lit.insert(0, (x, y - 0.8 * size, z + 0.3 * size))
+                for m in o.data.materials:  # the haze lies over them too
+                    m.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 1.0
+                    last = m.node_tree.nodes["Material Output"].inputs[0]
+                    haze, mix = m.node_tree.nodes.new("ShaderNodeEmission"), m.node_tree.nodes.new("ShaderNodeMixShader")
+                    haze.inputs[0].default_value, haze.inputs[1].default_value, mix.inputs[0].default_value = (0.34, 0.12, 0.40, 1), 0.75, 0.24
+                    m.node_tree.links.new(last.links[0].from_socket, mix.inputs[1])
+                    m.node_tree.links.new(haze.outputs[0], mix.inputs[2])
+                    m.node_tree.links.new(mix.outputs[0], last)
     m = bpy.data.materials.new("moon")
     m.use_nodes = True
     nodes, links, node = nodes_of(m)
@@ -500,24 +514,24 @@ def materials():
     surface("tea", (0.10, 0.028, 0.006), None, None, 0.0, 0.08, 5, 0)
     surface("notes", (1, 1, 1), rough=0.8, relief=0, dirt=0.3, picture=paint_notes().image("notes"))
     shining("strip", (0.50, 0.86, 1.0), 2.4)
-    shining("lampy", (1.0, 0.50, 0.12), 2.6)
+    shining("lampy", (1.0, 0.42, 0.06), 1.5)
     shining("bulb", (1.0, 0.80, 0.52), 5.0)
     shining("sky", (0.62, 0.80, 1.0), 3.2)
     shining("amber", (1.0, 0.34, 0.05), 2.4)
     shining("red", (1.0, 0.06, 0.03), 2.0)
     shining("beam", (0.60, 0.95, 1.0), 6.0)
-    shining("outside", (1, 1, 1), 0.52, dusk())
+    shining("outside", (1, 1, 1), 0.42, dusk())
     for name, kind, words in SCREENS:
         shining(name, (1, 1, 1), 1.5, paint_anatomy(kind, *words).image(name))
     for name, (low, high) in LIQUIDS.items():
-        shining(name, low, 1.0, rising=(high, 0.6, 2.7), edge=0.30)
-        shining("flask " + name, tuple(1.2 * x for x in high), 1.0, edge=0.45)
+        shining(name, high, 1.0, rising=(low, 0.7, 2.3), edge=0.25)
+        shining("flask " + name, tuple(1.4 * x for x in low), 1.0, edge=0.45)
     glowing_ember()
     flesh()
     slab()
 
 
-LIQUIDS = {"green": ((0.010, 0.110, 0.030), (0.10, 0.62, 0.13)), "violet": ((0.050, 0.012, 0.120), (0.34, 0.10, 0.72)), "honey": ((0.120, 0.036, 0.004), (0.74, 0.24, 0.018))}
+LIQUIDS = {"green": ((0.060, 0.340, 0.050), (0.004, 0.075, 0.022)), "violet": ((0.170, 0.045, 0.420), (0.030, 0.008, 0.110)), "honey": ((0.460, 0.135, 0.010), (0.100, 0.022, 0.002))}
 SCREENS = [("screen_a", "magmite", ("one heart", "it beats when they sing")), ("screen_b", "manta", ("wings", "folded for 800 years")), ("screen_c", "burrower", ("40 rings", "one for each winter"))]
 
 
@@ -543,7 +557,7 @@ def slab():
     """The top of the table: steel with a scale and gutters, and what has run from the dead, which still glows."""
     wide, deep = 1.72, 0.94
     w, h = 1376, 752
-    s = Sheet(w, h, (0.40, 0.45, 0.50))
+    s = Sheet(w, h, (0.29, 0.33, 0.38))
     rng = np.random.default_rng(3)
     s.a *= (0.88 + 0.12 * soft(rng.random((h, 1, 1)), 1) * 2 - 0.06)  # brushed
     s.a *= 0.84 + 0.32 * soft(rng.random((h, w, 1)), 26)[..., :1] * 1.0
@@ -570,17 +584,17 @@ def slab():
     pool = np.clip((f - 0.42) / 0.05, 0, 1)
     rim = np.clip((f - 0.36) / 0.05, 0, 1) - pool
     heat = np.clip((f - 0.42) / 0.75, 0, 1)
-    colour = np.stack([0.80 + 0.20 * heat, 0.26 + 0.46 * heat**1.3, 0.02 + 0.16 * heat**2], 2)
+    colour = np.stack([0.62 + 0.38 * heat, 0.17 + 0.42 * heat**1.4, 0.005 + 0.06 * heat**2], 2)
     shine = np.clip((np.roll(f, 5, 0) - f) * 5 - 0.10, 0, 1) * pool
     s.a *= 1 - 0.55 * np.clip(rim, 0, 1)[..., None]
     s.a = s.a * (1 - pool[..., None]) + pool[..., None] * colour + shine[..., None] * np.array((0.5, 0.45, 0.3))
     glow = Sheet(w, h)
-    glow.a = (pool[..., None] * colour * np.array((1.0, 0.75, 0.6)) + 0.30 * soft(pool[..., None], 30) * np.array((0.55, 0.16, 0.01))).astype(np.float32)
+    glow.a = (pool[..., None] * colour * np.array((1.0, 0.75, 0.6)) + 0.30 * soft(pool[..., None], 30) * np.array((0.40, 0.10, 0.005))).astype(np.float32)
     m = surface("slab", (1, 1, 1), rough=0.36, patchy=0.4, relief=0, dirt=0.0, metal=0.25, coat=0.25, picture=s.image("slab"))
     nodes, links, node = nodes_of(m)
     shader = nodes["Principled BSDF"]
     links.new(node("ShaderNodeTexImage", node("ShaderNodeUVMap", uv_map="UVMap").outputs[0], image=glow.image("slab_glow")).outputs["Color"], shader.inputs["Emission Color"])
-    shader.inputs["Emission Strength"].default_value = 1.1
+    shader.inputs["Emission Strength"].default_value = 0.62
     m["size"] = (wide, deep)
 
 
@@ -819,7 +833,7 @@ def hall():
 
 # ── what hangs from the girders ──
 
-CRANE, CRANE_2 = 3.6, 7.4
+CRANE, CRANE_2 = 4.8, 7.7  # where they are
 
 
 def hook(p, part, size=1.0):
@@ -903,21 +917,21 @@ def closed(mesh):
 
 
 def cranes():
-    truss((LEFT + 0.3, CRANE, 3.50), (RIGHT - 0.3, CRANE, 3.50), 0.34, 0.36, "paint")
-    truss((LEFT + 0.3, CRANE_2, 4.02), (RIGHT - 0.3, CRANE_2, 4.02), 0.32, 0.36, "paint")
+    truss((LEFT + 0.3, CRANE, 3.86), (RIGHT - 0.3, CRANE, 3.86), 0.34, 0.36, "paint")
+    truss((LEFT + 0.3, CRANE_2, 4.24), (RIGHT - 0.3, CRANE_2, 4.24), 0.32, 0.36, "paint")
     # the huge one with the horns
-    where = seen_at(0.285, 0.180, 9.6)
-    top = Vector((where.x + 0.05, CRANE, 3.42))
+    where = seen_at(0.285, 0.185, 10.8)
+    top = Vector((where.x + 0.05, CRANE, 3.78))
     where.y = CRANE
     mesh = lit(creature("shellback", None, "walk", 0.2, "leader")[0], 1.1)
-    hung("alpha", sized(mesh, 1.85, Matrix.Rotation(math.radians(5), 4, "Y") @ Matrix.Rotation(math.radians(-112), 4, "Z")), where, top, (-0.48, 0.36))
+    hung("alpha", sized(mesh, 2.05, Matrix.Rotation(math.radians(5), 4, "Y") @ Matrix.Rotation(math.radians(-112), 4, "Z")), where, top, (-0.53, 0.40))
     # two arms of a titan
-    for n, (u, v, deep, limb, turn, long) in enumerate(((0.560, 0.125, 9.6, "0", 150, 1.00), (0.650, 0.115, 9.6, "1", 215, 0.90))):
+    for n, (u, v, deep, limb, turn, long) in enumerate(((0.565, 0.150, 10.8, "0", 150, 1.02), (0.655, 0.142, 10.8, "1", 215, 0.92))):
         where = seen_at(u, v, deep)
         where.y = CRANE
         mesh, _ = creature("titan", (f"thigh_{limb}", f"shin_{limb}", f"foot_{limb}"), "walk", 0.35)
         mesh = sized(closed(lit(mesh, 1.0)), long, Matrix.Rotation(math.radians(turn), 4, "Z"), 2)
-        p = moves(f"arm_{n}", (where.x, CRANE, 3.46))
+        p = moves(f"arm_{n}", (where.x, CRANE, 3.82))
         d = where - moving[p].location
         mesh.transform(Matrix.Translation(d))
         o = bpy.data.objects.new(p, mesh)
@@ -932,10 +946,10 @@ def cranes():
             put("iron", between((m.x + s * np.ptp(upper[:, 0]) * 0.5, m.y, z - 0.1), (0, 0, z + 0.10), 0.012, 0.012, 5), part=p)
         put("iron", between((0, 0, z + 0.08), (0, 0, 0), 0.010, 0.010, 5), part=p)
     # a small one
-    where = seen_at(0.735, 0.165, 9.6)
+    where = seen_at(0.728, 0.165, 10.8)
     where.y = CRANE
     mesh = lit(creature("crawler", None, "walk", 0.6)[0], 1.0)
-    hung("small", sized(mesh, 0.42, Matrix.Rotation(math.radians(65), 4, "Z")), where, Vector((where.x, CRANE, 3.46)), (-0.07, 0.08), 0.007)
+    hung("small", sized(mesh, 0.50, Matrix.Rotation(math.radians(65), 4, "Z")), where, Vector((where.x, CRANE, 3.82)), (-0.07, 0.08), 0.007)
     # trolleys
     for name in ("alpha", "arm_0", "arm_1", "small"):
         x, y, z = moving[name].location
@@ -1016,6 +1030,7 @@ def dresses(kind, breed, sort=("horns", "mane", "plates")):
         for m in [m for m in bpy.data.materials if "alpha" in m]:
             stuff[m.name.split(".")[0]] = m
             m["own glow"] = True
+            m.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value *= 0.5
             m.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = 1.0
             for n in m.node_tree.nodes:
                 if n.type == "VERTEX_COLOR":
@@ -1051,7 +1066,7 @@ def tower(name, level):
             over, up = over + " " + up.name.split(".")[0], up.parent
         wants = [level >= int(n) for n in re.findall(r"(?<!un)level_(\d)", over)] + [level < int(n) for n in re.findall(r"until_(\d)", over)]
         wants += [False for _ in re.findall(r"(form|path)_\d|end_\d_\d", over)]
-        if all(wants):
+        if all(wants) and "spin" not in over:  # (that is its lightning)
             o.data = o.data.copy()
             o.data.transform(o.matrix_world)
             kept.append(o)
@@ -1098,9 +1113,9 @@ def specimen(name, mesh, turn, part, long, glow=1.0, axis=1):
 
 
 TANKS = {  # where, radius, where the liquid begins and ends, what it is
-    "geode": ((1.42, 1.30), 0.43, 0.62, 2.50, "green"),
-    "siphon": ((0.62, 5.4), 0.29, 0.95, 2.55, "violet"),
-    "young": ((1.16, 5.7), 0.29, 0.95, 2.55, "honey"),
+    "geode": ((1.42, 1.30), 0.43, 0.62, 2.24, "green"),
+    "siphon": ((0.66, 6.6), 0.29, 0.95, 2.55, "violet"),
+    "young": ((1.26, 6.8), 0.29, 0.95, 2.55, "honey"),
     "spore": ((-2.35, 2.3), 0.40, 0.62, 2.50, "green"),
     "shard": ((2.42, 3.4), 0.30, 0.80, 2.40, "violet"),
 }
@@ -1126,9 +1141,9 @@ def tanks():
             q = Vector((r * 1.12 * math.cos(math.radians(a + 20)), r * 1.12 * math.sin(math.radians(a + 20)), 0))
             if a not in (240, 300):
                 put("steel", between((x + q.x, y + q.y, z0), (x + q.x, y + q.y, z1), 0.012, 0.012, 6), smooth="round")
-        for a in (0.6, 2.2, 3.9):
+        for a in (0.9, 2.3):
             c, s = math.cos(a), math.sin(a)
-            dark([(x + r * 0.5 * c, y + r * 0.5 * s, z1 + 0.2 * k), (x + r * 0.7 * c, y + r * 0.7 * s, z1 + 0.42), (x + r * 1.5 * c, y + r * 1.6 * s + 0.2, z1 + 0.34), (x + r * 2.2 * c, y + 0.9, HIGH - 0.1)], 0.026 * k, 8, "dark" if a < 3 else "copper")
+            dark([(x + r * 0.5 * c, y + r * 0.5 * s, z1 + 0.2 * k), (x + r * 0.7 * c, y + r * 0.7 * s, z1 + 0.42), (x + r * 1.5 * c, y + r * 1.6 * s + 0.2, z1 + 0.34), (x + r * 2.2 * c, y + 0.9, HIGH - 0.1)], 0.026 * k, 8, "dark" if a < 2 else "copper")
         # the back half, seen from inside
         bm = bmesh.new()
         m = 20
@@ -1140,7 +1155,7 @@ def tanks():
         picture(liquid, bm).data.shade_smooth()
     # what floats in them
     for name, clip, when, height, long, turn in (
-        ("geode", "walk", 0.1, 1.95, 0.70, at(0, 0, 0, 212, -20)),
+        ("geode", "walk", 0.1, 1.76, 0.66, at(0, 0, 0, 228, -16)),
         ("siphon", "walk", 0.3, 1.95, 0.66, at(0, 0, 0, 150, 62)),
         ("young", "death", 0.5, 1.92, 0.34, at(0, 0, 0, 120, 50)),
         ("spore", "walk", 0.2, 1.75, 0.60, at(0, 0, 0, 160, 12)),
@@ -1148,7 +1163,7 @@ def tanks():
     ):
         (x, y), *_ = TANKS[name]
         mesh, _ = creature("swarmling" if name == "young" else name, None, clip, when)
-        specimen(name, mesh, turn, moves(f"float_{name}", (x, y, height)), long, 1.2)
+        specimen(name, mesh, turn, moves(f"float_{name}", (x, y, height)), long, 1.7 if name == "geode" else 1.2)
 
 
 def bench(x0, x1, y0, y1, high):
@@ -1191,9 +1206,9 @@ flasks = []  # place, radius, height, neck
 
 def guns_and_tables():
     """The turret that keeps watch at the gate, and tables with what is being looked at."""
-    x, y, _ = seen_at(0.50, 0.40, 13.6)
-    set_down("tesla", tower("tesla", 3), at(x, y, 0), None, 20, glow=0.6).data.transform(at(x, y, 0) @ Matrix.Scale(2.35, 4) @ at(-x, -y, 0))
-    put("iron", rings([(0.0, 1.32), (0.05, 1.28)], 6), at(x, y, 0), bevel=0.01)
+    x, y, _ = seen_at(0.455, 0.40, 13.0)
+    set_down("pulse", tower("pulse", 3), at(x, y, 0), None, 62, glow=0.8).data.transform(at(x, y, 0) @ Matrix.Scale(2.0, 4) @ at(-x, -y, 0))
+    put("iron", rings([(0.0, 1.10), (0.05, 1.06)], 6), at(x, y, 0), bevel=0.01)
     # behind the big table: pieces of shells
     bench(-1.35, 0.55, 2.35, 3.15, 0.98)
     set_down("shell", closed(creature("shellback", ("band_1", "band_2", "band_3"))[0]), at(-0.62, 2.7, 0.98), 0.62, 60, 14, 0.02)
@@ -1352,6 +1367,111 @@ def robot():
     put("rubber", cable([s + Vector((0.05, 0.04, 0)), s.lerp(e, 0.5) + Vector((0.09, 0.05, 0)), e + Vector((0.02, 0.05, 0.10)), e.lerp(w, 0.5) + Vector((0, 0, 0.12)), w + Vector((0, 0.02, 0.06))], 0.010, 6, 5), part=p, smooth=True)
 
 
+def inside(name, bright, deep, strength=1.0):
+    """Something soft that light goes through: bright where it is turned to us, deep in colour at its sides and in its folds."""
+    m = shining(name, bright, strength)
+    nodes, links, node = nodes_of(m)
+    face = node("ShaderNodeLayerWeight", 0.45).outputs["Facing"]
+    corner = node("ShaderNodeAmbientOcclusion", None, 0.045, samples=8).outputs["AO"]
+    cloud = node("ShaderNodeTexNoise", node("ShaderNodeTexCoord").outputs["Object"], None, 40.0, 3).outputs["Fac"]
+    side = node("ShaderNodeMapRange", face, 0.05, 0.70, 1.0, 0.0).outputs[0]
+    k = node("ShaderNodeMath", node("ShaderNodeMath", side, node("ShaderNodeMapRange", corner, 0.25, 0.85, 0.0, 1.0).outputs[0], operation="MULTIPLY").outputs[0], node("ShaderNodeMapRange", cloud, 0.3, 0.7, 0.55, 1.1).outputs[0], operation="MULTIPLY").outputs[0]
+    n = node("ShaderNodeMix", data_type="RGBA")
+    links.new(k, n.inputs[0])
+    n.inputs[6].default_value, n.inputs[7].default_value = (*deep, 1), (*bright, 1)
+    links.new(n.outputs[2], next(x for x in nodes if x.type == "EMISSION").inputs[0])
+    return m
+
+
+def cut():
+    """Where she has opened one of them: soft folds, and the ember that still glows between them. It is a thing of its
+    own that lies on a back, made for a creature 1 long whose head is at +y: `CUTS` says where on whose."""
+    inside("fold amber", (1.0, 0.40, 0.035), (0.30, 0.040, 0.004), 0.80)
+    inside("fold rose", (0.80, 0.130, 0.170), (0.200, 0.012, 0.050), 0.62)
+    inside("fold violet", (0.36, 0.130, 0.66), (0.070, 0.010, 0.140), 0.62)
+    inside("fold deep", (0.30, 0.030, 0.020), (0.060, 0.004, 0.030), 0.6)
+    surface("hide", (0.095, 0.055, 0.105), (0.050, 0.028, 0.060), (0.46, 0.34, 0.36), 0.1, 0.36, 30, 0.3)
+    p = moves("cut", (0, 0, 0))
+    long, wide = 0.170, 0.088  # half of it
+    n = 40
+    luck = random.Random(5)
+    ragged = [1 + 0.10 * math.sin(3 * math.tau * i / n + 1) + 0.05 * luck.uniform(-1, 1) for i in range(n)]
+
+    def ring(k, z, rough=1.0):
+        return [Vector((wide * k * math.cos(math.tau * i / n) * (1 + (ragged[i] - 1) * rough), long * k * math.sin(math.tau * i / n) * (1 + (ragged[i] - 1) * rough), z)) for i in range(n)]
+
+    def skin(name, sections):
+        bm = bmesh.new()
+        rows = [[bm.verts.new(q) for q in row] for row in sections]
+        for a, b in zip(rows, rows[1:]):
+            for i in range(n):
+                bm.faces.new((a[i], a[(i + 1) % n], b[(i + 1) % n], b[i]))
+        o = picture(name, bm, p)
+        o.data.shade_smooth()
+
+    # the hide, that rises to the edge of the cut, and its bright edge
+    skin("hide", [ring(1.42, -0.060, 0.4), ring(1.36, -0.010, 0.6), ring(1.22, 0.026), ring(1.09, 0.042), ring(1.04, 0.043)])
+    skin("fold amber", [ring(1.04, 0.043), ring(0.99, 0.040), ring(0.95, 0.030)])
+    skin("fold rose", [ring(0.95, 0.030), ring(0.88, 0.012), ring(0.80, 0.004)])
+    bm = bmesh.new()
+    bm.faces.new([bm.verts.new(q) for q in ring(0.84, 0.006)])
+    picture("fold deep", bm, p)
+
+    def fold(name, points, thick):
+        put(name, cable([Vector(q) for q in points], thick, 10, 5), part=p, smooth=True)
+
+    # folds that lie to and fro, a row of sacks, and threads across
+    line = []
+    for i in range(13):
+        y = -0.125 + 0.0135 * i
+        half = 0.62 * wide * math.sqrt(max(0.05, 1 - (y / long) ** 2))
+        line.append((0.018 + (half * 0.62 if i % 2 else -half * 0.70), y, 0.020 + 0.006 * math.sin(i * 1.9)))
+    fold("fold rose", line, 0.0125)
+    fold("fold violet", [(-0.052, -0.070, 0.016), (-0.062, -0.010, 0.022), (-0.054, 0.045, 0.024), (-0.034, 0.092, 0.020), (0.006, 0.128, 0.016)], 0.0150)
+    fold("fold violet", [(0.060, -0.040, 0.014), (0.064, 0.020, 0.020), (0.046, 0.075, 0.020), (0.022, 0.110, 0.018)], 0.0120)
+    for x, y, z, size, name in ((0.004, 0.066, 0.020, 0.030, "fold amber"), (0.034, 0.045, 0.018, 0.020, "fold amber"), (-0.022, 0.094, 0.016, 0.019, "fold amber"), (-0.030, 0.052, 0.018, 0.017, "fold rose"), (0.020, -0.128, 0.012, 0.018, "fold amber"), (-0.034, -0.105, 0.012, 0.016, "fold violet")):
+        put(name, lump((x, y, z), (size, size * 1.2, size * 0.85), detail=(14, 10)), part=p, smooth=True)
+    for x, y in ((-0.35, -0.60), (0.55, -0.15), (-0.75, 0.20), (0.50, 0.55), (0.05, 0.84), (0.10, -0.86)):
+        a = Vector((x * wide * 1.02, y * long * 1.02, 0.038))
+        fold("fold amber", [a, a.lerp(Vector((0, y * long * 0.5, 0.044)), 0.5), Vector((-x * wide * 0.3, y * long * 0.6, 0.026))], 0.0028)
+    # what was folded back: plates of its hide, held by small clamps
+    for side, y, turn, size in ((-1, -0.078, -8, 0.75), (-1, 0.004, 4, 0.9), (-1, 0.086, 22, 0.7), (1, -0.084, 12, 0.7), (1, -0.004, -3, 0.85), (1, 0.078, -20, 0.75)):
+        root = Vector((side * wide * 1.02 * math.sqrt(1 - (y / long) ** 2), y, 0.040))
+        m = Matrix.Translation(root) @ Matrix.Rotation(math.radians(turn if side > 0 else 180 + turn), 4, "Z") @ Matrix.Rotation(math.radians(-24), 4, "Y") @ Matrix.Scale(size, 4)
+        for z, name in ((0.0, "fold rose"), (-0.006, "hide")):
+            shape = [(0, -0.036), (0.030, -0.034), (0.052, -0.012), (0.056, 0.008), (0.036, 0.030), (0, 0.036)]
+            bm = bmesh.new()
+            top = [bm.verts.new((x, yy, z + 0.10 * x)) for x, yy in shape]
+            low = [bm.verts.new((x, yy, z - 0.006 + 0.10 * x)) for x, yy in shape]
+            bm.faces.new(top)
+            bm.faces.new(low[::-1])
+            for i in range(6):
+                bm.faces.new((top[i], low[i], low[(i + 1) % 6], top[(i + 1) % 6]))
+            put(name, bm, m, bevel=0.002, part=p)
+    # (made wide and high, so that it was easy to lay out; what lies on a back is narrow and flat)
+    for o in [o for o in bpy.data.objects if o.parent == moving[p]]:
+        o.data.transform(Matrix.Diagonal((0.66, 1.0, 0.60, 1.0)))
+
+
+# On whose back it lies, and how: turned, where, how large, as in `LIES`. It doesn't suit what is flat or made of stones.
+CUTS = {
+    "swarmling": ((0.996, -0.037, -0.086, 0.0), (-0.05, 0, 0.209), 0.75),
+    "skitterer": ((0.947, -0.03, -0.321, 0.0), (-0.03, -0.1, 0.083), 0.62),
+    "spore": ((0.998, 0.049, -0.04, 0.0), (-0.05, 0, 0.093), 1),
+    "mender": ((0.992, -0.098, -0.077, 0.0), (-0.06, -0.1, 0.173), 0.85),
+    "crawler": ((0.956, -0.046, -0.289, 0.0), (-0.07, -0.1, 0.232), 0.95),
+    "shellback": ((0.982, 0.044, -0.185, 0.0), (-0.13, -0.05, 0.353), 1.05),
+    "brood": ((0.929, 0.105, -0.354, 0.0), (-0.05, -0.2, 0.072), 0.75),
+    "burrower": ((0.991, 0.1, -0.092, 0.0), (-0.06, -0.02, 0.189), 0.8),
+}
+
+
+def opened(name, place, thing):
+    """Lays the cut on the back of one of the dead, if it can be done with that one."""
+    turn, where, size = CUTS.get(name, ((1, 0, 0, 0), (0, 0, -9), 1))
+    thing.matrix_world = place @ Matrix.Translation(where) @ Quaternion(turn).to_matrix().to_4x4() @ Matrix.Scale(size, 4)
+
+
 def small_things():
     """What lies at the edge of the table: her notebook, her tools, tea, and what she means to give back."""
     y, z = LEDGE.y - 0.010, LEDGE.z
@@ -1426,20 +1546,20 @@ def lights():
     # daylight through the glass, dusk through the gate
     for y, k in ((-0.1, 0.35), (2.9, 0.7), (5.9, 1.0), (8.3, 0.8)):
         for i in (1, 3, 4):
-            light("AREA", (LEFT + (i + 0.5) * (RIGHT - LEFT) / 6, y, HIGH - 0.42), 24 * k, cool, 1.1, (LEFT + (i + 0.5) * (RIGHT - LEFT) / 6, y, 0), 150, 2.4)
-    light("AREA", (-2.1, 10.3, 2.0), 170, dusk_, 3.4, (-0.6, 3.0, 1.2), 170, 3.2)
+            light("AREA", (LEFT + (i + 0.5) * (RIGHT - LEFT) / 6, y, HIGH - 0.42), 20 * k, cool, 1.1, (LEFT + (i + 0.5) * (RIGHT - LEFT) / 6, y, 0), 150, 2.4)
+    light("AREA", (-2.1, 10.3, 2.0), 115, dusk_, 3.4, (-0.6, 3.0, 1.2), 170, 3.2)
     light("AREA", (-2.1, 10.2, 0.6), 70, (1.0, 0.36, 0.40), 3.4, (-1.5, 5.0, 1.2), 170, 0.7)
     # warm lamps: on what hangs, on the table, on the turret, on the wall
     a = moving["alpha"].location
-    light("SPOT", (a.x + 1.6, 1.0, 3.9), 330, warm, 0.10, (a.x, CRANE, 2.35), 50)
-    light("SPOT", (a.x - 1.5, 1.6, 1.2), 45, (1.0, 0.50, 0.25), 0.2, (a.x, CRANE, 2.3), 60)
-    light("SPOT", (1.4, 0.6, 3.9), 150, warm, 0.10, (0.85, CRANE, 2.9), 46)
-    light("AREA", (-0.25, -1.55, 3.0), 24, (1.0, 0.92, 0.80), 0.5, TABLE, 100)
+    light("SPOT", (a.x + 1.7, 1.8, 4.1), 210, warm, 0.10, (a.x, CRANE, 2.45), 50)
+    light("SPOT", (a.x - 1.5, 2.6, 1.2), 24, (1.0, 0.50, 0.25), 0.2, (a.x, CRANE, 2.3), 60)
+    light("SPOT", (1.5, 1.6, 4.1), 120, warm, 0.10, (0.95, CRANE, 2.9), 46)
+    light("AREA", (-0.25, -1.55, 3.0), 34, (1.0, 0.92, 0.80), 0.5, TABLE, 100)
     light("AREA", (-1.6, -0.6, 2.6), 7, (0.55, 0.80, 1.0), 0.5, TABLE, 100)
     light("POINT", (-0.15, -0.55, 1.42), 3.0, ember, 0.25)
-    x, y, _ = seen_at(0.50, 0.40, 13.6)
-    light("SPOT", (x + 0.8, y - 3.2, 3.6), 70, warm, 0.1, (x, y, 1.2), 50)
-    light("POINT", (x, y - 1.1, 1.9), 8, (0.45, 0.50, 1.0), 0.3)
+    x, y, _ = seen_at(0.455, 0.40, 13.0)
+    light("SPOT", (x + 0.8, y - 3.2, 3.6), 60, warm, 0.1, (x, y, 1.2), 50)
+    light("POINT", (x, y - 1.1, 1.9), 3, (0.30, 0.70, 1.0), 0.3)
     for x in (0.55, 2.05, 3.3):
         light("POINT", (x, BACK - 0.7, 3.5), 26, ember, 0.15)
     light("SPOT", (1.6, 6.6, 4.2), 90, (0.55, 0.75, 1.0), 0.2, (1.7, BACK, 2.2), 110)
@@ -1529,26 +1649,26 @@ LENGTH = {  # how long each is as it was made, as the game has it (`length` in s
 # y, z), where its origin comes to be (to its right, ahead, up), both in the measure of `bench`, and how much larger
 # or smaller than 1 long it is shown. (These are Blender's axes. In the game's: x, z, -y, for both.)
 LIES = {
-    "swarmling": ((0.115, 0.293, -0.948, -0.036), (0.092, -0.096, 0.229), 0.85),
-    "shard": ((0.668, 0.285, -0.62, -0.298), (0.11, -0.017, 0.244), 0.8),
-    "skitterer": ((0.073, -0.966, -0.247, -0.019), (-0.091, 0.114, 0.275), 1.0),
-    "spore": ((0.693, -0.073, -0.146, -0.702), (0.022, 0.164, 0.282), 0.85),
-    "mender": ((0.982, 0.0, -0.189, 0.0), (0.085, -0.166, -0.001), 1.05),
-    "crawler": ((0.192, 0.171, -0.966, -0.034), (0.127, 0.01, 0.359), 1.05),
+    "swarmling": ((0.094, 0.301, -0.944, -0.102), (0.092, -0.104, 0.185), 0.85),
+    "shard": ((0.668, 0.285, -0.62, -0.298), (0.103, -0.016, 0.152), 0.75),
+    "skitterer": ((0.157, -0.956, -0.244, -0.04), (-0.086, 0.102, 0.159), 0.95),
+    "spore": ((0.695, -0.049, -0.122, -0.707), (0.022, 0.187, -0.166), 0.85),
+    "mender": ((0.982, 0.0, -0.189, 0.0), (0.085, -0.166, -0.056), 1.05),
+    "crawler": ((0.164, 0.197, -0.95, -0.176), (0.127, -0.025, 0.296), 1.05),
     "wraith": ((0.898, 0.067, 0.033, -0.434), (-0.158, 0.139, 0.022), 0.85),
-    "husk": ((0.192, 0.171, -0.966, -0.034), (0.125, 0.011, 0.334), 1.0),
-    "geode": ((0.887, 0.157, -0.428, -0.076), (0.087, 0.031, -0.01), 0.75),
-    "magmite": ((0.994, 0.072, -0.08, 0.002), (0.034, -0.089, 0.038), 0.9),
-    "warden": ((0.862, 0.443, -0.22, 0.113), (0.018, -0.017, -0.016), 0.75),
-    "shellback": ((0.099, 0.124, -0.987, -0.012), (0.164, 0.048, 0.467), 0.92),
-    "manta": ((0.936, -0.027, -0.075, 0.342), (0.038, -0.086, -0.032), 1.0),
-    "brood": ((0.985, 0.02, -0.174, 0.003), (0.056, -0.047, -0.025), 1.3),
-    "siphon": ((0.044, -0.955, -0.223, 0.189), (0.021, -0.112, 0.323), 1.1),
-    "burrower": ((0.925, 0.056, -0.367, 0.085), (0.13, -0.131, 0.015), 1.2),
-    "queen": ((0.974, 0.007, -0.151, -0.169), (-0.045, 0.126, -0.022), 1.1),
-    "titan": ((0.952, 0.024, -0.305, -0.008), (0.077, -0.039, 0.139), 0.9),
-    "hulk": ((0.952, 0.024, -0.305, -0.008), (0.08, -0.043, 0.135), 0.9),
-    "hollow": ((0.982, 0.079, -0.169, -0.014), (0.047, 0.015, -0.019), 0.8),
+    "husk": ((0.164, 0.197, -0.95, -0.176), (0.119, -0.018, 0.256), 0.95),
+    "geode": ((0.887, 0.157, -0.428, -0.076), (0.087, 0.031, -0.033), 0.75),
+    "magmite": ((0.994, 0.072, -0.08, 0.002), (0.031, -0.081, 0.0), 0.82),
+    "warden": ((0.862, 0.443, -0.22, 0.113), (0.017, -0.016, -0.015), 0.7),
+    "shellback": ((0.099, 0.124, -0.987, -0.012), (0.153, 0.045, 0.413), 0.86),
+    "manta": ((0.936, -0.027, -0.075, 0.342), (0.038, -0.086, -0.044), 1.0),
+    "brood": ((0.982, 0.071, -0.174, -0.006), (0.054, -0.033, -0.066), 1.25),
+    "siphon": ((0.044, -0.955, -0.223, 0.189), (0.021, -0.112, 0.197), 1.1),
+    "burrower": ((0.921, 0.096, -0.371, 0.069), (0.125, -0.115, -0.077), 1.15),
+    "queen": ((0.974, 0.007, -0.151, -0.169), (-0.043, 0.12, -0.056), 1.05),
+    "titan": ((0.952, 0.024, -0.305, -0.008), (0.07, -0.035, -0.058), 0.82),
+    "hulk": ((0.952, 0.024, -0.305, -0.008), (0.071, -0.038, -0.069), 0.8),
+    "hollow": ((0.982, 0.079, -0.169, -0.014), (0.047, 0.015, -0.149), 0.8),
 }
 
 
@@ -1612,6 +1732,8 @@ def build():
     table()
     robot()
     small_things()
+    cut()
+    opened("crawler", ON_TABLE, moving["cut"])
     lights()
 
 
@@ -1644,7 +1766,7 @@ def paint_effects():
     where, u, v = field("glass")
     side = np.abs(u - 0.5) * 2
     shine = 0.55 * np.exp(-(((u - 0.20) / 0.030) ** 2)) + 0.18 * np.exp(-(((u - 0.29) / 0.012) ** 2)) + 0.30 * np.exp(-(((u - 0.84) / 0.018) ** 2))
-    a[where] = np.clip(0.02 + 0.30 * side**9 + shine * np.clip(np.minimum(v, 1 - v) * 9, 0, 1) * (0.75 + 0.25 * np.cos(v * 9)), 0, 1)
+    a[where] = np.clip(0.02 + 0.52 * side**9 + shine * np.clip(np.minimum(v, 1 - v) * 9, 0, 1) * (0.75 + 0.25 * np.cos(v * 9)), 0, 1)
     where, u, v = field("sheet")
     a[where] = np.clip(0.30 + 0.70 * v**2, 0, 1) * (0.85 + 0.15 * np.sin(v * 150))
     where, u, v = field("full")
@@ -1769,14 +1891,14 @@ def effects():
     v = Veil("halos")
     for x in (0.55, 2.05, 3.3):
         v.card(1.1, 1.4, at(x, BACK - 0.42, 3.55), (1.0, 0.45, 0.10, 0.34))
-    x, y, _ = seen_at(0.50, 0.40, 13.6)
-    v.card(2.6, 2.6, at(x, y - 1.3, 2.1), (0.42, 0.46, 1.0, 0.30))
+    x, y, _ = seen_at(0.455, 0.40, 13.0)
+    v.card(2.6, 2.6, at(x, y - 1.3, 2.1), (0.25, 0.70, 1.0, 0.20))
     m = seen_at(0.575, 0.290, 6.35)
     v.card(0.80, 0.62, at(*m), (0.20, 0.80, 1.0, 0.20))
     v.done()
     # the evening that falls in through the gate, and the day through the roof
     v = Veil("shafts")
-    for x, wide, aside, thick in ((-3.0, 1.5, 0.9, 0.20), (-1.9, 1.7, 1.2, 0.24), (-0.9, 1.1, 1.3, 0.18)):
+    for x, wide, aside, thick in ((-3.0, 1.5, 0.9, 0.10), (-1.9, 1.7, 1.2, 0.12), (-0.9, 1.1, 1.3, 0.09)):
         a, b = Vector((x, 9.2, 3.6)), Vector((x + aside, 4.4, 0.4))
         v.face([(b.x - wide * 0.9, b.y, b.z), (b.x + wide * 0.9, b.y, b.z), (a.x + wide / 2, a.y, a.z), (a.x - wide / 2, a.y, a.z)], [(0, 0), (1, 0), (1, 1), (0, 1)], (0.70, 0.36, 1.0, thick), None, "mist")
     for x, y, wide, thick in ((0.25, 5.9, 1.7, 0.16), (1.6, 5.9, 1.7, 0.18), (1.6, 2.9, 1.5, 0.13)):
@@ -1786,7 +1908,7 @@ def effects():
     # the light with which the arm cuts: fine, and it goes as deep as whatever lies there lets it
     v = Veil("arm_light", "arm")
     t = ARM[3] - ARM[0]
-    for wide, thick, colour in ((0.007, 1.0, (0.92, 1.0, 1.0)), (0.034, 0.34, (0.35, 0.90, 1.0))):
+    for wide, thick, colour in ((0.006, 1.0, (0.92, 1.0, 1.0)), (0.022, 0.22, (0.35, 0.90, 1.0))):
         for k in (0, 90):
             q = Matrix.Translation(t) @ Matrix.Rotation(math.radians(k), 4, "Z")
             v.face([(-wide / 2, 0, -0.90), (wide / 2, 0, -0.90), (wide / 2, 0, 0), (-wide / 2, 0, 0)], [(0, 0)] * 4, [(*colour, thick * 0.9)] * 2 + [(*colour, thick * 0.6)] * 2, q)
@@ -1795,8 +1917,12 @@ def effects():
     # the shade of whatever lies on the table
     v = Veil("shade")
     lie = ON_TABLE @ Matrix.Rotation(math.radians(90), 4, "Z") @ Matrix.Rotation(math.radians(-90), 4, "X")
-    v.card(1.30, 0.74, lie, (0.030, 0.020, 0.030, 0.90))
-    v.card(1.05, 0.50, lie @ Matrix.Translation((0, -0.001, 0)), (0.015, 0.008, 0.012, 0.95))
+    for n, (wide, deep, thick) in enumerate(((1.62, 1.00, 0.85), (1.40, 0.80, 0.90), (1.15, 0.58, 1.0))):
+        v.card(wide, deep, lie @ Matrix.Translation((0, -0.001 * n, 0)), (0.014, 0.008, 0.016, thick))
+    v.done()
+    # the light that comes out of the cut
+    v = Veil("cut_light", "cut")
+    v.card(0.42, 0.56, Matrix.Translation((0, 0, 0.055)) @ Matrix.Rotation(math.radians(-90), 4, "X"), (1.0, 0.42, 0.10, 0.34))
     v.done()
     # steam: over the tea, from the pipes, over the floor
     for n in range(2):
@@ -1807,9 +1933,14 @@ def effects():
     for n, (x, y, z, wide, high, thick) in enumerate(((-0.9, 6.4, 0.9, 3.4, 1.5, 0.17), (1.5, 7.6, 1.1, 3.0, 1.7, 0.16), (-2.6, 1.6, 0.45, 2.6, 0.9, 0.14))):
         p = moves(f"fog_{n}", (x, y, z))
         v = Veil(p, p)
-        v.card(wide, high, Matrix(), (0.62, 0.56, 0.86, thick))
-        v.card(wide * 0.7, high * 0.7, at(0.4, -0.05, 0.25), (0.62, 0.66, 0.90, thick))
+        v.card(wide, high, Matrix(), (0.34, 0.26, 0.60, thick))
+        v.card(wide * 0.7, high * 0.7, at(0.4, -0.05, 0.25), (0.34, 0.36, 0.62, thick))
         v.done()
+    # the air between what hangs there and the table
+    v = Veil("air")
+    for u, vv, deep, wide, high, thick in ((0.24, 0.24, 8.6, 3.0, 2.3, 0.30), (0.40, 0.30, 7.6, 2.8, 1.5, 0.20), (0.62, 0.20, 8.9, 2.2, 1.9, 0.18)):
+        v.card(wide, high, at(*seen_at(u, vv, deep)), (0.085, 0.060, 0.190, thick * 1.5))
+    v.done()
     # sparks of ember that drift in from outside
     for n in range(6):
         p = moves(f"spark_{n}", (-1.5, 8, 2))
@@ -1841,7 +1972,7 @@ def bubbles():
             v.done()
 
 
-BUBBLES = {"geode": 4, "siphon": 3, "young": 3, "spore": 3}
+BUBBLES = {"geode": 6, "siphon": 3, "young": 3, "spore": 3}
 
 
 # ── how it moves ──
@@ -1931,6 +2062,8 @@ def animate():
         rises(f"spark_{n}", (-3.2 + 0.55 * n, 7.6 - 0.5 * (n % 3), 0.7 + 0.2 * (n % 2)), 1.9, n * LOOP // 6, 380, 0.22)
     # one animation of all of them
     for name, o in moving.items():
+        if not o.animation_data:
+            continue
         action = o.animation_data.action
         slot = o.animation_data.action_slot
         t = o.animation_data.nla_tracks.new()
@@ -1950,7 +2083,7 @@ SIGHT = 2856 / 2 / math.tan(math.radians(22.5))  # points of a phone for one met
 
 # how much there is to see in what is made of it: what is smooth or foggy can do with few points
 DETAIL = {
-    "outside": 0.55, "green": 0.16, "violet": 0.16, "honey": 0.16, "flask": 0.4, "floor": 0.30, "wall": 0.50, "panel": 0.55, "top": 0.45, "dark": 0.45, "rubber": 0.35, "slab": 0.85, "screen": 1.25,
+    "outside": 0.95, "green": 0.16, "violet": 0.16, "honey": 0.16, "flask": 0.4, "floor": 0.30, "wall": 0.50, "panel": 0.55, "top": 0.45, "dark": 0.45, "rubber": 0.35, "slab": 0.85, "screen": 1.25,
     "label": 1.7, "notes": 1.4, "ember": 1.0, "brass": 0.9, "navy": 0.5, "paint": 0.6, "yellow": 0.6, "enamel": 1.0, "cream": 0.8, "wood": 0.75, "steel": 0.65, "iron": 0.5, "strip": 0.25, "lampy": 0.25,
     "amber": 0.25, "sky": 0.15, "baked": 0.95, "flesh": 0.7, "horn": 0.7, "mane": 0.5, "rope": 0.5,
 }
@@ -2025,7 +2158,7 @@ def trim(o):
     world, gone = o.matrix_world, []
     for f in bm.faces:
         p, normal = world @ f.calc_center_median(), world.to_3x3() @ f.normal
-        if max(normal.dot((eye - p).normalized()) for eye in (EYE, NEAR)) < -0.36:
+        if o["part"] != "cut" and max(normal.dot((eye - p).normalized()) for eye in (EYE, NEAR)) < -0.36:
             gone.append(f)
         else:
             f[fine] = max(25.0, seen(EYE, DOWN, p, (EYE - p).normalized()), 0.6 * seen(NEAR, NEAR_DOWN, p, (NEAR - p).normalized())) * detail[f.material_index] * 0.8
@@ -2320,7 +2453,8 @@ def finish():
         bpy.data.objects.remove(o)
     animate()
     root = pivot("room")
-    for o in [o for o in bpy.data.objects if o.parent is None and o != root]:
+    moving["cut"].matrix_world = ROUND @ moving["cut"].matrix_world
+    for o in [o for o in bpy.data.objects if o.parent is None and o not in (root, moving["cut"])]:
         o.parent = root
         for k in list(o.keys()):
             del o[k]
@@ -2399,6 +2533,7 @@ def show(names=("crawler", "shellback", "manta", "swarmling", "spore", "burrower
         if body:
             bpy.data.objects.remove(body)
         body = lying(name, room["bench"].matrix_world)
+        opened(name, room["bench"].matrix_world, room["cut"])
         bpy.context.scene.frame_set((130, 40, 330, 190, 90, 260)[n % 6])
         shoot(f"show_{name}", eyes["camera"], (824, 1830), 48)
         if n == 0:

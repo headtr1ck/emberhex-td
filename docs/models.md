@@ -163,20 +163,31 @@ The `reactor` stands on three hexes as well: its origin is the one in front, the
 
 ## The bio lab
 
-`room_bio.glb`, made by `room_bio.py`: she stands in front on the right, and behind her on the left one of the dead
-lies on a tray before the window. 1 unit is 1 metre. All that is solid is lit by Cycles once, as seen from `camera`,
-and shows two sheets of 2048 points as they are (`KHR_materials_unlit`); all one can see through is on a third,
-`effects`, coloured by the corners. What none of the two cameras can see, from where
-they are and half a metre around, is left out: elsewhere there are holes.
+`room_bio.glb`, made by `room_bio.py`: a hall of the ship like the one of the tech lab. She stands in front on the
+right; behind her on the left one of the dead lies on a heavy table. 1 unit is 1 metre. All that is solid is lit by
+Cycles once, as seen from `camera`, and shows two sheets of 2048 points as they are (`KHR_materials_unlit`); all one
+can see through is on a third, `effects`, coloured by the corners. What neither of the two cameras can see, from
+where they are and half a metre around, is left out: elsewhere there are holes.
 
 Points: `camera` and `camera_near` (they look along their own -z, y up), `stand`, `bench`, `fx_0`, `fx_1`, and
 `lamp_0` to `lamp_2` (`r g b power`, watts as in Blender). The animation `room` repeats after 20 seconds.
 
-What lies on `bench` is first made 1 long. That alone doesn't make it lie well: some have their middle elsewhere, or
-sink in. The table `LIES` in the script says for each creature where to put it, how to turn it and how large.
+What lies on `bench` is at the end of its `death`, made 1 long. Most of them have died on their backs or sideways: the
+table `LIES` in the script says for each how to turn it, where to put it and how large, so that it lies on its belly on
+the steel. What is folded under it then goes down into the table, where nobody sees it.
+
+`cut` is a thing of its own, not a part of `room`: an opening with soft folds that glows, to be laid on the back of what
+lies there. `CUTS` says how. It lies on the crawler as the file is; for those that are not in the table (manta,
+magmite) it has to be hidden.
 
 `-- look` makes a picture of the scene without baking, `-- show` some of the finished file (with Dr. Nwosu, if
-`nwosu.glb` is there, and six of the dead), `-- draft` bakes quickly. They are in `target/scratch`.
+`nwosu.glb` is there, and six of the dead), `-- draft` bakes quickly. They are in `target/scratch`. The view through
+the gate is kept there as `dusk.png`; `-- dusk` makes it anew.
 
-The screen, the notes and the labels are drawn by the script, the creatures in the glasses are the game's own.
-Nothing in it comes from elsewhere.
+Creatures, their pieces, the turret and the nests are the game's own models: `shellback` as a `leader` with what it
+wears in `alphas` hangs from the crane, beside it two legs of `titan` and a small `crawler`; `geode`, `siphon`,
+`swarmling`, `spore` and `shard` float in the tanks, a `skitterer` in the glass at the table's edge; on the tables lie
+shell of `shellback`, rings of `burrower`, the gland of a `mender`, the hind part of a `husk`, sacks (`sac_*`, `torn_*`)
+of `alphas`; `pulse` keeps watch at the gate, and outside are three of `nest`. The screens show `magmite`, `manta` and
+`burrower`. All else is made by the script; the letters on the screens are the game's font. Nothing comes from
+elsewhere.
