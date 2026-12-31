@@ -1,7 +1,7 @@
 //! What the tests do on the field: enter it, build, send creatures, and end it.
 
 use game3_sim::hex::Hex;
-use game3_sim::kinds::{Enemy, Harm, Tower};
+use game3_sim::kinds::{Enemy, Harm, Tower, choice};
 use game3_sim::sim::{Group, Phase, Wave};
 
 use super::game::*;
@@ -124,7 +124,7 @@ pub fn build_along(g: &mut Game, kinds: &[Tower], level: u8, form: u8) {
     for (kind, hex) in kinds.iter().zip(spots) {
         sim.ember = 100_000;
         let id = sim.build(*kind, hex).unwrap();
-        (1..level).for_each(|_| sim.better(id, form).unwrap());
+        (2..=level.min(kind.last())).for_each(|n| sim.better(id, choice(n, form)).unwrap());
     }
     assert_eq!(sim.towers.len(), kinds.len(), "there was no room for all of them");
 }

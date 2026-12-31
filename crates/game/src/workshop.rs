@@ -133,6 +133,10 @@ pub fn tower(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, t: To
             r.spawn((Node { flex_grow: 1.0, flex_basis: px(0), ..column(0.0) }, Pickable::IGNORE)).with_children(|c| {
                 c.spawn(art.strong(name, 16.0, if there { INK } else { FAINT }));
                 c.spawn(art.text(about, 14.0, if there { DIM } else { FAINT }));
+                for e in s.ends[i] {
+                    let (name, about) = e.told();
+                    c.spawn(art.text(format!("> {name}: {about}"), 13.0, if there { OURS } else { FAINT }));
+                }
             });
             if !there {
                 r.spawn(art.text(format!("Mastery {THIRD}"), 13.0, CINDER));

@@ -1,8 +1,11 @@
-"""Renders the portraits of all towers and creatures: small pictures for buttons and lists.
+"""Renders the portraits of all towers and creatures: small pictures for buttons and lists. Of a tower
+also each path (<id>_0.png, at level 4) and each of its endings (<id>_0_1.png, at level 5).
 
 flatpak run org.blender.Blender --background --python-exit-code 1 --python $PWD/tools/icons.py [-- id ...]
 """
+import json
 import math
+import re
 import sys
 from pathlib import Path
 
@@ -16,31 +19,39 @@ OUT.mkdir(exist_ok=True)
 SKIP = {"mine", "rocket", "nest", "cave", "rift", "drone"}
 
 TOWERS = {"pulse", "mortar", "cryo", "flamer", "flak", "railgun", "tesla", "rockets", "minelayer", "laser", "relay", "toxin", "dronepad"}
-TOP = 4
+FORM, END = 4, 5  # the levels at which a tower takes a path, and one of its endings
+ENDING = r"(?:^|_)end_(\d+)_(\d+)"
 
 
-def there(name, level, form):
-    """Whether a part is there at a level and in a form (as `Step` in the game's view.rs has it)."""
-    for word, test in (("form_", lambda n: level == TOP and n == form), ("level_", lambda n: level >= n), ("until_", lambda n: level < n)):
-        if word in name:
-            n = name.rsplit(word, 1)[1].split("_")[0].split(".")[0]
-            if n.isdigit():
-                return test(int(n))
-    return True
+def there(name, level, path, end):
+    """Whether a part is there at a level, in a path and an ending (as `Step` in the game's view.rs has it)."""
+    ends = [(int(p), int(e)) for p, e in re.findall(ENDING, name)]
+    tests = {"form": lambda n: level >= FORM and n == path, "path": lambda n: level == FORM and n == path, "level": lambda n: level >= n, "until": lambda n: level < n}
+    return all(level >= END and each == (path, end) for each in ends) and all(tests[word](int(n)) for word, n in re.findall(r"(?:^|_)(form|path|level|until)_(\d+)", name))
 
 
-# towers as they are when just built, and in each of their final forms
+def steps(model):
+    """What to show of a model, as (level, path, ending): of a tower as it is when just built, each of its
+    paths, and each of their endings that it has parts for."""
+    if model.stem not in TOWERS:
+        return [(1, None, None)]
+    raw = model.read_bytes()
+    names = [n.get("name", "") for n in json.loads(raw[20 : 20 + int.from_bytes(raw[12:16], "little")])["nodes"]]
+    ends = sorted({(int(p), int(e)) for n in names for p, e in re.findall(ENDING, n)})
+    return [(1, None, None)] + [(FORM, path, None) for path in (0, 1, 2)] + [(END, *each) for each in ends]
+
+
 models = [p for p in sorted((ROOT / "assets/models").glob("*.glb")) if p.stem not in SKIP and (not wanted or p.stem in wanted)]
-for path, form in [(p, f) for p in models for f in ((None, 0, 1, 2) if p.stem in TOWERS else (None,))]:
+for model, level, path, end in [(m, *step) for m in models for step in steps(m)]:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
-    bpy.ops.import_scene.gltf(filepath=str(path))
+    bpy.ops.import_scene.gltf(filepath=str(model))
     creature = any(o.type == "ARMATURE" for o in scene.objects)
     for o in list(scene.objects):
         # (bone shapes that the importer adds are no part of it)
         up, seen = o, not o.name.startswith("Icosphere")
         while up:
-            seen = seen and there(up.name, 1 if form is None else TOP, form)
+            seen = seen and there(up.name, level, path, end)
             up = up.parent
         if not seen:
             o.hide_render = True
@@ -95,5 +106,5 @@ for path, form in [(p, f) for p in models for f in ((None, 0, 1, 2) if p.stem in
     scene.render.resolution_x = scene.render.resolution_y = 192
     scene.view_settings.view_transform = "Standard"
     scene.render.image_settings.color_mode = "RGBA"
-    scene.render.filepath = str(OUT / (f"{path.stem}.png" if form is None else f"{path.stem}_{form}.png"))
+    scene.render.filepath = str(OUT / ("_".join([model.stem, *(str(n) for n in (path, end) if n is not None)]) + ".png"))
     bpy.ops.render.render(write_still=True)

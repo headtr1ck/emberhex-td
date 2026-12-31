@@ -2,7 +2,7 @@
 //!
 //! Each stands at the best of all places for it, against a wave that is a bit too much for it.
 
-use game3_sim::kinds::{Enemy, TOP, TOWERS, Tower};
+use game3_sim::kinds::{Enemy, LAST, TOP, TOWERS, Tower, choice, ending};
 use game3_sim::map::hex_of;
 use game3_sim::maps;
 use game3_sim::perks::{Perks, THIRD};
@@ -30,8 +30,8 @@ fn run(kind: Tower, level: u8, form: u8, enemy: Enemy, count: u32, more: f32) ->
         });
         sim.integrity = 100_000;
         let id = sim.build(kind, hex_of(i)).unwrap();
-        for _ in 1..level {
-            sim.better(id, form).unwrap();
+        for n in 2..=level {
+            sim.better(id, choice(n, form)).unwrap();
         }
         sim.call_wave();
         while sim.phase == Phase::Fighting && sim.ticks < 30 * 200 {
@@ -55,14 +55,17 @@ fn main() {
         ("spores", Enemy::Spore, 14),
         ("mantas", Enemy::Manta, 8),
     ];
-    print!("{:14}", "harm per ember");
+    print!("{:23}", "harm per ember");
     cases.iter().for_each(|c| print!("{:>9}", c.0));
     println!();
     for kind in TOWERS.into_iter().filter(|t| *t != Tower::Relay && *t != Tower::Cryo) {
-        for (level, form) in [(1, 0), (3, 0), (TOP, 0), (TOP, 1), (TOP, 2)] {
+        let ends = (0..3u8).flat_map(|p| (0..kind.spec().ends[p as usize].len() as u8).map(move |e| (LAST, ending(p, e))));
+        for (level, form) in [(1, 0), (3, 0), (TOP, 0), (TOP, 1), (TOP, 2)].into_iter().chain(ends) {
             // creatures as strong as when such a tower is usual
-            let more = [1.3, 2.6, 5.0, 24.0][level as usize - 1];
-            print!("{:10} {}{}  ", kind.spec().id, level, if level == TOP { ["a", "b", "c"][form as usize] } else { " " });
+            let more = [1.3, 2.6, 5.0, 24.0, 60.0][level as usize - 1];
+            let what = kind.ending(level, form).map(|e| format!("{e:?}"));
+            let what = what.unwrap_or_else(|| format!("{level}{}", if level == TOP { ["a", "b", "c"][form as usize] } else { "" }));
+            print!("{:9} {:13}", kind.spec().id, what);
             let found: Vec<f32> = std::thread::scope(|s| {
                 let runs: Vec<_> = cases.iter().map(|c| s.spawn(move || run(kind, level, form, c.1, c.2, more))).collect();
                 runs.into_iter().map(|r| r.join().unwrap()).collect()

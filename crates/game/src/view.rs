@@ -6,7 +6,7 @@ use std::f32::consts::{PI, TAU};
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 use game3_sim::hex::Pos;
-use game3_sim::kinds::{EVERYWHERE, Enemy, Harm, TOP, Tower};
+use game3_sim::kinds::{EVERYWHERE, Ending, Enemy, Harm, LAST, TOP, Tower, end, path};
 use game3_sim::map::Cell;
 use game3_sim::powers::Power;
 use game3_sim::sim::{DT, Event, Phase, RISING, ShotKind};
@@ -60,16 +60,29 @@ enum Step {
     From(u8),
     /// Until something else takes its place at this level.
     Until(u8),
-    /// Only in this final form.
+    /// In this path, with an ending or without.
     Form(u8),
+    /// In this path, until it ends in something.
+    Path(u8),
+    /// Only in this ending of this path.
+    End(u8, u8),
     Never,
 }
 
 impl Step {
-    /// What the name of a part says: `head_level_2`, `until_4`, `barrels_form_1`, `form_1_muzzle_0`.
+    /// What the name of a part says: `head_level_2`, `until_4`, `barrels_form_1`, `form_1_muzzle_0`,
+    /// `head_path_0`, `end_1_0_spin`.
     fn of(name: &str) -> Self {
         let after = |word: &str| name.rsplit_once(word).and_then(|(_, n)| n.split('_').next()?.parse().ok());
-        if let Some(n) = after("form_") {
+        let two = |rest: &str| {
+            let mut n = rest.split('_').map(str::parse);
+            Some((n.next()?.ok()?, n.next()?.ok()?))
+        };
+        if let Some((path, end)) = name.rsplit_once("end_").and_then(|(_, rest)| two(rest)) {
+            Self::End(path, end)
+        } else if let Some(n) = after("path_") {
+            Self::Path(n)
+        } else if let Some(n) = after("form_") {
             Self::Form(n)
         } else if let Some(n) = after("level_") {
             Self::From(n)
@@ -85,7 +98,9 @@ impl Step {
             Self::Always => true,
             Self::From(n) => level >= n,
             Self::Until(n) => level < n,
-            Self::Form(n) => level == TOP && form == n,
+            Self::Form(n) => level >= TOP && path(form) == n,
+            Self::Path(n) => level == TOP && path(form) == n,
+            Self::End(n, e) => level >= LAST && path(form) == n && end(form) == Some(e),
             Self::Never => false,
         }
     }
@@ -100,7 +115,7 @@ impl Parts {
 }
 
 #[derive(Component)]
-struct CreatureView {
+pub(crate) struct CreatureView {
     id: u32,
     kind: Enemy,
     yaw: f32,
@@ -202,9 +217,12 @@ fn find_parts(ready: On<WorldInstanceReady>, children: Query<&Children>, names: 
         }
         let step = Step::of(name);
         // (what hangs on a part comes and goes with it)
-        let last = name
-            .rsplit_once('_')
-            .is_some_and(|(before, n)| n.parse::<u8>().is_ok() && ["level", "until", "form"].iter().any(|w| before.ends_with(w)));
+        let number = |s: &str| s.parse::<u8>().is_ok();
+        let last = name.rsplit_once('_').is_some_and(|(before, n)| {
+            let whole = ["level", "until", "form", "path"].iter().any(|w| before.ends_with(w));
+            let end = before.rsplit_once('_').is_some_and(|(before, path)| number(path) && before.ends_with("end"));
+            number(n) && (whole || end)
+        });
         if step != Step::Always && last {
             parts.steps.push((e, step));
         } else if name == "head" {
@@ -359,6 +377,8 @@ fn towers(
             barrels.translation = rest + barrels.rotation * Vec3::Z * view.kick * if t.kind == Tower::Minelayer { 0.18 } else { 0.09 };
         }
         let quick = match t.kind {
+            Tower::Pulse if t.stats.ending == Some(Ending::BulletStorm) => 0.6 + 9.0 * view.kick + 22.0 * t.heat,
+            Tower::Flamer if !t.on.is_empty() => 7.0,
             Tower::Pulse | Tower::Flak => 0.6 + 14.0 * view.kick,
             Tower::Relay => 0.9,
             Tower::Cryo | Tower::Tesla => 1.6,
@@ -942,7 +962,13 @@ fn others(
         let up = 0.6 + (high - 0.6) * s.flown + 0.5 * (s.flown * PI).sin();
         let at = world(s.at + to * (5.5 * ahead), up);
         let look = Quat::from_rotation_y(yaw(to)) * Quat::from_rotation_x((0.5 - s.flown) * 1.3);
-        seen.push((s.id, "rocket", Transform::from_translation(at).with_rotation(look)));
+        let size = match s.ending() {
+            Some(Ending::Hornets) => 0.7,
+            Some(Ending::Cataclysm) => 2.2,
+            Some(Ending::Headhunter) => 1.6,
+            _ => 1.0,
+        };
+        seen.push((s.id, "rocket", Transform::from_translation(at).with_rotation(look).with_scale(Vec3::splat(size))));
         if !b.paused {
             let off = fx.any() * 0.02;
             fx.bit(Bit { at: at + off, life: 0.22, size: (0.09, 0.03), colour: FIRE * 2.2, ..default() });
@@ -1033,7 +1059,7 @@ fn events(
                 let m = p.muzzles(t.level, t.form).nth(v.muzzle % n)?;
                 spots.get(m).ok().map(|g| g.translation())
             });
-            Some((t.kind, t.level, t.form, from.unwrap_or(world(t.at, 0.6))))
+            Some((t, from.unwrap_or(world(t.at, 0.6))))
         };
         // where a hit lands: flyers are up there
         let aim = |at: Pos| {
@@ -1042,12 +1068,20 @@ fn events(
         };
         match event {
             Event::Fired { tower, at } => {
-                let Some((kind, level, form, from)) = muzzle(tower) else { continue };
-                match kind {
+                let Some((t, from)) = muzzle(tower) else { continue };
+                match t.kind {
                     Tower::Pulse => {
-                        let colour = if level == TOP && form == 1 { FIRE } else { CYAN };
+                        let (colour, wide) = match t.stats.ending {
+                            // it glows the more the faster it fires
+                            Some(Ending::BulletStorm) => (CYAN.mix(&rgb(1.0, 0.75, 0.35), t.heat), 0.05 + 0.03 * t.heat),
+                            Some(Ending::Ricochet) => (rgb(0.45, 1.0, 0.95), 0.06),
+                            Some(Ending::WhiteHeat) => (rgb(1.0, 0.85, 0.60), 0.10),
+                            Some(Ending::PowderKeg) => (FIRE, 0.09),
+                            _ if t.level >= TOP && path(t.form) == 1 => (FIRE, 0.05),
+                            _ => (CYAN, 0.05),
+                        };
                         let to = aim(at);
-                        fx.beam(vec![from, to], 0.05, colour * 3.0, 0.08);
+                        fx.beam(vec![from, to], wide, colour * 3.0, 0.08);
                         fx.bit(Bit { at: from, life: 0.07, size: (0.16, 0.05), colour: colour * 3.0, ..default() });
                         fx.sparks(to, 2, 1.0, colour);
                         play("pulse");
@@ -1086,8 +1120,14 @@ fn events(
                     _ => {}
                 }
             }
+            Event::Bounced { from, at } => {
+                let (from, to) = (aim(from), aim(at));
+                fx.beam(vec![from, to], 0.05, rgb(0.45, 1.0, 0.95) * 3.0, 0.14);
+                fx.bit(Bit { at: from, life: 0.16, size: (0.30, 0.05), colour: rgb(0.6, 1.0, 0.95) * 2.6, look: Look::Star, ..default() });
+                fx.sparks(to, 2, 1.2, CYAN);
+            }
             Event::Ray { tower, to } => {
-                let Some((_, _, _, from)) = muzzle(tower) else { continue };
+                let Some((_, from)) = muzzle(tower) else { continue };
                 let to = world(to, 0.3);
                 fx.beam(vec![from, to], 0.12, CYAN * 3.5, 0.32);
                 fx.bit(Bit { at: from, life: 0.15, size: (0.45, 0.1), colour: CYAN * 3.0, ..default() });
@@ -1102,7 +1142,7 @@ fn events(
                 play("rail");
             }
             Event::Arc { tower, points } => {
-                let Some((_, _, _, from)) = muzzle(tower) else { continue };
+                let Some((_, from)) = muzzle(tower) else { continue };
                 let mut last = from;
                 for p in &points[1..] {
                     let to = aim(*p);
@@ -1112,8 +1152,35 @@ fn events(
                 }
                 play("tesla");
             }
-            Event::Burst { at, high, radius, harm } => {
+            Event::Burst { at, high, radius, harm, by } => {
                 let at = world(at, if high { HIGH } else { 0.05 });
+                match by {
+                    Some(Ending::Earthshaker) => {
+                        // the ground itself jumps, in rings
+                        for (from, time) in [(0.2, 0.45), (0.6, 0.7), (1.0, 0.95)] {
+                            fx.wave(at, from, radius * 1.25, EMBER * 2.4, time);
+                        }
+                        fx.shards(at, 22, 2.8, 0.16, LinearRgba::new(0.30, 0.24, 0.22, 0.95));
+                        fx.shake = fx.shake.max(0.45);
+                    }
+                    Some(Ending::BunkerBuster) => {
+                        fx.beam(vec![at + Vec3::Y * 2.6, at], 0.22, rgb(1.0, 0.85, 0.5) * 2.4, 0.22);
+                        fx.shards(at, 14, 3.6, 0.12, LinearRgba::new(0.55, 0.45, 0.25, 0.95));
+                    }
+                    Some(Ending::Cataclysm) => {
+                        // a pillar with a cap on it, and light over half the field
+                        fx.beam(vec![at, at + Vec3::Y * 2.8], 0.8, FIRE * 1.6, 0.7);
+                        fx.explosion(at + Vec3::Y * 2.2, radius * 0.6, EMBER);
+                        fx.flames(at, 14, radius * 0.9, FIRE);
+                        fx.wave(at, 0.3, radius * 2.2, VIOLET * 2.4, 0.8);
+                        fx.flash(at, radius * 4.0, FIRE * 0.9, 0.5);
+                        fx.shake = fx.shake.max(0.9);
+                    }
+                    Some(Ending::Headhunter) => {
+                        fx.wave(at, radius * 1.8, 0.1, ROSE * 2.6, 0.3);
+                    }
+                    _ => {}
+                }
                 fx.explosion(at, radius.max(0.35), if harm == Harm::Toxin { POISON } else { FIRE });
                 if radius > 1.05 {
                     fx.shake = fx.shake.max(0.25);
@@ -1354,11 +1421,16 @@ fn draw(
             .and_then(|m| spots.get(m).ok())
             .map_or(at + Vec3::Y * 0.6, |g| g.translation());
         // its level, as marks at its foot
+        let lamp = match t.level {
+            LAST.. => rgb(1.4, 0.22, 0.42),
+            TOP => rgb(1.0, 0.62, 0.12),
+            _ => rgb(0.2, 0.9, 1.0),
+        };
         for n in 0..t.level {
             let off = (f32::from(n) - f32::from(t.level - 1) / 2.0) * 0.17;
             let mark = at + Vec3::new(off, 0.05, 0.47);
             canvas.bar(mark, 0.13, 0.085, 0.0, 1.0, LinearRgba::new(0.01, 0.01, 0.02, 0.8));
-            canvas.bar(mark, 0.095, 0.05, 0.0, 1.0, if t.level == TOP { rgb(1.0, 0.62, 0.12) } else { rgb(0.2, 0.9, 1.0) });
+            canvas.bar(mark, 0.095, 0.05, 0.0, 1.0, lamp);
         }
         if sim.surge > 0.0 {
             let beat = 0.7 + 0.3 * (now * 16.0 + t.id as f32).sin();
@@ -1414,25 +1486,44 @@ fn draw(
                 if b.demo.is_none() {
                     sounds.play("flame");
                 }
-                if let Some((wall, way)) = t.wall {
+                let blue = t.stats.ending == Some(Ending::BlueFlame);
+                let flame = if blue { BLUE } else { FIRE };
+                let own = |n| {
+                    let e = shown.towers.get(&t.id)?;
+                    let m = views.get(*e).ok()?.muzzles(t.level, t.form).nth(n)?;
+                    spots.get(m).ok().map(|g| g.translation())
+                };
+                for (n, (wall, way)) in t.wall.into_iter().chain(t.second_wall).enumerate() {
+                    // (the nearer burner feeds the nearer wall)
+                    let muzzle = if t.second_wall.is_some() { own(1 - n).unwrap_or(muzzle) } else { muzzle };
                     // a low stream that feeds it, and the wall from one side of the way to the other
                     let foot = world(wall, height(map.cell(game3_sim::hex::Hex::at(wall))) + 0.03);
                     let across = Vec3::new(way.across().x, 0.0, way.across().y);
-                    canvas.line(true, muzzle, foot.with_y(foot.y + 0.1), 0.05, rgb(1.6, 1.0, 0.45), FIRE * 0.8);
+                    canvas.line(
+                        true,
+                        muzzle,
+                        foot.with_y(foot.y + 0.1),
+                        0.05,
+                        if blue { rgb(0.7, 1.2, 2.2) } else { rgb(1.6, 1.0, 0.45) },
+                        flame * 0.8,
+                    );
                     if fx.chance() < dt * 22.0 {
-                        fx.breath(muzzle, foot + Vec3::Y * 0.1 - muzzle, 0.12, 1);
+                        fx.breath(muzzle, foot + Vec3::Y * 0.1 - muzzle, 0.12, 1, blue);
                     }
                     for _ in 0..((dt * 42.0 + fx.chance()) as u32).min(6) {
                         let (side, deep) = (fx.chance() - 0.5, (fx.chance() - 0.5) * 0.22);
                         let size = 0.36 + 0.2 * fx.chance() - side.abs() * 0.22;
-                        fx.lick(foot + across * side * 1.05 + Vec3::new(way.x, 0.0, way.y) * deep, size);
+                        let at = foot + across * side * 1.05 + Vec3::new(way.x, 0.0, way.y) * deep;
+                        if blue { fx.blue_lick(at, size * 1.25) } else { fx.lick(at, size) }
                     }
                     let flicker = 0.8 + 0.2 * (now * 17.0 + t.id as f32).sin() * (now * 7.3).cos();
-                    canvas.pool(true, foot + Vec3::Y * 0.02, 1.1, FIRE * 0.55 * flicker);
+                    canvas.pool(true, foot + Vec3::Y * 0.02, 1.1, flame * 0.55 * flicker);
                     if fx.chance() < dt * 5.0 {
                         let at = foot + across * (fx.chance() - 0.5) + Vec3::Y * 0.3;
-                        fx.sparks(at, 1, 0.8, FIRE);
+                        fx.sparks(at, 1, 0.8, flame);
                     }
+                }
+                if t.wall.is_some() {
                     continue;
                 }
                 let n = ((dt * 110.0 + fx.chance()) as u32).min(6);
@@ -1441,13 +1532,13 @@ fn draw(
                     for _ in 0..n * 2 {
                         let a = fx.chance() * TAU;
                         let way = Vec3::new(a.cos(), -0.12, a.sin());
-                        fx.breath(at + Vec3::Y * 0.4 + way * 0.25, way * (t.stats.range - 0.2), 0.10, 1);
+                        fx.breath(at + Vec3::Y * 0.4 + way * 0.25, way * (t.stats.range - 0.2), 0.10, 1, false);
                     }
                     canvas.pool(true, at + Vec3::Y * 0.03, t.stats.range * 1.2, FIRE * 0.35 * flicker);
                 } else {
                     let ahead = Vec3::new(t.way.x, 0.0, t.way.y);
                     let way = ahead * (t.stats.range - 0.3) - Vec3::Y * (muzzle.y - at.y - 0.12);
-                    fx.breath(muzzle, way, t.stats.radius * 0.42, n);
+                    fx.breath(muzzle, way, t.stats.radius * 0.42, n, false);
                     // out of the mouth it is a jet, too hot to have a colour
                     let hot = rgb(2.6, 2.0, 1.1) * flicker;
                     canvas.line(true, muzzle, muzzle + way * 0.30, 0.075, hot, FIRE * 0.5);

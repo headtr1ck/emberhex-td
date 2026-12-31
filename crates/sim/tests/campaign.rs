@@ -2,7 +2,7 @@
 //!
 //! Each level is a test of its own, so that they can be spread over all cores and over many machines.
 
-use game3_sim::bot::play;
+use game3_sim::bot::play_best;
 use game3_sim::kinds::Tower;
 use game3_sim::levels::{LEVELS, setup, unlocked};
 use game3_sim::perks::Perks;
@@ -15,7 +15,7 @@ fn is_won_with_the_advised_towers(level: usize) {
     let named = ADVISED[n].iter().filter(|id| !id.is_empty()).count();
     assert_eq!(six.len(), named, "level {level} advises a tower that does not exist");
     assert!(six.iter().all(|t| unlocked(*t, n)), "level {level} advises what is still locked");
-    let (sim, _) = play(setup(n, Perks::default()), &six);
+    let (sim, _) = play_best(&setup(n, Perks::default()), &six);
     assert_eq!(sim.phase, Phase::Won, "level {level} {}", LEVELS[n].name);
 }
 

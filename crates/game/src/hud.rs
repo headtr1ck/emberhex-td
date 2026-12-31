@@ -1,13 +1,13 @@
 //! What is written round the field: ember, waves, what comes next, and how it ended.
 
 use bevy::prelude::*;
-use game3_sim::kinds::{EVERYWHERE, Enemy, HARMS, Reach, Stats, TOP, Tower};
+use game3_sim::kinds::{EVERYWHERE, Ending, Enemy, HARMS, Reach, Stats, TOP, Tower, path};
 use game3_sim::levels::{LEVELS, Level, reward};
 use game3_sim::powers::POWERS;
 use game3_sim::sim::{Phase, boosted, relays};
 
 use crate::battle::Battle;
-use crate::bloom::{Bloom, Choice, Control};
+use crate::bloom::{Bloom, Choice, Control, then};
 use crate::save::Progress;
 use crate::ui::*;
 
@@ -423,14 +423,14 @@ fn describe(b: &Battle, bloom: &Bloom) -> Option<Told> {
     }
     let t = b.sim.tower(bloom.tower?)?;
     let spec = t.kind.spec();
-    let name = if t.level == TOP {
-        format!("{}: {}", spec.name, spec.forms[t.form as usize].0)
-    } else {
-        format!("{}, level {}", spec.name, t.level)
-    };
+    // what it is called with a path or an ending, and what is special about that
+    let special = |level, form| t.kind.ending(level, form).map(Ending::told).or((level >= TOP).then(|| spec.forms[path(form) as usize]));
+    let name =
+        special(t.level, t.form).map_or_else(|| format!("{}, level {}", spec.name, t.level), |(name, _)| format!("{}: {name}", spec.name));
     let now = facts(t.kind, &t.stats);
-    if let Some(Choice::Better(form)) = bloom.choice() {
-        let next = facts(t.kind, &stats(t.kind, t.level + 1, form));
+    if let Some(Choice::Better(which)) = bloom.choice() {
+        let (level, form) = then(t, which);
+        let next = facts(t.kind, &stats(t.kind, level, form));
         let mut both: Vec<_> =
             now.iter().map(|(n, v)| (*n, v.clone(), next.iter().find(|x| x.0 == *n).map(|x| x.1.clone()).filter(|x| x != v))).collect();
         for (n, v) in &next {
@@ -438,11 +438,10 @@ fn describe(b: &Battle, bloom: &Bloom) -> Option<Told> {
                 both.push((n, String::new(), Some(v.clone())));
             }
         }
-        let (name, about) = if t.level + 1 == TOP {
-            (format!("{}: {}", spec.name, spec.forms[form as usize].0), format!("{}.", spec.forms[form as usize].1))
-        } else {
-            (format!("{}, level {} > {}", spec.name, t.level, t.level + 1), spec.about.into())
-        };
+        let (name, about) = special(level, form).map_or_else(
+            || (format!("{}, level {} > {level}", spec.name, t.level), spec.about.into()),
+            |(name, about)| (format!("{}: {name}", spec.name), format!("{about}.")),
+        );
         return Some((name, about, both));
     }
     let about = match bloom.choice() {

@@ -2,7 +2,7 @@
 
 use game3_sim::bot::play;
 use game3_sim::hex::Hex;
-use game3_sim::kinds::{ENEMIES, Enemy, Harm, TOP, TOWERS, Tower};
+use game3_sim::kinds::{ENEMIES, Ending, Enemy, Harm, LAST, TOP, TOWERS, Tower, choice, end, ending, path};
 use game3_sim::levels::{DEEP, DEEP_BOSSES, LEVELS, Level, reward, setup, setup_endless, unlocked};
 use game3_sim::map::Cell;
 use game3_sim::maps::{self, MAPS};
@@ -120,22 +120,33 @@ fn selling_after_a_wave_costs_something() {
     assert_eq!(sim.worth(id), 42);
 }
 
-/// Every tower that fights kills something it is meant for, at every level and in every form.
+/// All endings a tower has, as forms.
+fn endings(kind: Tower) -> Vec<u8> {
+    (0..3).flat_map(|p| (0..kind.spec().ends[p as usize].len() as u8).map(move |e| ending(p, e))).collect()
+}
+
+/// A tower of any level and form, for nothing.
+fn put(sim: &mut Sim, kind: Tower, hex: Hex, level: u8, form: u8) -> u32 {
+    sim.setup.perks.mastery = [THIRD; 13];
+    let id = sim.build(kind, hex).unwrap();
+    (2..=level).for_each(|n| sim.better(id, choice(n, form)).unwrap());
+    let t = sim.tower(id).unwrap();
+    assert_eq!((t.level, t.form), (level, form));
+    id
+}
+
+/// Every tower that fights kills something it is meant for, at every level, in every form and with every ending.
 #[test]
 fn every_tower_works() {
     for kind in TOWERS.into_iter().filter(|t| !matches!(t, Tower::Relay | Tower::Cryo)) {
-        for (level, form) in [(1, 0), (2, 0), (3, 0), (TOP, 0), (TOP, 1), (TOP, 2)] {
+        let ends = endings(kind).into_iter().map(|f| (LAST, f));
+        for (level, form) in [(1, 0), (2, 0), (3, 0), (TOP, 0), (TOP, 1), (TOP, 2)].into_iter().chain(ends) {
             let enemy = if kind == Tower::Flak { Enemy::Spore } else { Enemy::Crawler };
             let mut sim = field(0, vec![group(enemy, 10)]);
-            sim.setup.perks.mastery = [THIRD; 13];
-            let id = sim.build(kind, Hex::new(4, 6)).unwrap();
-            for _ in 1..level {
-                sim.better(id, form).unwrap();
+            let id = put(&mut sim, kind, Hex::new(4, 6), level, form);
+            if level == kind.last() {
+                assert_eq!(sim.better(id, 0), Err(Refusal::AtTheTop));
             }
-            assert_eq!(
-                sim.better(id, 0).err(),
-                (level == TOP).then_some(Refusal::AtTheTop).or(sim.tower(id).filter(|t| t.level > level).and(None))
-            );
             sim.call_wave();
             run(&mut sim, 60);
             assert_eq!(sim.tower(id).unwrap().form, form);
@@ -498,4 +509,192 @@ fn an_alpha_is_never_too_fast_to_be_dealt_with() {
 fn later_waves_hold_less_ember() {
     assert_eq!((holds(0), holds(6)), (1.0, 1.0));
     assert!((1..60).all(|w| holds(w) <= holds(w - 1) && holds(w) >= 0.6));
+}
+
+#[test]
+fn a_path_and_its_ending_make_a_form() {
+    for (p, e) in [(0, 0), (1, 0), (2, 0), (0, 1), (1, 1)] {
+        let form = ending(p, e);
+        assert_eq!((path(form), end(form)), (p, Some(e)));
+        assert_eq!((choice(TOP, form), choice(LAST, form)), (p, e));
+    }
+    assert_eq!((path(2), end(2)), (2, None));
+    // no two endings are called the same, and each tower's last step is its dearest
+    let mut names: Vec<&str> = vec![];
+    for kind in TOWERS.into_iter().filter(|t| t.last() == LAST) {
+        for form in endings(kind) {
+            names.push(kind.ending(LAST, form).unwrap().told().0);
+            assert_eq!(kind.ending(TOP, form), None);
+        }
+        let sim = field(0, vec![]);
+        assert!(sim.price(kind, LAST) > sim.price(kind, TOP));
+    }
+    let all = names.len();
+    names.sort();
+    names.dedup();
+    assert_eq!((names.len(), all), (20, 20));
+    // an ending its path doesn't have is the last it does
+    let mut sim = field(0, vec![]);
+    let id = put(&mut sim, Tower::Pulse, Hex::new(4, 6), TOP, 2);
+    sim.better(id, 1).unwrap();
+    assert_eq!(sim.tower(id).unwrap().stats.ending, Some(Ending::Hydra));
+}
+
+/// What happens to a wave that one tower with an ending stands beside.
+fn against(kind: Tower, form: u8, enemy: Enemy, count: u32, seconds: u32) -> (Sim, Vec<Event>, u32) {
+    let mut sim = field(0, vec![group(enemy, count)]);
+    sim.setup.strength = 8.0;
+    let id = put(&mut sim, kind, Hex::new(4, 6), LAST, form);
+    sim.call_wave();
+    let events = run(&mut sim, seconds);
+    (sim, events, id)
+}
+
+fn when(events: &[Event], what: impl Fn(&Event) -> bool) -> usize {
+    events.iter().filter(|e| what(e)).count()
+}
+
+#[test]
+fn a_storm_of_bullets_gets_faster_and_calms_down() {
+    let (mut sim, _, id) = against(Tower::Pulse, ending(0, 0), Enemy::Shellback, 12, 0);
+    let mut hottest = 0.0f32;
+    for _ in 0..60 {
+        run(&mut sim, 1);
+        hottest = hottest.max(sim.tower(id).unwrap().heat);
+    }
+    assert!(hottest > 0.9, "{hottest}");
+    sim.creatures.clear();
+    run(&mut sim, 5);
+    assert_eq!(sim.tower(id).unwrap().heat, 0.0);
+}
+
+#[test]
+fn ricochets_jump_on() {
+    let (_, events, _) = against(Tower::Pulse, ending(0, 1), Enemy::Crawler, 12, 40);
+    assert!(when(&events, |e| matches!(e, Event::Bounced { .. })) > 10);
+}
+
+#[test]
+fn white_heat_melts_armour_and_powder_kegs_blow_up() {
+    let (mut sim, ..) = against(Tower::Pulse, ending(1, 0), Enemy::Shellback, 3, 0);
+    let melts = (0..60).any(|_| {
+        run(&mut sim, 1);
+        sim.creatures.iter().any(|c| c.corroded > 0.0)
+    });
+    assert!(melts);
+    let kegs = |form| {
+        let (_, events, _) = against(Tower::Pulse, form, Enemy::Crawler, 20, 60);
+        when(&events, |e| matches!(e, Event::Burst { .. }))
+    };
+    assert_eq!(kegs(ending(1, 0)), 0);
+    assert!(kegs(ending(1, 1)) > 3);
+}
+
+#[test]
+fn earthshakers_stun_and_bunker_busters_hurt_armour() {
+    let mut sim = field(0, vec![group(Enemy::Crawler, 8)]);
+    sim.setup.strength = 50.0;
+    put(&mut sim, Tower::Mortar, Hex::new(4, 6), LAST, ending(0, 0));
+    sim.call_wave();
+    let stunned = (0..40).any(|_| {
+        run(&mut sim, 1);
+        sim.creatures.iter().any(|c| c.stun > 0.0)
+    });
+    assert!(stunned);
+    let dealt = |form, enemy| {
+        let mut sim = field(0, vec![group(enemy, 1)]);
+        sim.setup.strength = 1000.0;
+        let id = put(&mut sim, Tower::Mortar, Hex::new(4, 6), LAST, form);
+        sim.call_wave();
+        run(&mut sim, 60);
+        sim.tower(id).unwrap().dealt
+    };
+    assert!(dealt(ending(0, 1), Enemy::Shellback) > 2.0 * dealt(ending(0, 0), Enemy::Shellback));
+}
+
+#[test]
+fn sleepers_lie_on_their_way_until_someone_comes() {
+    let (mut sim, ..) = against(Tower::Mortar, ending(1, 1), Enemy::Shellback, 10, 0);
+    let mut most = 0;
+    for _ in 0..90 {
+        run(&mut sim, 1);
+        most = most.max(sim.mines.len());
+    }
+    assert!((1..=10).contains(&most), "{most}");
+    let way = sim.field.way(sim.setup.map.entrances[0]);
+    assert!(sim.mines.iter().all(|m| way.contains(&Hex::at(m.at))));
+}
+
+#[test]
+fn a_wildfire_jumps_from_one_to_the_next() {
+    let burning = |form| {
+        let (mut sim, _, id) = against(Tower::Flamer, form, Enemy::Crawler, 14, 0);
+        let mut far = false;
+        for _ in 0..600 {
+            sim.step();
+            let t = sim.tower(id).unwrap();
+            // (nobody walks on for longer than that with an ordinary fire)
+            far |= sim.creatures.iter().any(|c| c.burn_time > 0.0 && !t.on.contains(&c.id) && c.at.distance(t.at) > t.stats.range + 0.6);
+        }
+        far
+    };
+    assert!(burning(ending(0, 1)));
+}
+
+#[test]
+fn twin_walls_stand_apart() {
+    let (sim, _, id) = against(Tower::Flamer, ending(1, 0), Enemy::Crawler, 1, 1);
+    let t = sim.tower(id).unwrap();
+    let (a, b) = (t.wall.unwrap().0, t.second_wall.unwrap().0);
+    assert!(a.distance(b) > 0.9);
+    let (sim, _, id) = against(Tower::Flamer, ending(1, 1), Enemy::Crawler, 1, 1);
+    assert!(sim.tower(id).unwrap().second_wall.is_none());
+}
+
+#[test]
+fn hellfire_and_eruptions_leave_the_ground_burning() {
+    for (kind, form) in [(Tower::Rockets, ending(2, 0)), (Tower::Mortar, ending(2, 0))] {
+        let (mut sim, ..) = against(kind, form, Enemy::Shellback, 6, 0);
+        let burning = (0..60).any(|_| {
+            run(&mut sim, 1);
+            !sim.zones.is_empty()
+        });
+        assert!(burning, "{kind:?}");
+    }
+}
+
+#[test]
+fn hornets_choose_many_and_a_barrage_one() {
+    let goals = |form| {
+        let (mut sim, ..) = against(Tower::Rockets, form, Enemy::Shellback, 10, 0);
+        let mut most = 0;
+        for _ in 0..900 {
+            sim.step();
+            let mut goals: Vec<Hex> = sim.shots.iter().map(|s| Hex::at(s.goal)).collect();
+            goals.sort_by_key(|h| (h.col, h.row));
+            goals.dedup();
+            most = most.max(goals.len());
+        }
+        most
+    };
+    assert!(goals(ending(0, 0)) > goals(ending(0, 1)));
+}
+
+#[test]
+fn a_headhunter_goes_for_the_alpha_first() {
+    let alpha = Group { enemy: Enemy::Crawler, count: 1, gap: 1.0, start: 3.0, entrance: 0, alpha: 8.0 };
+    let mut wave = group(Enemy::Crawler, 6);
+    wave.0.push(alpha);
+    let mut sim = field(0, vec![wave]);
+    sim.setup.strength = 100.0;
+    let id = put(&mut sim, Tower::Rockets, Hex::new(4, 6), LAST, ending(1, 1));
+    assert_eq!(sim.tower(id).unwrap().stats.ending, Some(Ending::Headhunter));
+    sim.call_wave();
+    let mut hit = false;
+    for _ in 0..1800 {
+        sim.step();
+        let lead = sim.creatures.iter().find(|c| c.alpha > 1.0).map(|c| c.at);
+        hit |= lead.is_some_and(|at| sim.shots.iter().any(|s| s.goal.distance(at) < 0.4));
+    }
+    assert!(hit);
 }

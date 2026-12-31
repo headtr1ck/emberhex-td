@@ -433,8 +433,112 @@ pub const TOWERS: [Tower; 13] = [
     Tower::Dronepad,
 ];
 
-/// The level at which a tower takes one of its final forms.
+/// The level at which a tower takes one of its paths.
 pub const TOP: u8 = 4;
+/// The last step, which splits each path once more.
+pub const LAST: u8 = 5;
+
+/// A tower's form is its path, and once it has an ending, three for each more.
+pub fn path(form: u8) -> u8 {
+    form % 3
+}
+
+/// Which ending of its path it has.
+pub fn end(form: u8) -> Option<u8> {
+    (form / 3).checked_sub(1)
+}
+
+/// The form for an ending of a path.
+pub fn ending(path: u8, end: u8) -> u8 {
+    path + 3 * (end + 1)
+}
+
+/// What to choose on the step to a level, on the way to a form.
+pub fn choice(level: u8, form: u8) -> u8 {
+    if level == LAST { end(form).unwrap_or(0) } else { path(form) }
+}
+
+/// What a tower becomes with its last step: first the one that makes its path stronger, then the one
+/// that adds a trick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Ending {
+    BulletStorm,
+    Ricochet,
+    WhiteHeat,
+    PowderKeg,
+    Hydra,
+    Earthshaker,
+    BunkerBuster,
+    Carpet,
+    Sleepers,
+    Eruption,
+    Furnace,
+    Wildfire,
+    TwinWalls,
+    BlueFlame,
+    Dragon,
+    Hornets,
+    Barrage,
+    Cataclysm,
+    Headhunter,
+    Hellfire,
+}
+use Ending::*;
+
+impl Ending {
+    /// Its name, and what is special about it.
+    pub fn told(self) -> (&'static str, &'static str) {
+        match self {
+            BulletStorm => ("Bullet Storm", "Fires ever faster the longer it shoots"),
+            Ricochet => ("Ricochet", "Every shot jumps on to two more"),
+            WhiteHeat => ("White Heat", "Its fire melts armour away"),
+            PowderKeg => ("Powder Keg", "Whoever dies burning blows up among the others"),
+            Hydra => ("Hydra", "Shoots at five targets at once"),
+            Earthshaker => ("Earthshaker", "The impact stuns everyone near it"),
+            BunkerBuster => ("Bunker Buster", "Three times the harm to armour, alphas and bosses"),
+            Carpet => ("Carpet", "A carpet of ten bombs along their way"),
+            Sleepers => ("Sleepers", "Some of the bombs stay where they fall, as mines"),
+            Eruption => ("Eruption", "A great lake of fire that burns for long"),
+            Furnace => ("Furnace", "Burns hotter the more of them are in it"),
+            Wildfire => ("Wildfire", "Its fire jumps from one to the next"),
+            TwinWalls => ("Twin Walls", "Keeps a second wall of flames burning"),
+            BlueFlame => ("Blue Flame", "A blue flame that melts armour away"),
+            Dragon => ("Dragon", "One huge flame that reaches far"),
+            Hornets => ("Hornets", "Twelve rockets, each with a target of its own"),
+            Barrage => ("Barrage", "Never stops hammering the one it aims at"),
+            Cataclysm => ("Cataclysm", "Rare, but nothing near it is left standing"),
+            Headhunter => ("Headhunter", "Hunts alphas and bosses first, for four times the harm"),
+            Hellfire => ("Hellfire", "Sets the ground ablaze wherever a rocket falls"),
+        }
+    }
+
+    /// What its path can do, and what it adds to that.
+    fn of(self, s: Stats) -> Stats {
+        let s = Stats { ending: Some(self), ..s };
+        match self {
+            BulletStorm => Stats { damage: 48.0, range: 3.0, ..s },
+            Ricochet => Stats { damage: 44.0, rate: 6.0, range: 3.1, ..s },
+            WhiteHeat => Stats { damage: 115.0, lasting: 110.0, lasting_time: 4.0, range: 3.3, ..s },
+            PowderKeg => Stats { damage: 90.0, lasting: 70.0, lasting_time: 4.0, range: 3.2, ..s },
+            Hydra => Stats { damage: 38.0, rate: 3.6, range: 3.1, count: 5, ..s },
+            Earthshaker => Stats { damage: 430.0, radius: 1.7, stun: 1.1, range: 5.2, ..s },
+            BunkerBuster => Stats { damage: 380.0, radius: 1.25, pierce: 100.0, brute: 3.0, range: 5.4, ..s },
+            Carpet => Stats { damage: 105.0, radius: 0.9, count: 10, range: 5.2, ..s },
+            Sleepers => Stats { damage: 120.0, radius: 0.95, count: 6, range: 5.2, ..s },
+            Eruption => Stats { damage: 190.0, radius: 1.6, lasting: 170.0, range: 5.2, ..s },
+            Furnace => Stats { damage: 125.0, lasting: 55.0, range: 2.05, ..s },
+            Wildfire => Stats { damage: 135.0, lasting: 75.0, lasting_time: 4.0, range: 2.05, ..s },
+            TwinWalls => Stats { damage: 620.0, lasting: 190.0, range: 2.5, ..s },
+            BlueFlame => Stats { damage: 1100.0, lasting: 260.0, range: 2.3, ..s },
+            Dragon => Stats { damage: 290.0, lasting: 90.0, range: 3.4, ..s },
+            Hornets => Stats { damage: 66.0, count: 12, range: 4.7, ..s },
+            Barrage => Stats { damage: 105.0, radius: 0.95, rate: 2.6, count: 2, range: 4.6, ..s },
+            Cataclysm => Stats { damage: 1900.0, radius: 2.3, rate: 0.17, stun: 1.2, range: 5.2, ..s },
+            Headhunter => Stats { damage: 430.0, brute: 4.0, rate: 0.7, range: 5.6, ..s },
+            Hellfire => Stats { damage: 140.0, radius: 1.05, count: 4, lasting: 120.0, lasting_time: 4.0, range: 4.6, ..s },
+        }
+    }
+}
 
 /// What a tower of a certain level does. What doesn't apply is 0.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -463,6 +567,9 @@ pub struct Stats {
     pub brittle: f32,
     /// For the relay: how much more damage, range and speed its neighbours get.
     pub boost: [f32; 3],
+    /// How many times the harm it does to armour, alphas and bosses; 0 is as to all others.
+    pub brute: f32,
+    pub ending: Option<Ending>,
 }
 
 const NONE: Stats = Stats {
@@ -480,6 +587,8 @@ const NONE: Stats = Stats {
     lasting_time: 0.0,
     brittle: 0.0,
     boost: [0.0; 3],
+    brute: 0.0,
+    ending: None,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -499,6 +608,8 @@ pub struct TowerSpec {
     pub reach: Reach,
     /// The final forms: name, and what is special about it. The third has to be earned.
     pub forms: [(&'static str, &'static str); 3],
+    /// What each of them can end in; the third has a single ending.
+    pub ends: [&'static [Ending]; 3],
 }
 
 /// A range that covers any map.
@@ -521,6 +632,7 @@ impl Tower {
                     ("Ember Rounds", "Heavier shots that set targets on fire"),
                     ("Trident", "Shoots at three targets at once"),
                 ],
+                ends: [&[BulletStorm, Ricochet], &[WhiteHeat, PowderKeg], &[Hydra]],
             },
             TowerSpec {
                 id: "mortar",
@@ -534,6 +646,7 @@ impl Tower {
                     ("Cluster", "Five small bombs over a wide area"),
                     ("Magma Shell", "Leaves a lake of fire where it lands"),
                 ],
+                ends: [&[Earthshaker, BunkerBuster], &[Carpet, Sleepers], &[Eruption]],
             },
             TowerSpec {
                 id: "cryo",
@@ -547,6 +660,7 @@ impl Tower {
                     ("Long Winter", "Everything is slowed, wherever it is on the map"),
                     ("Blizzard", "The cold itself wounds everything around it"),
                 ],
+                ends: [&[], &[], &[]],
             },
             TowerSpec {
                 id: "flamer",
@@ -560,6 +674,7 @@ impl Tower {
                     ("Wall of Fire", "Keeps a wall of flames burning across their way"),
                     ("Inferno", "A longer, wider, hotter flame"),
                 ],
+                ends: [&[Furnace, Wildfire], &[TwinWalls, BlueFlame], &[Dragon]],
             },
             TowerSpec {
                 id: "flak",
@@ -573,6 +688,7 @@ impl Tower {
                     ("Wingbreaker", "Bursts slow flyers to a crawl"),
                     ("Low Fuse", "Shoots at the ground as well"),
                 ],
+                ends: [&[], &[], &[]],
             },
             TowerSpec {
                 id: "railgun",
@@ -586,6 +702,7 @@ impl Tower {
                     ("Twin Rails", "Fires twice as fast"),
                     ("Breaker", "Whoever is hit takes far more damage for a while"),
                 ],
+                ends: [&[], &[], &[]],
             },
             TowerSpec {
                 id: "tesla",
@@ -599,6 +716,7 @@ impl Tower {
                     ("Overload", "Stuns for much longer"),
                     ("Ion Storm", "Lightning that burns armour away"),
                 ],
+                ends: [&[], &[], &[]],
             },
             TowerSpec {
                 id: "rockets",
@@ -612,6 +730,7 @@ impl Tower {
                     ("Warhead", "One great rocket that stuns"),
                     ("Firestorm", "Rockets that set everything ablaze"),
                 ],
+                ends: [&[Hornets, Barrage], &[Cataclysm, Headhunter], &[Hellfire]],
             },
             TowerSpec {
                 id: "minelayer",
@@ -625,6 +744,7 @@ impl Tower {
                     ("Shock Mines", "Mines that stun, laid faster"),
                     ("Cryo Mines", "Mines that slow whoever they don't kill to a crawl"),
                 ],
+                ends: [&[], &[], &[]],
             },
             TowerSpec {
                 id: "laser",
@@ -638,6 +758,7 @@ impl Tower {
                     ("Focus", "Melts the strongest, given time"),
                     ("Reclaimer", "Whatever it kills gives twice the ember"),
                 ],
+                ends: [&[], &[], &[]],
             },
             TowerSpec {
                 id: "relay",
@@ -651,6 +772,7 @@ impl Tower {
                     ("Far Sight", "Far more range, and some damage"),
                     ("Condenser", "Gathers 35 ember with every wave"),
                 ],
+                ends: [&[], &[], &[]],
             },
             TowerSpec {
                 id: "toxin",
@@ -664,6 +786,7 @@ impl Tower {
                     ("Plague", "The poison lasts, and spreads when a victim dies"),
                     ("Nerve Gas", "Clouds in which everything crawls"),
                 ],
+                ends: [&[], &[], &[]],
             },
             TowerSpec {
                 id: "dronepad",
@@ -677,6 +800,7 @@ impl Tower {
                     ("Hunters", "Two heavy drones that pierce armour"),
                     ("Bombers", "Three drones that drop bombs into the crowd"),
                 ],
+                ends: [&[], &[], &[]],
             },
         ];
         &SPECS[self as usize]
@@ -688,21 +812,37 @@ impl Tower {
 
     /// What the step up to a level costs. Level 1 is building it.
     pub fn price(self, level: u8) -> u32 {
-        let times = [1.0, 0.8, 1.4, 2.6][level as usize - 1];
+        let times = [1.0, 0.8, 1.4, 2.6, 5.0][level as usize - 1];
         // to the next 5
         ((self.spec().cost as f32 * times / 5.0).round() * 5.0) as u32
     }
 
     /// Whom it can shoot at.
     pub fn reach(self, level: u8, form: u8) -> Reach {
-        if self == Self::Flak && level >= TOP && form == 2 { Reach::Both } else { self.spec().reach }
+        if self == Self::Flak && level >= TOP && path(form) == 2 { Reach::Both } else { self.spec().reach }
     }
 
-    /// `form` counts only at the top level.
+    /// The highest level it can have.
+    pub fn last(self) -> u8 {
+        if self.spec().ends[0].is_empty() { TOP } else { LAST }
+    }
+
+    pub fn ending(self, level: u8, form: u8) -> Option<Ending> {
+        let end = end(form).filter(|_| level >= LAST)?;
+        self.spec().ends[path(form) as usize].get(end as usize).copied()
+    }
+
+    /// `form` counts only from the level on at which there are paths.
     pub fn stats(self, level: u8, form: u8) -> Stats {
+        let s = self.until_then(level, form);
+        self.ending(level, form).map_or(s, |e| e.of(s))
+    }
+
+    /// The same without the last step.
+    fn until_then(self, level: u8, form: u8) -> Stats {
         let l = level as usize - 1;
         let by = |values: [f32; 3]| values[l.min(2)];
-        let top = (level >= TOP).then_some(form);
+        let top = (level >= TOP).then_some(path(form));
         match self {
             Self::Pulse => {
                 let s = Stats { damage: by([8.0, 14.5, 26.0]), rate: 2.5, range: by([2.4, 2.55, 2.7]), ..NONE };

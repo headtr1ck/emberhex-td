@@ -5,6 +5,19 @@ that of its release.
 
 ## Unreleased
 
+### New
+
+- **One more step for the first four towers.** Pulse gun, mortar, flamethrower and rockets end each of
+  their paths in one of two ways: twenty endings, each with a look, an effect and a trick of its own.
+
+### Changed
+
+- **Much harder from the fifth wave on.** The first three levels stay gentle.
+
+### Fixed
+
+- Creatures come out of the mouth of their cave, and no longer out of the ground a hex further on.
+
 ## 0.1.9 - 2026-12-31
 
 ### New

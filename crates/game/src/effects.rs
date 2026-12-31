@@ -15,6 +15,8 @@ pub fn rgb(r: f32, g: f32, b: f32) -> LinearRgba {
 
 pub const CYAN: LinearRgba = LinearRgba::rgb(0.1, 0.75, 1.0);
 pub const EMBER: LinearRgba = LinearRgba::rgb(1.0, 0.28, 0.04);
+/// Fire so hot that it is blue.
+pub const BLUE: LinearRgba = LinearRgba::rgb(0.10, 0.40, 1.0);
 pub const FIRE: LinearRgba = LinearRgba::rgb(1.0, 0.30, 0.03);
 /// The surge: the yellow of lightning, not the orange of theirs.
 pub const SURGE: LinearRgba = LinearRgba::rgb(1.0, 0.78, 0.22);
@@ -332,6 +334,15 @@ impl Effects {
 
     /// A small fire that stands on the ground and licks up.
     pub fn lick(&mut self, at: Vec3, size: f32) {
+        self.tongue(at, size, rgb(1.9, 1.4, 1.2));
+    }
+
+    /// The same of a flame so hot that it is blue.
+    pub fn blue_lick(&mut self, at: Vec3, size: f32) {
+        self.tongue(at, size, rgb(0.35, 1.0, 8.0));
+    }
+
+    fn tongue(&mut self, at: Vec3, size: f32, colour: LinearRgba) {
         let (turn, life) = ((self.chance() - 0.5) * 0.7, self.between(0.45, 0.8));
         let (up, which) = (self.between(0.35, 0.75), (self.chance() * 2.0) as u32);
         self.bit(Bit {
@@ -339,7 +350,7 @@ impl Effects {
             speed: Vec3::Y * up,
             life,
             size: (size * 0.75, size * 0.5),
-            colour: rgb(1.9, 1.4, 1.2).with_alpha(0.8),
+            colour: colour.with_alpha(0.8),
             look: Look::Blaze,
             turn,
             streak: size * 0.55,
@@ -358,7 +369,7 @@ impl Effects {
     }
 
     /// The breath of a flamethrower: `way` is as long as it reaches, `wide` how far it spreads there.
-    pub fn breath(&mut self, from: Vec3, way: Vec3, wide: f32, n: u32) {
+    pub fn breath(&mut self, from: Vec3, way: Vec3, wide: f32, n: u32, blue: bool) {
         let far = way.length();
         let ahead = way.normalize_or_zero();
         for _ in 0..n {
@@ -376,7 +387,7 @@ impl Effects {
                 fall: -1.1,
                 life,
                 size: (0.05, big),
-                colour: rgb(2.4, 1.7, 1.4).with_alpha(0.72),
+                colour: if blue { rgb(0.5, 1.3, 9.0) } else { rgb(2.4, 1.7, 1.4) }.with_alpha(0.72),
                 look: Look::Blaze,
                 turn,
                 spin,

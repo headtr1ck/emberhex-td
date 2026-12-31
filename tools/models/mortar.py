@@ -1,6 +1,7 @@
 """The mortar: a short, fat tube that points up, with its shells standing ready beside it.
 
-One slim tube, then a fat one, then two; at last a siege gun, a star of five tubes, or a crucible."""
+One slim tube, then a fat one, then two; then a siege gun, a star of five tubes, or a crucible; and in the
+end what each of those becomes."""
 import sys
 from pathlib import Path
 
@@ -8,6 +9,18 @@ sys.path.insert(0, str(Path(__file__).parent))
 from machines import *
 
 STUFF["lava"] = ((1.0, 0.11, 0.002), 0.0, 0.4, 0.45)
+STUFF["iron"] = ((0.125, 0.140, 0.180), 0.4, 0.42, 0)
+STUFF["basalt"] = ((0.075, 0.058, 0.062), 0.0, 0.85, 0)
+
+
+def path(p, parent):
+    """The parent of what a machine only has at level 4 in path p, as an ending replaces it."""
+    return pivot(f"{parent.name}_path_{p}", (0, 0, 0), parent)
+
+
+def ending(p, e, parent=None):
+    """The parent of what a machine only has at level 5, in ending e of path p."""
+    return pivot(f"{parent.name}_end_{p}_{e}" if parent else f"end_{p}_{e}", (0, 0, 0), parent)
 
 
 def shell(parent, at, k=1.0):
@@ -124,6 +137,7 @@ def build():
     on = form(0, head)
     add(plate([(-0.36, -0.30), (-0.26, -0.40), (0.26, -0.40), (0.36, -0.30), (0.36, 0.13), (0.26, 0.24), (-0.26, 0.24), (-0.36, 0.13)], 0.035), "hull", on, bevel=0.008, matrix=move(0, 0, 0.012))
     cheeks(on, 0.270, 1.15, "pale")
+    on = path(0, head)
     rams(on, 0.17, 0.33)
     for x in (-0.15, 0.13):
         add(profile([(-0.42, 0.04), (-0.23, 0.04), (-0.23, 0.10), (-0.27, 0.075), (-0.38, 0.075), (-0.42, 0.11)], 0.035), "dark", on, bevel=0.005, matrix=move(x))
@@ -132,7 +146,7 @@ def build():
     add(lathe([(0.05, 0.091), (0.075, 0.091)], 24), "copper", on, smooth="round", matrix=giant)
     add(lathe([(0.30, 0.089), (0.33, 0.089)], 24), "black", on, smooth="round", matrix=giant)
     add(lathe([(0.33, 0.088), (0.42, 0.070), (0.50, 0.038), (0.54, 0.010)], 24), "yellow", on, smooth="round", matrix=giant)
-    on = form(0, barrels)
+    on = path(0, barrels)
     at = tilt(-7) @ move(0, -0.02, 0)
     add(lathe([(-0.16, 0.08), (-0.14, 0.15), (-0.08, 0.195), (0.10, 0.200), (0.12, 0.180)], 36), "dark", on, smooth="round", matrix=at)
     add(lathe([(0.12, 0.172), (0.36, 0.160), (0.38, 0.150)], 36), "hull", on, smooth="round", matrix=at)
@@ -152,7 +166,7 @@ def build():
     on = form(1, head)
     add(rings([(0.03, 0.27), (0.07, 0.25), (0.11, 0.16)], 10), "pale", on, bevel=0.006)
     add(band(0.232, 0.205, 0.075, 0.092, 32), "cyan", on, smooth="round")
-    on = form(1, barrels)
+    on = path(1, barrels)
     add(ball(0.165, detail=(20, 12)), "dark", on, smooth=True, matrix=upright)
     add(rings([(0.15, 0.10), (0.185, 0.085), (0.195, 0.05)], 10), "pale", on, bevel=0.005, matrix=upright)
     add(rings([(0.19, 0.040), (0.205, 0.036)], 10), "cyan", on, matrix=upright)
@@ -166,7 +180,7 @@ def build():
         pivot(f"form_1_muzzle_{i}", at @ Vector((0, 0.46, 0)), on)
 
     # ── form 2, Magma Shell: a crucible full of glowing rock ──
-    on = form(2, head)
+    on = path(2, head)
     cheeks(on, 0.275, 1.1, "pale")
     for x in (-1, 1):  # what feeds it
         at = move(x * 0.170, -0.315, 0.03)
@@ -175,7 +189,7 @@ def build():
         for turn in around(6, 30):
             add(box((0.016, 0.014, 0.12), (0, 0.089, 0.112)), "dark", on, matrix=at @ turn)
         add(cable([(x * 0.170, -0.315, 0.27), (x * 0.170, -0.30, 0.33), (x * 0.150, -0.22, 0.34), (x * 0.12, -0.12, 0.26)], 0.024, 10, 5), "copper", on, smooth=True)
-    on = form(2, barrels)
+    on = path(2, barrels)
     at = upright @ tilt(-8)
     add(rings([(-0.14, 0.10), (-0.10, 0.17), (0.0, 0.225), (0.10, 0.235), (0.18, 0.21), (0.21, 0.20)], 28), "dark", on, smooth="round", matrix=at)
     for turn in around(8, 22.5):  # glowing cracks between its ribs
@@ -194,6 +208,172 @@ def build():
     for a, long, wide in ((-140, 0.20, 0.080), (-95, 0.11, 0.050), (60, 0.19, 0.080)):  # running over
         add(profile([(0.19, 0.230), (0.20, 0.312), (0.262, 0.312), (0.288, 0.290), (0.286, 0.280 - long), (0.262, 0.270 - long), (0.262, 0.290)], wide, lambda y, z: 1.0 if z > 0.2 else 0.6), "lava", on, matrix=at @ spin_z(a))
     pivot("form_2_muzzle_0", at @ Vector((0, 0, 0.32)), on)
+
+    earthshaker(ending(0, 0), ending(0, 0, head), ending(0, 0, barrels))
+    bunker_buster(ending(0, 1, head), ending(0, 1, barrels))
+    carpet(ending(1, 0, head), ending(1, 0, barrels), upright)
+    sleepers(ending(1, 1, head), ending(1, 1, barrels), upright)
+    eruption(ending(2, 0, head), ending(2, 0, barrels), upright)
+
+
+# ── the endings ──
+def earthshaker(foot, head, barrels):
+    """The widest mouth of all: an eight-sided anvil of a muzzle on four great dampers, and feet that hold it down."""
+    for turn in around(4, 45):
+        add(profile([(0.27, 0.02), (0.50, 0.0), (0.50, 0.075), (0.44, 0.150), (0.33, 0.190), (0.27, 0.190)], 0.215), "pale", foot, bevel=0.012, matrix=turn)
+        add(box((0.120, 0.020, 0.020), (0, 0.468, 0.122)), "cyan", foot, matrix=turn)
+    for turn in around(4, 45):
+        add(between((0, 0.315, 0.02), (0, 0.300, 0.24), 0.058, 0.058, 14), "dark", head, smooth="round", matrix=turn)
+        add(between((0, 0.300, 0.22), (0, 0.285, 0.44), 0.034, 0.034, 12), "steel", head, smooth="round", matrix=turn)
+    at = tilt(9)
+    eight = math.pi / 8
+    add(lathe([(-0.15, 0.10), (-0.12, 0.19), (0.05, 0.215), (0.12, 0.20)], 28), "dark", barrels, smooth="round", matrix=at)
+    for k in range(3):  # it is built up in steps, each wider than the last
+        add(lathe([(0.10 + k * 0.065, 0.20 + k * 0.045), (0.150 + k * 0.065, 0.215 + k * 0.045)], 28), "hull", barrels, smooth="round", matrix=at)
+        add(lathe([(0.150 + k * 0.065, 0.205 + k * 0.045), (0.166 + k * 0.065, 0.205 + k * 0.045)], 28), "cyan", barrels, smooth="round", matrix=at)
+    top = at @ tilt(-90)
+    add(band(0.395, 0.245, 0.29, 0.44, 8, eight), "pale", barrels, bevel=0.018, matrix=top)
+    add(band(0.300, 0.262, 0.43, 0.449, 32), "cyan", barrels, matrix=top)
+    add(band(0.260, 0.200, 0.30, 0.462, 32), "dark", barrels, bevel=0.006, matrix=top)
+    add(lathe([(0.27, 0.205), (0.32, 0.205)], 28), "black", barrels, matrix=at)
+    for turn in around(8, 0):
+        add(box((0.130, 0.080, 0.085), (0, 0.362, 0.365)), "hull", barrels, bevel=0.010, matrix=top @ turn)
+    pivot("end_0_0_muzzle_0", at @ Vector((0, 0.46, 0)), barrels)
+
+
+def thread(low, high, r1, r2, turns, wide, deep):
+    """The ridge of a screw that winds up a cone along +y."""
+    bm = bmesh.new()
+    loops, n = [], round(turns * 14)
+    for i in range(n + 1):
+        t = i / n
+        a, y, r = 2 * math.pi * turns * t, low + (high - low) * t, r1 + (r2 - r1) * t
+        k = 1 - 0.55 * t
+        loops.append([bm.verts.new((q * math.cos(a), y + d, q * math.sin(a))) for q, d in ((r - 0.004, -wide * k), (r + deep * k, 0), (r - 0.004, wide * k))])
+    for a, b in zip(loops, loops[1:]):
+        for i in range(3):
+            bm.faces.new((a[i], b[i], b[(i + 1) % 3], a[(i + 1) % 3]))
+    bm.faces.new(loops[0])
+    bm.faces.new(loops[-1])
+    return bm
+
+
+def penetrator(parent, at, k=1.0):
+    """A long bomb with a drill for a nose, standing along +y."""
+    at = at @ Matrix.Scale(k, 4)
+    add(lathe([(-0.06, 0.060), (0.0, 0.105), (0.36, 0.110), (0.38, 0.150), (0.42, 0.158), (0.44, 0.140)], 20), "steel", parent, smooth="round", matrix=at)
+    add(lathe([(0.10, 0.114), (0.15, 0.114)], 20), "copper", parent, smooth="round", matrix=at)
+    add(lathe([(0.43, 0.138), (0.80, 0.012)], 18), "dark", parent, smooth="round", matrix=at)
+    add(thread(0.455, 0.775, 0.130, 0.020, 3.6, 0.034, 0.034), "yellow", parent, matrix=at)
+
+
+def bunker_buster(head, barrels):
+    """A penetrator as tall as the tower, with a drill for a nose, on an open launcher; two more stand ready."""
+    at = tilt(-14) @ move(0, -0.13, 0)
+    penetrator(barrels, at @ move(0, 0.10, 0), 1.16)
+    add(lathe([(-0.10, 0.10), (-0.06, 0.18), (0.10, 0.195), (0.12, 0.175)], 28), "dark", barrels, smooth="round", matrix=at)
+    for a in (45, 135, 225, 315):  # rails
+        add(profile([(0.02, 0.150), (0.46, 0.150), (0.54, 0.185), (0.50, 0.235), (0.06, 0.235), (0.02, 0.20)], 0.062), "pale", barrels, bevel=0.008, matrix=at @ roll(a))
+    ring = at @ tilt(-90)
+    add(band(0.222, 0.180, 0.25, 0.31, 28), "hull", barrels, bevel=0.006, matrix=ring)
+    add(band(0.227, 0.215, 0.27, 0.29, 28), "cyan", barrels, matrix=ring)
+    for x in (-1, 1):
+        add(rings([(0.0, 0.105), (0.10, 0.105), (0.12, 0.090)], 12), "dark", head, bevel=0.005, matrix=move(x * 0.255, -0.265, 0.03))
+        penetrator(head, move(x * 0.255, -0.265, 0.09) @ tilt(90), 0.60)
+    pivot("end_0_1_muzzle_0", at @ Vector((0, 0.98, 0)), barrels)
+
+
+def carpet(head, barrels, upright):
+    """Two long rows of tubes, one behind the other, each aimed a little further than the last."""
+    side = [(-0.47, 0.05), (-0.40, 0.02), (0.38, 0.02), (0.47, 0.07), (0.44, 0.13), (-0.38, 0.24), (-0.47, 0.22)]
+    for x in (-1, 1):
+        add(profile(side, 0.050), "pale", head, bevel=0.008, matrix=move(x * 0.245))
+        add(profile([(-0.40, 0.135), (0.36, 0.070), (0.36, 0.090), (-0.40, 0.160)], 0.058), "cyan", head, matrix=move(x * 0.245))
+    add(profile([(-0.45, 0.04), (0.43, 0.04), (0.43, 0.09), (-0.45, 0.17)], 0.45), "dark", head, bevel=0.006)
+    for row in range(4):
+        for i, x in enumerate((-0.118, 0.118)):
+            at = upright @ move(x, 0.250 - row * 0.195, -0.115 + row * 0.028) @ tilt(46 + row * 12)
+            add(lathe([(-0.02, 0.080), (0.02, 0.100), (0.13, 0.100), (0.14, 0.088)], 16), "dark", barrels, smooth="round", matrix=at)
+            add(lathe([(0.13, 0.086), (0.27, 0.086), (0.28, 0.104), (0.335, 0.106), (0.335, 0.080), (0.28, 0.078)], 18), "pale", barrels, smooth="round", matrix=at)
+            add(lathe([(0.175, 0.0885), (0.200, 0.0885)], 18), "cyan", barrels, smooth="round", matrix=at)
+            add(lathe([(0.29, 0.077), (0.318, 0.079)], 18), "black", barrels, smooth="round", matrix=at)
+            add(lathe([(0.30, 0.064), (0.335, 0.062), (0.375, 0.044), (0.405, 0.012)], 14), "yellow", barrels, smooth="round", matrix=at)
+            pivot(f"end_1_0_muzzle_{row * 2 + i}", at @ Vector((0, 0.36, 0)), barrels)
+
+
+def horned(parent, at, r):
+    """A mine as large as a shell: a black ball with red horns all over it, and a lit seam."""
+    add(ball(r, detail=(16, 10)), "iron", parent, smooth=True, matrix=at)
+    add(rings([(-0.13 * r, r * 1.025), (0.13 * r, r * 1.025)], 16), "cyan", parent, smooth="round", matrix=at)
+    for high, n, start in ((90, 1, 0), (38, 5, 0), (-14, 5, 36)):
+        for turn in around(n, start):
+            horn = at @ turn @ tilt(high)
+            add(lathe([(r * 0.92, r * 0.30), (r * 1.12, r * 0.25)], 7), "steel", parent, smooth="round", matrix=horn)
+            add(lathe([(r * 1.10, r * 0.23), (r * 1.48, r * 0.07)], 7), "red", parent, smooth="round", matrix=horn)
+
+
+def sleepers(head, barrels, upright):
+    """A wide tube with a horned mine in its mouth, and four more waiting round it."""
+    for turn in around(4, 45):
+        at = turn @ move(0, 0.300, 0.05)
+        add(rings([(0.0, 0.095), (0.05, 0.120), (0.085, 0.128), (0.085, 0.105)], 14), "pale", head, smooth="round", matrix=at)
+        horned(head, at @ move(0, 0, 0.150), 0.118)
+    add(rings([(-0.20, 0.13), (-0.08, 0.15), (0.12, 0.13)], 20), "dark", barrels, smooth="round", matrix=upright)
+    add(rings([(0.12, 0.125), (0.20, 0.180), (0.28, 0.190), (0.28, 0.150), (0.20, 0.12)], 24), "pale", barrels, smooth="round", matrix=upright)
+    add(rings([(0.045, 0.146), (0.075, 0.143)], 20), "cyan", barrels, smooth="round", matrix=upright)
+    horned(barrels, upright @ move(0, 0, 0.345), 0.158)
+    pivot("end_1_1_muzzle_0", upright @ Vector((0, 0, 0.50)), barrels)
+
+
+def crag(sections, sides, seed, top=0.0):
+    """A rough cone through (z, radius) sections; `top` is how ragged its last edge is."""
+    bm = bmesh.new()
+    loops = []
+    for j, (z, r) in enumerate(sections):
+        last = j == len(sections) - 1
+        loop = []
+        for i in range(sides):
+            a = 2 * math.pi * (i + 0.5 * (j % 2)) / sides
+            n = noise.noise(Vector((3 * math.cos(a) + seed, 3 * math.sin(a), j * 1.7)))
+            loop.append(bm.verts.new((r * (1 + 0.16 * n) * math.cos(a), r * (1 + 0.16 * n) * math.sin(a), z + (top * (0.5 * (-1) ** i + 1.2 * n) if last else 0))))
+        loops.append(loop)
+    for j, (a, b) in enumerate(zip(loops, loops[1:])):
+        for i in range(sides):
+            k = (i + 1) % sides
+            if j % 2:
+                bm.faces.new((a[i], a[k], b[k]))
+                bm.faces.new((a[i], b[k], b[i]))
+            else:
+                bm.faces.new((a[i], a[k], b[i]))
+                bm.faces.new((a[k], b[k], b[i]))
+    bm.faces.new(reversed(loops[0]))
+    bm.faces.new(loops[-1])
+    return bm
+
+
+def eruption(head, barrels, upright):
+    """A volcano in a steel basin: a lake of lava in its top, and one all round its foot."""
+    add(band(0.475, 0.415, 0.0, 0.115, 12, math.pi / 12), "pale", head, bevel=0.012)
+    add(rings([(0.02, 0.42), (0.075, 0.42)], 24), "lava", head)
+    for turn in around(6, 30):
+        add(box((0.12, 0.080, 0.14), (0, 0.440, 0.065)), "dark", head, bevel=0.010, matrix=turn)
+        add(box((0.070, 0.030, 0.010), (0, 0.440, 0.138)), "cyan", head, matrix=turn)
+    add(crag([(-0.14, 0.365), (-0.05, 0.325), (0.06, 0.285), (0.17, 0.262)], 16, 4.2), "basalt", barrels, matrix=upright)
+    # rocks stand on its rim, and where there are none it runs over
+    streams = ((25, 0.13), (118, 0.09), (190, 0.14), (285, 0.11))
+    for i, (a, k) in enumerate(((-32, 1.25), (-5, 0.7), (58, 1.0), (84, 1.45), (150, 1.35), (222, 0.8), (248, 1.5), (318, 0.9))):
+        add(crag([(-0.13, 0.090 * k**0.4), (0.0, 0.080 * k**0.5), (0.10 * k, 0.030)], 6, i * 2.3), "basalt", barrels, matrix=upright @ spin_z(a) @ move(0, 0.268, 0.165) @ tilt(6))
+    add(rings([(0.16, 0.245), (0.205, 0.235)], 24), "lava", barrels, matrix=upright)
+    add(rings([(0.200, 0.150), (0.212, 0.140)], 14), "amber", barrels, matrix=upright)
+    for a, wide in streams:  # down to the lake below
+        add(profile([(0.18, 0.18), (0.20, 0.228), (0.275, 0.218), (0.315, 0.06), (0.350, -0.03), (0.400, -0.070), (0.400, -0.095), (0.25, -0.095)], wide, lambda y, z: 1.0 if z > 0 else 1.5), "lava", barrels, matrix=upright @ spin_z(a))
+        add(profile([(0.14, 0.20), (0.14, 0.236), (0.281, 0.225), (0.322, 0.06), (0.356, -0.03), (0.30, -0.03)], wide * 0.42), "amber", barrels, matrix=upright @ spin_z(a))
+    # the fountain
+    for x, y, high, r in ((0.0, 0.0, 0.36, 0.080), (0.075, 0.035, 0.23, 0.050), (-0.070, 0.045, 0.27, 0.052), (0.01, -0.080, 0.20, 0.050)):
+        add(crystal(r, 0.02, high, 7), "gold" if high > 0.3 else "flame", barrels, smooth=True, matrix=upright @ move(x, y, 0.20) @ roll(x * 160) @ tilt(-y * 160))
+    for x, y, z, r in ((0.13, 0.06, 0.46, 0.030), (-0.12, 0.09, 0.50, 0.026), (0.05, -0.12, 0.44, 0.024), (-0.09, -0.07, 0.40, 0.020)):
+        add(ball(r, (x, y, z), (8, 6)), "amber", barrels, smooth=True, matrix=upright)
+    pivot("end_2_0_muzzle_0", upright @ Vector((0, 0, 0.45)), barrels)
 
 
 if __name__ == "__main__":

@@ -4,18 +4,21 @@
 //! moves always give the same game: write them into a file, look how far you get, and add more.
 //!
 //!   build pulse 4 2     a tower on column 4, row 2       aim 3 strongest   (first last strongest closest)
-//!   better 3 [form]     raise tower 3; form 0, 1 (or 2)  power lance 4 5   (lance stasis surge aegis)
+//!   better 3 [form]     raise tower 3 (see below)        power lance 4 5   (lance stasis surge aegis)
 //!   sell 3              sell tower 3                     call              send the next wave now
 //!   wait 5              let 5 seconds go by              next              until the next wave begins
 //!   map                 draw the field                   waves             who is still to come
 //!   towers              what stands, and what it did     shop              all prices
+//!
+//! `better` takes a second number on two steps: to level 4 it is the path (0, 1, or 2 if there is mastery),
+//! to level 5, for the towers that have one, the ending of that path (0 or 1).
 //!
 //! Options: `mastery=N` (0 to 5, all towers), `research=N` (0 to 5, all), `powers=N` (0 to 4).
 
 use std::io::BufRead;
 
 use game3_sim::hex::Hex;
-use game3_sim::kinds::{TOP, TOWERS, Tower};
+use game3_sim::kinds::{TOWERS, Tower};
 use game3_sim::levels::{LEVELS, setup, unlocked};
 use game3_sim::map::{COLS, Cell, ROWS};
 use game3_sim::perks::Perks;
@@ -169,7 +172,8 @@ fn main() {
             "waves" => waves(&sim),
             "towers" => {
                 for t in &sim.towers {
-                    let next = if t.level < TOP { format!("next step {}", sim.price(t.kind, t.level + 1)) } else { "at the top".into() };
+                    let next =
+                        if t.level < t.kind.last() { format!("next step {}", sim.price(t.kind, t.level + 1)) } else { "at the top".into() };
                     println!(
                         "  {:3} {} at {} {}, level {}, dealt {:.0}, killed {}, {next}",
                         t.id,
@@ -185,15 +189,19 @@ fn main() {
             "shop" => {
                 for t in TOWERS.into_iter().filter(|t| unlocked(*t, level)) {
                     let s = t.spec();
-                    let steps: Vec<String> = (1..=TOP).map(|n| sim.price(t, n).to_string()).collect();
+                    let steps: Vec<String> = (1..=t.last()).map(|n| sim.price(t, n).to_string()).collect();
                     println!(
-                        "  {:9} {} Range {:.1}. {} | forms: {}",
+                        "  {:9} {} Range {:.1}. {} | paths: {}",
                         s.id,
                         s.about,
                         t.stats(1, 0).range,
                         steps.join(" > "),
                         s.forms.map(|f| f.0).join(" / ")
                     );
+                    for (path, ends) in s.forms.iter().zip(s.ends).filter(|(_, e)| !e.is_empty()) {
+                        let ends: Vec<String> = ends.iter().map(|e| format!("{}: {}", e.told().0, e.told().1)).collect();
+                        println!("              {} ({}) ends in {}", path.0, path.1, ends.join(" / "));
+                    }
                 }
             }
             _ => println!("  what is `{line}`?"),

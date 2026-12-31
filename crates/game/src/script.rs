@@ -11,7 +11,8 @@ use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::window::{PrimaryWindow, WindowEvent};
 use game3_sim::bot::Bot;
 use game3_sim::hex::Hex;
-use game3_sim::kinds::{ENEMIES, Enemy, HARMS, Tower};
+use game3_sim::kinds::{ENEMIES, Enemy, HARMS, Tower, choice};
+use game3_sim::perks::THIRD;
 use game3_sim::sim::{Group, Wave};
 use game3_sim::strengths::ADVISED;
 
@@ -122,9 +123,12 @@ fn play(
                 && let Some(kind) = Tower::from_id(words[1])
             {
                 b.sim.ember += 3000;
+                // (or the third path would be closed)
+                let known = &mut b.sim.setup.perks.mastery[kind as usize];
+                *known = (*known).max(THIRD);
                 if let Ok(id) = b.sim.build(kind, Hex::new(number(2) as i32, number(3) as i32)) {
-                    for _ in 1..number(4) as u32 {
-                        let _ = b.sim.better(id, number(5) as u8);
+                    for level in 2..=number(4) as u8 {
+                        let _ = b.sim.better(id, choice(level, number(5) as u8));
                     }
                 }
             }

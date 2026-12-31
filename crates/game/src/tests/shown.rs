@@ -2,15 +2,17 @@
 
 use bevy::prelude::*;
 use bevy::world_serialization::WorldAssetRoot;
-use game3_sim::kinds::{ENEMIES, Enemy, HARMS, Harm, TOP, TOWERS, Tower};
+use game3_sim::kinds::{ENEMIES, Enemy, HARMS, Harm, LAST, TOP, TOWERS, Tower, ending};
 use game3_sim::perks::MASTERY;
 
 use super::field::*;
 use super::game::*;
 use crate::battle::Battle;
+use crate::board::world;
 use crate::canvas::Shown;
 use crate::save::Progress;
 use crate::sound::Sounds;
+use crate::view::CreatureView;
 
 /// How many corners all that glows has now.
 fn lights(g: &mut Game) -> usize {
@@ -31,7 +33,8 @@ fn all_fire(level: usize, step: u8, form: u8) -> Game {
     at_level(&mut g, level, &[Tower::Pulse]);
     g.change::<Battle>().sim.setup.perks.mastery = [MASTERY; 13];
     let dark = lights(&mut g);
-    build_along(&mut g, &TOWERS, step, form);
+    let kinds: Vec<Tower> = TOWERS.into_iter().filter(|t| step <= t.last()).collect();
+    build_along(&mut g, &kinds, step, form);
     g.change::<Battle>().speed = 3;
     send(&mut g, &[(Enemy::Crawler, 30), (Enemy::Spore, 30), (Enemy::Shellback, 10)]);
     // (these two harm nobody, or only in one form)
@@ -48,7 +51,7 @@ fn all_fire(level: usize, step: u8, form: u8) -> Game {
         }
     }
     assert_eq!(idle(&g), vec![], "in form {form} of level {step}");
-    assert!(slowed);
+    assert!(slowed || step == LAST);
     assert!(lights(&mut g) > dark * 2, "nothing glows");
     g
 }
@@ -84,6 +87,19 @@ fn every_tower_fires_in_its_third_form() {
     g.change::<Battle>().sim.sell(first);
     g.frames(3);
     assert_eq!(models(&mut g), stood - 1);
+}
+
+#[test]
+fn every_ending_fires_and_looks_like_itself() {
+    for (path, end) in [(0, 0), (0, 1), (1, 0), (1, 1), (2, 0)] {
+        let mut g = all_fire(0, LAST, ending(path, end));
+        let own = format!("end_{path}_{end}");
+        let world = g.app.world_mut();
+        let seen = |n: &Name, v: &Visibility, what: &str| n.contains(what) && !n.ends_with("_mesh") && *v != Visibility::Hidden;
+        let parts: Vec<(Name, Visibility)> = world.query::<(&Name, &Visibility)>().iter(world).map(|(n, v)| (n.clone(), *v)).collect();
+        assert!(parts.iter().any(|(n, v)| seen(n, v, &format!("head_{own}")) || seen(n, v, &format!("barrels_{own}"))), "{own}");
+        assert!(!parts.iter().any(|(n, v)| seen(n, v, "head_path_") || seen(n, v, "barrels_path_")), "{own}");
+    }
 }
 
 #[test]
@@ -229,4 +245,28 @@ fn a_great_fight_does_not_grow_without_end() {
     }
     g.seconds(1.5);
     assert!(lights(&mut g) < 200_000);
+}
+
+#[test]
+fn creatures_are_out_of_the_ground_when_they_reach_the_entrance() {
+    let mut g = Game::with(&veteran(3));
+    at_level(&mut g, 0, &[Tower::Pulse]);
+    send(&mut g, &[(Enemy::Crawler, 1)]);
+    let door = {
+        let map = &g.get::<Battle>().sim.setup.map;
+        world(map.entrances[0].centre(), 0.0)
+    };
+    let (mut below, mut near) = (0.0f32, 0);
+    for _ in 0..90 {
+        g.frames(1);
+        let all = g.app.world_mut();
+        for (_, at) in all.query::<(&CreatureView, &Transform)>().iter(all) {
+            below = below.min(at.translation.y);
+            if at.translation.with_y(0.0).distance(door) < 0.25 {
+                near += 1;
+                assert!(at.translation.y > -0.2, "it still is in the ground: {}", at.translation.y);
+            }
+        }
+    }
+    assert!(below < -0.5 && near > 0, "it came from below ({below}), and by the entrance ({near})");
 }

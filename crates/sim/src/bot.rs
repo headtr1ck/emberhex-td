@@ -4,7 +4,7 @@
 //! further than that, never calls a wave early and never sells: a decent player, not a clever one.
 
 use crate::hex::{Hex, Pos};
-use crate::kinds::{Enemy, Harm, Reach, Stats, TOP, Tower};
+use crate::kinds::{Ending, Enemy, Harm, LAST, Reach, Stats, TOP, Tower, ending, path};
 use crate::map::{Cell, Field, hex_of};
 use crate::sim::{Phase, Setup, Sim, boosted, growth_of, relays};
 
@@ -17,6 +17,8 @@ pub struct Bot {
     pub spent: std::collections::HashMap<Tower, u32>,
     /// It has no more towers than this.
     pub few: usize,
+    /// In which wave and with how many towers it began to save up, and for what price.
+    pub saving: Option<(usize, usize, u32)>,
 }
 
 enum Buy {
@@ -60,14 +62,29 @@ fn harm(kind: Tower, s: &Stats, form: Option<u8>, t: &Threat, crowd: f32) -> f32
     let spec = t.enemy.spec();
     let armour = spec.armour * t.more.powf(0.4);
     let takes = t.enemy.takes(kind.spec().harm);
-    let shot = |d: f32| (d - (armour - s.pierce).max(0.0)).max(d * 0.15);
     let blast = |d: f32| (d - armour * 0.5).max(d * 0.3);
     let health = spec.health * t.more;
     // what goes beyond the health of a small creature is wasted
     let useful = |d: f32| d.min(health * 1.05);
     let near = |radius: f32| (1.0 + crowd * 1.5 * radius).min(t.count).min(9.0);
     let fire = t.enemy.takes(Harm::Fire);
+    // what an ending adds that its numbers don't say
+    let more = match s.ending {
+        Some(Ending::BulletStorm) => 2.1,
+        Some(Ending::Ricochet) => 1.0 + 0.75 * (near(1.6) - 1.0).min(1.7),
+        Some(Ending::PowderKeg) => 1.0 + 0.10 * (near(1.15) - 1.0),
+        Some(Ending::Carpet) => 1.5,
+        Some(Ending::Sleepers) => 1.35,
+        Some(Ending::Furnace) => (1.0 + 0.12 * (near(s.range * 0.7) - 1.0)).min(2.8),
+        Some(Ending::Wildfire) => 1.25,
+        Some(Ending::TwinWalls) => 1.8,
+        Some(Ending::BunkerBuster | Ending::Headhunter) if spec.boss || spec.armour >= 9.0 => s.brute,
+        _ => 1.0,
+    };
+    let armour = if matches!(s.ending, Some(Ending::WhiteHeat | Ending::BlueFlame)) { 0.0 } else { armour };
+    let shot = |d: f32| (d - (armour - s.pierce).max(0.0)).max(d * 0.15);
     takes
+        * more
         * match kind {
             Tower::Pulse => useful(shot(s.damage)) * s.rate * (s.count as f32).min(t.count) + s.lasting * 0.6 * fire,
             Tower::Mortar => {
@@ -121,7 +138,7 @@ const FIT: [[f32; 3]; 13] = [
 fn fit(kind: Tower, level: u8) -> f32 {
     FIT[kind as usize][match level {
         1 => 0,
-        TOP => 2,
+        TOP.. => 2,
         _ => 1,
     }]
 }
@@ -142,7 +159,7 @@ fn value(sim: &Sim, towers: &[Plan], ways: &Ways, threats: &[Threat]) -> f32 {
         .map(|(kind, level, form, hex)| {
             let mut s = boosted(*kind, *level, *form, *hex, &boosts, &sim.setup.perks);
             s.boost[0] = fit(*kind, *level);
-            (*kind, s, (*level == TOP).then_some(*form), hex.centre())
+            (*kind, s, (*level >= TOP).then_some(path(*form)), hex.centre())
         })
         .collect();
     let inside = |at: Pos, s: &Stats, p: &Pos| {
@@ -229,7 +246,7 @@ fn value(sim: &Sim, towers: &[Plan], ways: &Ways, threats: &[Threat]) -> f32 {
 
 impl Bot {
     pub fn new(allowed: &[Tower]) -> Self {
-        Self { allowed: allowed.to_vec(), spent: Default::default(), few: usize::MAX }
+        Self { allowed: allowed.to_vec(), spent: Default::default(), few: usize::MAX, saving: None }
     }
 
     fn threats(sim: &Sim) -> Vec<Threat> {
@@ -278,6 +295,10 @@ impl Bot {
 
     /// Buys something, or decides to save up. True if it bought.
     pub fn act(&mut self, sim: &mut Sim) -> bool {
+        // nothing new to think about before there is enough
+        if self.saving.is_some_and(|(wave, towers, price)| (wave, towers) == (sim.wave, sim.towers.len()) && sim.ember < price) {
+            return false;
+        }
         let threats = Self::threats(sim);
         if threats.is_empty() {
             return false;
@@ -294,13 +315,18 @@ impl Bot {
             }
         };
         for (i, t) in sim.towers.iter().enumerate() {
-            if t.level < TOP {
+            if t.level < t.kind.last() {
                 let price = sim.price(t.kind, t.level + 1);
-                for form in 0..if t.level + 1 == TOP { sim.setup.perks.forms(t.kind) } else { 1 } {
+                let ways = match t.level + 1 {
+                    TOP => sim.setup.perks.forms(t.kind),
+                    LAST => t.kind.spec().ends[path(t.form) as usize].len() as u8,
+                    _ => 1,
+                };
+                for which in 0..ways {
                     let mut then = now.clone();
                     then[i].1 += 1;
-                    then[i].2 = form;
-                    consider(value(sim, &then, &here, &threats) - base, price, Buy::Better(t.id, form));
+                    then[i].2 = if t.level + 1 == LAST { ending(path(t.form), which) } else { which };
+                    consider(value(sim, &then, &here, &threats) - base, price, Buy::Better(t.id, which));
                 }
             }
         }
@@ -328,10 +354,15 @@ impl Bot {
                 );
             }
         }
-        let Some((_, price, buy)) = best else { return false };
+        let Some((_, price, buy)) = best else {
+            self.saving = Some((sim.wave, sim.towers.len(), u32::MAX));
+            return false;
+        };
         if price > sim.ember {
+            self.saving = Some((sim.wave, sim.towers.len(), price));
             return false;
         }
+        self.saving = None;
         match buy {
             Buy::Build(kind, hex) => {
                 if sim.build(kind, hex).is_ok() {
@@ -349,6 +380,16 @@ impl Bot {
         }
         false
     }
+}
+
+/// How many towers it might make do with: few that are bettered to the end, or many.
+pub const HABITS: [usize; 6] = [3, 5, 7, 10, 15, usize::MAX];
+
+/// Plays a level as well as it can: it tries all habits, and what counts is the best of them.
+pub fn play_best(setup: &Setup, allowed: &[Tower]) -> (Sim, Bot) {
+    let all = HABITS.map(|few| play_with(setup.clone(), Bot { few, ..Bot::new(allowed) }));
+    let good = |sim: &Sim| (sim.phase == Phase::Won, sim.stars(), sim.integrity, sim.wave);
+    all.into_iter().max_by(|a, b| good(&a.0).cmp(&good(&b.0))).unwrap()
 }
 
 /// Plays a level to its end.

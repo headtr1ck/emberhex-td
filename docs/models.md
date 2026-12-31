@@ -19,16 +19,23 @@ Built with `make()`. Named points (`pivot()`), all optional except `head` for to
 | `muzzle_0`, `muzzle_1`, … | Where shots come from |
 | `level_2`, `level_3`, `level_4` | Hides everything below it until the tower has that level |
 | `until_2`, `until_3`, `until_4` | Hides everything below it from that level on: something else takes its place |
-| `form_0`, `form_1`, `form_2` | Shows what is below it only in that final form (level 4) |
+| `form_0`, `form_1`, `form_2` | Shows what is below it from level 4 on, if the tower took that path |
+| `path_0`, `path_1`, `path_2` | The same at level 4 only: for what the endings replace |
+| `end_0_0`, `end_0_1`, … `end_2_0` | Shows what is below it only at level 5, in that path and that ending of it |
 
-These three can also be `head_level_2`, `barrels_until_4`, `head_form_1` and so on, where they move with
+Level 5 is the last step: paths 0 and 1 have two endings each, path 2 has one.
+
+These can also be `head_level_2`, `barrels_until_4`, `head_form_1` and so on, where they move with
 those. A form or a level may bring its own muzzles, rotors and flames: `form_1_muzzle_0`,
-`level_3_muzzle_0`, `form_2_spin`, `form_0_fire`. If it has muzzles, only those are used.
+`level_3_muzzle_0`, `form_2_spin`, `form_0_fire`, `end_0_1_muzzle_0`, `end_0_1_spin`. If it has muzzles, only those are used:
+those of the ending before those of the form.
 
 **Each step must change the outline**, as seen from the game's angle at 130 pixels a hex: level 2 and 3 are
-clearly more of a weapon than the one before, and the three final forms look like three different
-machines of one family, told apart at a glance and saying what they do. They are also shown side by side, as
-portraits `assets/icons/<id>_0.png` to `_2.png` (`tools/icons.py`), when the player chooses. Adding a plate or a stripe
+clearly more of a weapon than the one before, and the three forms look like three different
+machines of one family, told apart at a glance and saying what they do. The same goes for the endings: each
+looks different from its form and from its sibling, and is the most impressive machine of its line. They are also
+shown side by side when the player chooses, as portraits (`tools/icons.py`): `assets/icons/<id>_0.png` to `_2.png` for
+the paths and `<id>_0_0.png` to `<id>_2_0.png` for the endings. Adding a plate or a stripe
 isn't a step: replace the barrel, the roof, the silhouette.
 
 Also known: `spin_level_N`; `spin_0`, `spin_1`, … for rotors; `fire` for flames shown only while firing; and

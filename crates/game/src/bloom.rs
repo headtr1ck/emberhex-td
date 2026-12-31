@@ -7,10 +7,10 @@
 
 use bevy::prelude::*;
 use game3_sim::hex::{Hex, Pos};
-use game3_sim::kinds::{Stats, TOP, Tower};
+use game3_sim::kinds::{LAST, Stats, TOP, Tower, ending, path};
 use game3_sim::map::Cell;
 use game3_sim::powers::Power;
-use game3_sim::sim::{AIMS, Phase, Refusal, boosted, relays};
+use game3_sim::sim::{AIMS, Built, Phase, Refusal, boosted, relays};
 
 use crate::battle::{Advance, Battle};
 use crate::board::{BIOMES, height, on_map, world};
@@ -165,7 +165,12 @@ fn petals(b: &Battle, tower: Option<u32>) -> Vec<(usize, Choice)> {
         return b.loadout.iter().enumerate().map(|(i, t)| (i, Choice::Build(*t))).collect();
     };
     let mut all = match t.level {
-        TOP => vec![],
+        l if l >= t.kind.last() => vec![],
+        l if l + 1 == LAST => {
+            // the one or two its path can end in
+            let ends = t.kind.spec().ends[path(t.form) as usize].len() as u8;
+            (0..ends).map(|e| (if ends == 1 { 1 } else { usize::from(e) }, Choice::Better(e))).collect()
+        }
         l if l + 1 == TOP => {
             // the third is there for those who have earned it
             let places = [0, 1, 2];
@@ -180,6 +185,12 @@ fn petals(b: &Battle, tower: Option<u32>) -> Vec<(usize, Choice)> {
     all
 }
 
+/// The level and form a tower would have after its next step.
+pub fn then(t: &Built, which: u8) -> (u8, u8) {
+    let level = (t.level + 1).min(t.kind.last());
+    (level, if level == LAST { ending(path(t.form), which) } else { which })
+}
+
 /// What a choice costs, or why it can't be made.
 pub fn price(b: &Battle, bloom: &Bloom, choice: Choice) -> Result<u32, Refusal> {
     let price = match choice {
@@ -189,7 +200,7 @@ pub fn price(b: &Battle, bloom: &Bloom, choice: Choice) -> Result<u32, Refusal> 
         }
         Choice::Better(_) => {
             let t = bloom.tower.and_then(|id| b.sim.tower(id)).ok_or(Refusal::NotHere)?;
-            b.sim.price(t.kind, (t.level + 1).min(TOP))
+            b.sim.price(t.kind, (t.level + 1).min(t.kind.last()))
         }
         Choice::Sell | Choice::Aim => 0,
     };
@@ -390,17 +401,22 @@ fn show(
                                 c.spawn(art.portrait(kind.spec().id, 46.0, Color::WHITE));
                                 b.sim.price(*kind, 1).to_string()
                             }
-                            Choice::Better(form) => {
+                            Choice::Better(which) => {
                                 let t = bloom.tower.and_then(|id| b.sim.tower(id));
                                 let Some(t) = t else { return };
-                                if t.level + 1 == TOP {
-                                    // what it would turn into
-                                    c.spawn(art.portrait(&format!("{}_{form}", t.kind.spec().id), 40.0, Color::WHITE));
-                                    c.spawn(art.strong(t.kind.spec().forms[*form as usize].0, 11.0, INK));
+                                // what it would turn into
+                                let spec = t.kind.spec();
+                                let (level, form) = then(t, *which);
+                                if let Some(e) = t.kind.ending(level, form) {
+                                    c.spawn(art.portrait(&format!("{}_{}_{which}", spec.id, path(form)), 40.0, Color::WHITE));
+                                    c.spawn(art.strong(e.told().0, 11.0, INK));
+                                } else if level == TOP {
+                                    c.spawn(art.portrait(&format!("{}_{form}", spec.id), 40.0, Color::WHITE));
+                                    c.spawn(art.strong(spec.forms[form as usize].0, 11.0, INK));
                                 } else {
                                     c.spawn(art.picture("up", 26.0, OURS));
                                 }
-                                b.sim.price(t.kind, (t.level + 1).min(TOP)).to_string()
+                                b.sim.price(t.kind, level).to_string()
                             }
                             Choice::Sell => {
                                 c.spawn(art.picture("sell", 26.0, THEIRS));
@@ -492,7 +508,10 @@ fn preview(battle: Option<Res<Battle>>, control: Res<Control>, mut canvas: ResMu
         let stats = |kind, level, form| boosted(kind, level, form, bloom.hex, &relays, &b.sim.setup.perks);
         let shown = match (bloom.choice(), standing) {
             (Some(Choice::Build(kind)), _) => Some((kind, stats(kind, 1, 0))),
-            (Some(Choice::Better(form)), Some(t)) => Some((t.kind, stats(t.kind, (t.level + 1).min(TOP), form))),
+            (Some(Choice::Better(which)), Some(t)) => {
+                let (level, form) = then(t, which);
+                Some((t.kind, stats(t.kind, level, form)))
+            }
             (_, Some(t)) => Some((t.kind, t.stats)),
             _ => None,
         };

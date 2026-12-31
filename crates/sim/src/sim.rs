@@ -1,7 +1,7 @@
 //! A mission being played.
 
 use crate::hex::{Hex, Pos};
-use crate::kinds::{Enemy, EnemySpec, Harm, Reach, Stats, TOP, Tower};
+use crate::kinds::{Ending, Enemy, EnemySpec, Harm, LAST, Reach, Stats, TOP, Tower, ending, path};
 use crate::map::{Cell, Field, Map, bend};
 use crate::perks::Perks;
 use crate::powers::{POWERS, Power};
@@ -31,6 +31,13 @@ pub struct Group {
 
 /// How much larger an alpha is than its kind, and how much of its speed it has.
 pub const ALPHA_SIZE: f32 = 1.75;
+/// How many times faster a storm of bullets gets, on top of what it is at first.
+const STORM: f32 = 1.5;
+/// So many bombs of one tower stay on their way at once.
+const SLEEPERS: usize = 10;
+/// How often a wildfire jumps on, in steps, and how far.
+const JUMPS: u32 = 12;
+const JUMP: f32 = 0.9;
 const ALPHA_SPEED: f32 = 0.8;
 /// However fast its kind is, an alpha is never faster than this: one must have the time to deal with it.
 const ALPHA_FASTEST: f32 = 1.05;
@@ -130,6 +137,11 @@ pub enum Event {
         tower: u32,
         at: Pos,
     },
+    /// A shot jumped on from one to another.
+    Bounced {
+        from: Pos,
+        at: Pos,
+    },
     Ray {
         tower: u32,
         to: Pos,
@@ -143,6 +155,7 @@ pub enum Event {
         high: bool,
         radius: f32,
         harm: Harm,
+        by: Option<Ending>,
     },
     Frozen {
         at: Pos,
@@ -244,6 +257,9 @@ pub struct Creature {
     stun_rest: f32,
     burn: f32,
     pub burn_time: f32,
+    /// Its fire jumps on to others; dying in it, it blows up, and which tower that is to be thanked for.
+    wild: bool,
+    keg: Option<u32>,
     poison: f32,
     pub poison_time: f32,
     plague: bool,
@@ -268,6 +284,12 @@ pub struct Creature {
     pub last: Harm,
 }
 
+impl Shot {
+    pub fn ending(&self) -> Option<Ending> {
+        self.stats.ending
+    }
+}
+
 impl Creature {
     /// How much of its way it has gone, from 0 to 1.
     pub fn progress(&self) -> f32 {
@@ -288,6 +310,21 @@ impl Creature {
     }
     fn within(&self, of: Pos, range: f32) -> bool {
         self.at.distance(of) <= range + self.size() * 0.5
+    }
+    /// Who has armour or leads the others.
+    fn brute(&self) -> bool {
+        self.boss() || self.spec().armour >= 9.0
+    }
+    /// Sets it on fire, or keeps the fire going.
+    fn ignite(&mut self, s: &Stats, by: u32) {
+        self.burn = if self.burn_time > 0.0 { self.burn.max(s.lasting) } else { s.lasting };
+        self.burn_time = self.burn_time.max(s.lasting_time);
+        match s.ending {
+            Some(Ending::WhiteHeat | Ending::BlueFlame) => self.corroded = self.corroded.max(s.lasting_time),
+            Some(Ending::PowderKeg) => self.keg = Some(by),
+            Some(Ending::Wildfire) => self.wild = true,
+            _ => {}
+        }
     }
     fn slow_down(&mut self, amount: f32, time: f32) {
         let amount = amount * self.spec().slowed;
@@ -350,7 +387,8 @@ pub struct Built {
     pub on: Vec<u32>,
     /// Where it keeps a wall of fire, and which way they walk through it.
     pub wall: Option<(Pos, Pos)>,
-    /// From 0 to 1: how hot a laser has become.
+    pub second_wall: Option<(Pos, Pos)>,
+    /// From 0 to 1: how hot a laser has become, or how fast a storm of bullets.
     pub heat: f32,
     pub out: f32,
     wait: f32,
@@ -382,6 +420,8 @@ pub struct Shot {
     tower: u32,
     stats: Stats,
     form: Option<u8>,
+    /// It stays where it falls, as a mine.
+    sleeps: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -651,6 +691,7 @@ impl Sim {
             way: way.unwrap_or(Pos::new(0.0, -1.0)).unit(),
             on: vec![],
             wall: None,
+            second_wall: None,
             heat: 0.0,
             out: 0.0,
             wait: 0.0,
@@ -662,11 +703,11 @@ impl Sim {
         Ok(id)
     }
 
-    /// `form` is which of the final forms to take, and counts only on the last step.
-    pub fn better(&mut self, id: u32, form: u8) -> Result<(), Refusal> {
+    /// `which` of the paths to take, or of the endings of its path, and counts only on those two steps.
+    pub fn better(&mut self, id: u32, which: u8) -> Result<(), Refusal> {
         let i = self.towers.iter().position(|t| t.id == id).ok_or(Refusal::NotHere)?;
         let (kind, level) = (self.towers[i].kind, self.towers[i].level);
-        if level >= TOP {
+        if level >= kind.last() {
             return Err(Refusal::AtTheTop);
         }
         let price = self.price(kind, level + 1);
@@ -678,7 +719,10 @@ impl Sim {
         t.level += 1;
         t.spent += price;
         if t.level == TOP {
-            t.form = form.min(self.setup.perks.forms(kind) - 1);
+            t.form = which.min(self.setup.perks.forms(kind) - 1);
+        } else if t.level == LAST {
+            let ends = kind.spec().ends[path(t.form) as usize].len() as u8;
+            t.form = ending(path(t.form), which.min(ends - 1));
         }
         self.changed();
         Ok(())
@@ -796,7 +840,7 @@ impl Sim {
             t.fresh = false;
         }
         self.events.push(Event::WaveStarted(wave));
-        for t in self.towers.iter().filter(|t| t.kind == Tower::Relay && t.level == TOP && t.form == 2) {
+        for t in self.towers.iter().filter(|t| t.kind == Tower::Relay && t.level >= TOP && path(t.form) == 2) {
             self.ember += CONDENSED;
             self.events.push(Event::Gathered { tower: t.id, ember: CONDENSED });
         }
@@ -815,15 +859,22 @@ impl Sim {
         let relays = relays(self.towers.iter().map(|t| (t.kind, t.level, t.form, t.hex)), &self.setup.perks);
         for t in &mut self.towers {
             t.stats = boosted(t.kind, t.level, t.form, t.hex, &relays, &self.setup.perks);
-            t.wall = None;
+            (t.wall, t.second_wall) = (None, None);
             if t.kind == Tower::Flamer && t.stats.count == 2 {
                 let ways = self.setup.map.entrances.iter().map(|e| self.field.way(*e));
                 // where they come by nearest, but not in their own doorway
-                let spots =
-                    ways.flat_map(|w| w.windows(3).map(|w| (w[1].centre(), (w[2].centre() - w[0].centre()).unit())).collect::<Vec<_>>());
-                t.wall = spots
+                let mut spots: Vec<(Pos, Pos)> = ways
+                    .flat_map(|w| w.windows(3).map(|w| (w[1].centre(), (w[2].centre() - w[0].centre()).unit())).collect::<Vec<_>>())
                     .filter(|(at, _)| at.distance(t.at) <= t.stats.range)
-                    .min_by(|a, b| a.0.distance(t.at).total_cmp(&b.0.distance(t.at)));
+                    .collect();
+                spots.sort_by(|a, b| a.0.distance(t.at).total_cmp(&b.0.distance(t.at)));
+                t.wall = spots.first().copied();
+                if t.stats.ending == Some(Ending::TwinWalls) {
+                    // the second beside the first, with a gap between them
+                    let first = t.wall.map_or(t.at, |w| w.0);
+                    t.second_wall =
+                        spots.iter().find(|s| s.0.distance(first) > 1.5).or(spots.iter().find(|s| s.0.distance(first) > 0.9)).copied();
+                }
             }
         }
         // a pad has as many drones as its level says
@@ -853,6 +904,7 @@ impl Sim {
         }
         self.powers_step();
         self.creatures_step();
+        self.wildfire();
         self.towers_step();
         self.shots_step();
         self.zones_step();
@@ -928,6 +980,8 @@ impl Sim {
             stun_rest: 0.0,
             burn: 0.0,
             burn_time: 0.0,
+            wild: false,
+            keg: None,
             poison: 0.0,
             poison_time: 0.0,
             plague: false,
@@ -966,6 +1020,21 @@ impl Sim {
         self.creatures.push(c);
     }
 
+    /// Whoever burns with it sets those beside them on fire.
+    fn wildfire(&mut self) {
+        if !self.ticks.is_multiple_of(JUMPS as _) {
+            return;
+        }
+        let burning: Vec<_> =
+            self.creatures.iter().filter(|c| c.wild && c.there() && c.burn_time > 0.5).map(|c| (c.at, c.burn, c.burn_time)).collect();
+        for c in self.creatures.iter_mut().filter(|c| c.there() && c.burn_time <= 0.0) {
+            if let Some((_, burn, time)) = burning.iter().find(|b| b.0.distance(c.at) < JUMP) {
+                // (a little shorter each time, or it would never go out)
+                (c.burn, c.burn_time, c.wild) = (*burn, time * 0.9, true);
+            }
+        }
+    }
+
     fn creatures_step(&mut self) {
         let map = &self.setup.map;
         let mut healers = vec![];
@@ -992,7 +1061,9 @@ impl Sim {
             if c.slow_time <= 0.0 {
                 c.slow = 0.0;
             }
-            if c.burn_time > 0.0 {
+            if c.burn_time <= 0.0 {
+                (c.wild, c.keg) = (false, None);
+            } else {
                 c.hurt(c.burn * DT, Harm::Fire, 0.0);
             }
             if c.poison_time > 0.0 {
@@ -1162,13 +1233,20 @@ impl Sim {
                 Aim::Closest => c.at.distance(t.at),
             }
         };
-        found.sort_by(|a, b| key(*a).total_cmp(&key(*b)).then(self.creatures[*a].id.cmp(&self.creatures[*b].id)));
+        let hunted = |i: usize| t.stats.ending == Some(Ending::Headhunter) && self.creatures[i].boss();
+        found.sort_by(|a, b| {
+            hunted(*b).cmp(&hunted(*a)).then(key(*a).total_cmp(&key(*b))).then(self.creatures[*a].id.cmp(&self.creatures[*b].id))
+        });
         found
     }
 
     /// Where a creature will be in a while.
     fn ahead(&self, c: &Creature, time: f32) -> Pos {
-        let way = c.pace * time;
+        self.further(c, c.pace * time)
+    }
+
+    /// Where it will be so many hexes on.
+    fn further(&self, c: &Creature, way: f32) -> Pos {
         if c.spec().flies {
             return c.at + c.way * way;
         }
@@ -1189,10 +1267,11 @@ impl Sim {
     fn hit(&mut self, i: usize, amount: f32, harm: Harm, pierce: f32, by: &mut Built) {
         let c = &mut self.creatures[i];
         let alive = c.health > 0.0;
+        let amount = if by.stats.brute > 0.0 && c.brute() { amount * by.stats.brute } else { amount };
         by.dealt += c.hurt(amount, harm, pierce);
         if alive && c.health <= 0.0 {
             by.kills += 1;
-            c.rich = by.kind == Tower::Laser && by.level == TOP && by.form == 2;
+            c.rich = by.kind == Tower::Laser && by.level >= TOP && path(by.form) == 2;
         }
     }
 
@@ -1207,7 +1286,8 @@ impl Sim {
             // full harm in the middle half, less further out
             let far = (c.at.distance(at) / stats.radius.max(0.1)).clamp(0.0, 1.0);
             let part = 1.0 - 0.5 * ((far - 0.5) * 2.0).max(0.0);
-            dealt += c.hurt(stats.damage * part, harm, stats.pierce);
+            let more = if stats.brute > 0.0 && c.brute() { stats.brute } else { 1.0 };
+            dealt += c.hurt(stats.damage * part * more, harm, stats.pierce);
             kills += u32::from(c.health <= 0.0);
             if stats.stun > 0.0 {
                 c.hold(stats.stun);
@@ -1216,15 +1296,14 @@ impl Sim {
                 c.slow_down(stats.slow, stats.slow_time);
             }
             if stats.lasting > 0.0 {
-                c.burn = if c.burn_time > 0.0 { c.burn.max(stats.lasting) } else { stats.lasting };
-                c.burn_time = c.burn_time.max(stats.lasting_time);
+                c.ignite(stats, by);
             }
         }
         if let Some(t) = self.towers.iter_mut().find(|t| t.id == by) {
             t.dealt += dealt;
             t.kills += kills;
         }
-        self.events.push(Event::Burst { at, high, radius: stats.radius, harm });
+        self.events.push(Event::Burst { at, high, radius: stats.radius, harm, by: stats.ending });
         (dealt, kills)
     }
 
@@ -1254,7 +1333,7 @@ impl Sim {
 
     fn tower_step(&mut self, t: &mut Built) {
         let s = t.stats;
-        let top = (t.level == TOP).then_some(t.form);
+        let top = (t.level >= TOP).then_some(path(t.form));
         let always = matches!(t.kind, Tower::Laser | Tower::Flamer);
         if t.wait > 0.0 && !always {
             return;
@@ -1340,16 +1419,16 @@ impl Sim {
                 t.on.clear();
                 let Some((at, _)) = t.wall else { return };
                 t.way = (at - t.at).unit();
+                let second = t.second_wall.map(|w| w.0);
                 for i in 0..self.creatures.len() {
                     let c = &self.creatures[i];
-                    if c.spec().flies || !c.there() || !c.within(at, s.radius) {
+                    let inside = c.within(at, s.radius) || second.is_some_and(|at| c.within(at, s.radius));
+                    if c.spec().flies || !c.there() || !inside {
                         continue;
                     }
                     t.on.push(c.id);
                     self.hit(i, s.damage * DT, Harm::Fire, 0.0, t);
-                    let c = &mut self.creatures[i];
-                    c.burn = c.burn.max(s.lasting);
-                    c.burn_time = s.lasting_time;
+                    self.creatures[i].ignite(&s, t.id);
                 }
             }
             Tower::Flamer => {
@@ -1360,34 +1439,44 @@ impl Sim {
                 t.way = way;
                 t.on.push(self.creatures[*first].id);
                 let narrow = 1.0 - s.radius * 0.42;
+                let hotter = match s.ending {
+                    Some(Ending::Furnace) => (1.0 + 0.12 * (found.len() as f32 - 1.0)).min(2.8),
+                    _ => 1.0,
+                };
                 for i in found.clone() {
                     let c = &self.creatures[i];
                     let to = c.at - t.at;
                     if s.count == 3 || to.unit().dot(way) >= narrow || to.length() < 0.7 {
-                        self.hit(i, s.damage * DT, Harm::Fire, 0.0, t);
-                        let c = &mut self.creatures[i];
-                        c.burn = c.burn.max(s.lasting * f32::from(u8::from(c.burn_time > 0.0))).max(s.lasting);
-                        c.burn_time = s.lasting_time;
+                        self.hit(i, s.damage * hotter * DT, Harm::Fire, 0.0, t);
+                        self.creatures[i].ignite(&s, t.id);
                     }
                 }
             }
             _ => {
                 let found = self.targets(t);
-                let Some(&first) = found.first() else { return };
+                let Some(&first) = found.first() else {
+                    t.heat = (t.heat - DT / 2.5).max(0.0);
+                    return;
+                };
                 let at = self.creatures[first].at;
                 t.way = (at - t.at).unit();
                 t.wait = 1.0 / s.rate;
+                if s.ending == Some(Ending::BulletStorm) {
+                    t.wait /= 1.0 + STORM * t.heat;
+                    t.heat = (t.heat + t.wait / 5.0).min(1.0);
+                }
                 match t.kind {
                     Tower::Pulse => {
                         for i in found.iter().take(s.count as usize).copied() {
                             let at = self.creatures[i].at;
                             self.hit(i, s.damage, Harm::Shot, s.pierce, t);
                             if s.lasting > 0.0 {
-                                let c = &mut self.creatures[i];
-                                c.burn = c.burn.max(s.lasting);
-                                c.burn_time = s.lasting_time;
+                                self.creatures[i].ignite(&s, t.id);
                             }
                             self.events.push(Event::Fired { tower: t.id, at });
+                            if s.ending == Some(Ending::Ricochet) {
+                                self.ricochet(i, t);
+                            }
                         }
                     }
                     Tower::Railgun => {
@@ -1450,7 +1539,12 @@ impl Sim {
                             for n in 0..s.count {
                                 let a = n as f32 / s.count as f32 * std::f32::consts::TAU + self.chance();
                                 let off = if n == 0 { 0.0 } else { 0.75 };
-                                let goal = goal + Pos::new(a.cos(), a.sin()) * off;
+                                let goal = if s.ending == Some(Ending::Carpet) {
+                                    let c = self.creatures[first].clone();
+                                    self.further(&c, (c.pace * time + (n as f32 - 3.0) * 0.36).max(0.0))
+                                } else {
+                                    goal + Pos::new(a.cos(), a.sin()) * off
+                                };
                                 self.shoot(ShotKind::Bomblet, t, goal, time + 0.07 * n as f32, None, false);
                             }
                         } else {
@@ -1460,7 +1554,7 @@ impl Sim {
                     }
                     Tower::Rockets => {
                         for n in 0..s.count as usize {
-                            let i = found[n % found.len()];
+                            let i = if s.ending == Some(Ending::Barrage) { first } else { found[n % found.len()] };
                             let (goal, id, high) = (self.creatures[i].at, self.creatures[i].id, self.creatures[i].spec().flies);
                             self.shoot(ShotKind::Rocket, t, goal, 0.12 * n as f32, Some(id), high);
                         }
@@ -1479,8 +1573,41 @@ impl Sim {
 
     fn shoot(&mut self, kind: ShotKind, t: &Built, goal: Pos, time: f32, target: Option<u32>, high: bool) {
         let id = self.id();
-        let form = (t.level == TOP).then_some(t.form);
-        self.shots.push(Shot { id, kind, from: t.at, at: t.at, goal, flown: 0.0, time, target, high, tower: t.id, stats: t.stats, form });
+        let form = (t.level >= TOP).then_some(path(t.form));
+        // every third of them
+        let sleeps = t.stats.ending == Some(Ending::Sleepers) && id.is_multiple_of(3);
+        self.shots.push(Shot {
+            id,
+            kind,
+            from: t.at,
+            at: t.at,
+            goal,
+            flown: 0.0,
+            time,
+            target,
+            high,
+            tower: t.id,
+            stats: t.stats,
+            form,
+            sleeps,
+        });
+    }
+
+    /// A shot that hit one goes on to two more, a little weaker each time.
+    fn ricochet(&mut self, first: usize, t: &mut Built) {
+        let mut done = vec![first];
+        let mut damage = t.stats.damage;
+        for _ in 0..2 {
+            let here = self.creatures[done[done.len() - 1]].at;
+            let next = self.creatures.iter().enumerate().filter(|(i, c)| c.there() && !done.contains(i));
+            let next = next.map(|(i, c)| (i, c.at.distance(here))).filter(|(_, d)| *d < 1.6).min_by(|a, b| a.1.total_cmp(&b.1));
+            let Some((i, _)) = next else { break };
+            damage *= 0.75;
+            let at = self.creatures[i].at;
+            self.hit(i, damage, Harm::Shot, t.stats.pierce, t);
+            self.events.push(Event::Bounced { from: here, at });
+            done.push(i);
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1547,6 +1674,9 @@ impl Sim {
                 s.flown = (s.flown + DT * 2.0).min(1.0);
                 if to.length() <= step + 0.1 {
                     self.blast(s.goal, s.high, &s.stats, Harm::Blast, Reach::Both, s.tower);
+                    if s.stats.ending == Some(Ending::Hellfire) && !s.high {
+                        self.zone(Harm::Fire, s.goal, s.stats.radius * 0.8, 2.5, &s.stats, s.tower, None);
+                    }
                     return false;
                 }
                 s.at = s.at + to.unit() * step;
@@ -1559,16 +1689,27 @@ impl Sim {
             }
             if s.kind == ShotKind::Glob {
                 self.zone(Harm::Toxin, s.goal, s.stats.radius, 3.6, &s.stats, s.tower, s.form);
+            } else if s.sleeps && self.sleeps_at(s) {
+                let id = self.id();
+                self.mines.push(Mine { id, from: s.goal, at: s.goal, arming: 0.3, tower: s.tower });
             } else {
                 self.blast(s.goal, false, &s.stats, Harm::Blast, Reach::Ground, s.tower);
                 if s.kind == ShotKind::Shell && s.form == Some(2) {
-                    self.zone(Harm::Fire, s.goal, s.stats.radius * 0.9, 3.4, &s.stats, s.tower, None);
+                    let time = if s.stats.ending == Some(Ending::Eruption) { 6.0 } else { 3.4 };
+                    self.zone(Harm::Fire, s.goal, s.stats.radius * 0.9, time, &s.stats, s.tower, None);
                 }
             }
             false
         });
         shots.append(&mut self.shots);
         self.shots = shots;
+    }
+
+    /// Whether a bomb can stay where it falls: on their way, and not beyond what one tower may leave there.
+    fn sleeps_at(&self, s: &Shot) -> bool {
+        let here = Hex::at(s.goal);
+        self.mines.iter().filter(|m| m.tower == s.tower).count() < SLEEPERS
+            && self.setup.map.entrances.iter().any(|e| self.field.way(*e).contains(&here))
     }
 
     fn zones_step(&mut self) {
@@ -1616,7 +1757,10 @@ impl Sim {
             if !self.creatures.iter().any(|c| c.there() && !c.spec().flies && c.within(m.at, 0.32)) {
                 return true;
             }
-            if let Some(s) = self.tower(m.tower).map(|t| t.stats) {
+            if let Some(mut s) = self.tower(m.tower).map(|t| t.stats) {
+                if s.ending == Some(Ending::Sleepers) {
+                    s.damage *= 2.5;
+                }
                 self.blast(m.at, false, &s, Harm::Blast, Reach::Ground, m.tower);
             }
             false
@@ -1660,7 +1804,7 @@ impl Sim {
                 if near && d.wait <= 0.0 && self.creatures[j].at.distance(d.at) < 0.95 {
                     d.wait = 1.0 / t.stats.rate;
                     d.shot = true;
-                    if t.level == TOP && t.form == 2 {
+                    if t.level >= TOP && path(t.form) == 2 {
                         let (at, high) = (self.creatures[j].at, self.creatures[j].spec().flies);
                         let s = t.stats;
                         // (the pad is among the towers now: what was done is counted there)
@@ -1680,6 +1824,7 @@ impl Sim {
 
     fn dead(&mut self) {
         let mut young = vec![];
+        let mut kegs = vec![];
         let mut plague = vec![];
         let creatures = std::mem::take(&mut self.creatures);
         let mut left = Vec::with_capacity(creatures.len());
@@ -1711,6 +1856,9 @@ impl Sim {
                     cold: c.slow > 0.25 || c.brittle_time > 0.0,
                     way: c.way,
                 });
+                if let Some(by) = c.keg.filter(|_| c.burn_time > 0.0) {
+                    kegs.push((c.at, c.spec().flies, c.most, by));
+                }
                 if c.plague && c.poison_time > 0.0 {
                     plague.push((c.at, c.poison, c.poison_time));
                 }
@@ -1736,6 +1884,10 @@ impl Sim {
             }
         }
         self.creatures = left;
+        for (at, high, most, by) in kegs {
+            let blast = Stats { damage: 70.0 + most * 0.2, radius: 1.15, ..Tower::Mortar.stats(1, 0) };
+            self.blast(at, high, &blast, Harm::Blast, Reach::Both, by);
+        }
         for (at, poison, time) in plague {
             for c in self.creatures.iter_mut().filter(|c| !c.spec().flies && c.at.distance(at) < 1.2) {
                 c.poison = c.poison.max(poison);
