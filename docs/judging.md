@@ -449,3 +449,29 @@ Found on the way: a new fire took over the heat of an old one that had long gone
 into each other, since the next one came 15 seconds after the last creature had come *out*; whoever was behind got
 even more at once, and their bonus later. Now it waits until three are left, and no alpha or boss, and the waves are
 a little stronger for it. Not changed yet: the fifth wave is a cliff in some levels.
+
+## The firing styles
+
+One judge who knew neither the makers nor the code saw a sheet of slow pictures for each of the thirteen towers, and what
+the player had asked for: no boring blue lines, nothing that leaves at the wrong place, a style for each tower.
+
+| Tower | Unique | Exciting | Flow | Readable | Muzzle |
+|---|---|---|---|---|---|
+| Cryo | 9 | 7 | 8 | 7 | 9 |
+| Drone pad | 6 | 6 | 7 | 5 | 7 |
+| Flak | 6 | 7 | 7 | 8 | 7 |
+| Flamethrower | 8 | 8 | 6 | 5 | 6 |
+| Laser | 8 | 7 | 8 | 9 | 6 |
+| Minelayer | 7 | 6 | 7 | 8 | 8 |
+| Mortar | 5 | 7 | 7 | 5 | 8 |
+| Pulse gun | 7 | 6 | 7 | 8 | 6 |
+| Railgun | 8 | 9 | 7 | 7 | 7 |
+| Relay | 7 | 4 | 6 | 9 | 7 |
+| Rockets | 7 | 8 | 8 | 6 | 7 |
+| Tesla coil | 8 | 7 | 6 | 8 | 7 |
+| Toxin | 9 | 6 | 4 | 7 | 3 |
+
+The blue lines are gone. The sheets of toxin, flamethrower, cryo and relay were taken before barrels could tilt, so part of
+their low marks for the muzzle is old. Best: Headhunter, Wingbreaker, Twin Rails. Weakest: Corrosion, Wall of Fire, Blue
+Flame, Eruption with Magma Shell (the same small flame dozens of times), and the pulse gun's first levels, which are seen most
+often of all.
