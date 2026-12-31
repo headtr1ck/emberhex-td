@@ -1,6 +1,7 @@
 //! Shows the mission: towers, creatures and all that flies between them.
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
@@ -422,10 +423,10 @@ fn dim(
         for part in children.iter_descendants(e) {
             let Ok(mut m) = worn.get_mut(part) else { continue };
             let id = m.0.id();
-            if !dark.contains_key(&id) {
+            if let Entry::Vacant(e) = dark.entry(id) {
                 let Some(mut copy) = materials.get(id).cloned() else { continue };
-                copy.emissive = copy.emissive * 0.12;
-                dark.insert(id, materials.add(copy));
+                copy.emissive *= 0.12;
+                e.insert(materials.add(copy));
             }
             m.0 = dark[&id].clone();
         }
