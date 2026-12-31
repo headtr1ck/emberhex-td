@@ -185,7 +185,7 @@ def dress(p, h, m, head):
 
     # a high padded collar, piped with orange
     up = np.array([0, 0.40, 1.0]) / math.hypot(1, 0.40)
-    a = np.linspace(math.radians(13), math.radians(347), 42)
+    a = np.linspace(math.radians(30), math.radians(330), 42)
     band = collar("collar", coat, neck + [0, 0.045, -0.012], up, a, [(0.000, -0.012), (0.010, 0.000), (0.014, 0.018), (0.015, 0.040), (0.012, 0.055), (0.006, 0.0615), (-0.001, 0.058), (-0.002, 0.035), (-0.004, 0.004)], cream, loops=12)
     facing_out(band, neck)
     fine = finer(band)
@@ -205,7 +205,7 @@ def dress(p, h, m, head):
     # the harness, with a buckle on each side
     for s in (1, -1):
         way = over_shoulder(over, (s * 0.128, s * 0.118, s * 0.045), hip[2] + 0.075, hip[2] + 0.075, neck[2] - 0.12)
-        add(webbing("strap", over, way, 0.032, brown, 0.0040, 24, over=0.005), None, "leather", 0.75, "straps", ao=0.5)
+        add(webbing("strap", over, way, 0.032, brown, 0.0040, 24, over=0.009), None, "leather", 0.75, "straps", ao=0.5)
         c, n = placed_on(over, (s * 0.119, 0.5, 1.225), (0, -1, 0))
         add(block("buckle", (0.042, 0.007, 0.028), c + n * 0.010, steel, way=n, bevel=0.003), None, "metal", 0.8, at=c)
         add(block("buckle", (0.028, 0.009, 0.015), c + n * 0.010, brown, way=n, bevel=0.001), None, "leather", 0.8, at=c)
@@ -322,7 +322,7 @@ def apron(p, body, hip, linen):
             if z < line:
                 far[i, j] += (line - z) * 0.17 + 0.010 * math.sin(u * 8.5 + 0.6) * min(1, (line - z) / 0.15)
     far = np.where(np.isnan(far), np.nanmean(far), far)
-    lying = far + 0.007
+    lying = far + 0.011
     for _ in range(12):  # it spans what is hollow
         far[1:-1] = far[1:-1] * 0.5 + (far[:-2] + far[2:]) * 0.25
         far[:, 1:-1] = far[:, 1:-1] * 0.5 + (far[:, :-2] + far[:, 2:]) * 0.25
@@ -447,7 +447,7 @@ def goggles(p, h, head, e):
     pane = facing(grid("lens", np.array(inner), clear), (0, 1, 0.2))
     v = points(pane) @ up
     tinted(pane, np.array([0.75, 0.85, 0.9]) + 0.5 * step(v.min(), v.max(), v)[:, None])
-    add(pane, "glass")
+    p.part(pane, None, "glass", 1.3, layer="lens", bone="head", reach=0.004, ao=0)
     for s in (1, -1):
         q, w = place(s * 0.99, 0, 0.004)
         add(outward(block("hinge", (0.014, 0.010, 0.026), q, grey, way=w, up=up, bevel=0.003)), "leather")

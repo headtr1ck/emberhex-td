@@ -954,10 +954,10 @@ def area(o):
 
 STRIP = 0.125  # of the picture, at its top, is painted and not baked: eyes, strands of hair
 KINDS = {  # roughness, metallic. Each is a material in the game, and all share the two pictures
-    "skin": (0.50, 0.0),
+    "skin": (0.55, 0.0),
     "wet": (0.16, 0.0),
     "eye": (0.07, 0.0),
-    "hair": (0.74, 0.0),
+    "hair": (0.88, 0.0),
     "cloth": (0.82, 0.0),
     "leather": (0.46, 0.0),
     "metal": (0.36, 0.60),
@@ -1100,7 +1100,9 @@ class Person:
             deep = max(p["ao"] for p in group)
             shade = np.clip(1 - deep * (1 - wide), 0, 1) * np.clip(1 - 0.8 * deep * (1 - fine), 0, 1)
             warm = np.array([0.62, 1.0, 1.12]) if group[0]["kind"] == "skin" else np.array([0.95, 1.0, 1.0])
-            colour[hit] = (c[..., :3] * shade[..., None] ** warm)[hit]
+            light = shade[..., None]
+            warm = 1 + (warm - 1) * step(0.40, 0.85, light)  # skin is warm in its creases, but not red in the dark under hair
+            colour[hit] = (c[..., :3] * light ** warm)[hit]
             relief[hit] = r[..., :3][hit]
             done |= hit
             bpy.data.objects.remove(target)
@@ -1190,7 +1192,7 @@ class Person:
         rough, metal = KINDS[kind]
         m = plain(f"{self.name}_{kind}", (1, 1, 1), rough, metal, colour)
         nodes, links = m.node_tree.nodes, m.node_tree.links
-        if kind not in ("eye",):
+        if kind not in ("eye", "glass"):
             t, n = nodes.new("ShaderNodeTexImage"), nodes.new("ShaderNodeNormalMap")
             t.image = relief
             links.new(t.outputs[0], n.inputs["Color"])
@@ -1199,7 +1201,7 @@ class Person:
             links.new(next(n for n in nodes if n.type == "TEX_IMAGE").outputs[0], nodes["Principled BSDF"].inputs["Emission Color"])
             nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 1.6
         if kind == "glass":
-            nodes["Principled BSDF"].inputs["Alpha"].default_value = 0.20
+            nodes["Principled BSDF"].inputs["Alpha"].default_value = 0.13
             m.surface_render_method = "BLENDED"
         m.use_backface_culling = kind not in ("cloth", "hair")
         return m
@@ -1333,8 +1335,9 @@ def tongue_up(h):
     return d
 
 
-def settle(h, lids=0.17, warm=0.10):
-    """`lids`: how far they hang over the eyes at rest; `warm`: how much of a smile there always is. After shaping: where the corners really are once the surface is smooth, and what each shape key does to them."""
+def settle(h, lids=0.17, warm=0.10, speech=1.0, shut=0.0):
+    """`lids`: how far they hang over the eyes at rest; `warm`: how much of a smile there always is; `speech`: how much the mouth moves, less
+    than 1 for somebody who speaks calmly and shows few teeth; `shut`: how firmly the lips lie on each other. After shaping: where the corners really are once the surface is smooth, and what each shape key does to them."""
     body = [a for a, _, g in h.faces if g == "body"]
     v0, f0, used = compact(h.v, body)
 
@@ -1344,7 +1347,7 @@ def settle(h, lids=0.17, warm=0.10):
         return out
 
     both = lambda n: h.unit(n + "Left") + h.unit(n + "Right")
-    h.v = h.v + both("eyeBlink") * lids + both("mouthSmile") * warm + both("eyeSquint") * lids * 1.2 + both("cheekSquint") * warm
+    h.v = h.v + both("eyeBlink") * lids + both("mouthSmile") * warm + both("eyeSquint") * lids * 1.2 + both("cheekSquint") * warm + both("mouthPress") * shut
     h.cage = h.v
     h.on = smooth(h.v)
     blink = both("eyeBlink")
@@ -1353,9 +1356,9 @@ def settle(h, lids=0.17, warm=0.10):
     need = h.v[up, 2] - h.v[down, 2] - 0.0002
     blink = blink * np.clip(need / -blink[up, 2], 0.8, 1.5)
     keys = {
-        "open": tongue_up(h) + h.unit("jawOpen") * 0.62 + both("mouthLowerDown") * 0.18 + both("mouthUpperUp") * 0.12,
-        "wide": both("mouthStretch") * 0.42 + both("mouthSmile") * 0.30 + both("mouthLowerDown") * 0.40 + both("mouthUpperUp") * 0.25 + h.unit("jawOpen") * 0.10,
-        "round": h.unit("mouthFunnel") * 0.55 + h.unit("mouthPucker") * 0.55 + h.unit("jawOpen") * 0.14,
+        "open": tongue_up(h) + h.unit("jawOpen") * 0.62 * speech + (both("mouthLowerDown") * 0.18 + both("mouthUpperUp") * 0.12) * speech**2,
+        "wide": both("mouthStretch") * 0.42 * speech + (both("mouthSmile") * 0.30 + both("mouthLowerDown") * 0.40 + both("mouthUpperUp") * 0.25) * speech**2.5 + h.unit("jawOpen") * 0.10,
+        "round": (h.unit("mouthFunnel") * 0.55 + h.unit("mouthPucker") * 0.55 + h.unit("jawOpen") * 0.14) * speech,
         "smile": both("mouthSmile") * 0.78 + both("cheekSquint") * 0.75 + both("eyeSquint") * lids * 1.2 + both("mouthDimple") * 0.15,
         "blink": blink,
         "brows": h.unit("browInnerUp") * 0.75 + both("browOuterUp") * 0.85 + both("eyeWide") * 0.22,
@@ -1693,7 +1696,7 @@ def mouth(h):
         new = np.cumsum(k) - 1
         part = [tuple(new[i] for i in q) for q in f if all(k[i] for i in q)]
         o = arch(v[k], part, moves, name)
-        shift = [0, 0.0006, -0.0020] if name == "upper" else [0, -0.0010, -0.0006]  # the upper ones show a little below the lip
+        shift = [0, -0.0008, -0.0020] if name == "upper" else [0, -0.0010, -0.0006]  # the upper ones show a little below the lip
         b = Skin(v[k], part).bind(points(o))
         row = high.copy()
         row.data = high.data.copy()
@@ -1818,12 +1821,15 @@ def export(name):
     s.render.fps, s.frame_start = 24, 0
     for b in bpy.data.objects[name].pose.bones:
         b.matrix_basis = Matrix()
-    bpy.ops.export_scene.gltf(
-        filepath=str(out), export_format="GLB", export_image_format="JPEG", export_image_quality=82, export_jpeg_quality=82, export_animation_mode="NLA_TRACKS",
-        export_force_sampling=True, export_frame_step=2, export_morph=True, export_morph_normal=True, export_morph_animation=False, export_vertex_color="ACTIVE", export_extras=False,
-        export_lights=False, export_cameras=False,
-    )
-    smaller(out)
+    for fine in (84, 78, 72, 66):  # as fine as 3 MB allow
+        bpy.ops.export_scene.gltf(
+            filepath=str(out), export_format="GLB", export_image_format="JPEG", export_image_quality=fine, export_jpeg_quality=fine, export_animation_mode="NLA_TRACKS",
+            export_force_sampling=True, export_frame_step=2, export_morph=True, export_morph_normal=True, export_morph_animation=False, export_vertex_color="ACTIVE", export_extras=False,
+            export_lights=False, export_cameras=False,
+        )
+        smaller(out)
+        if out.stat().st_size < 3_000_000:
+            break
     data = out.read_bytes()
     about = json.loads(data[20 : 20 + int.from_bytes(data[12:16], "little")])
     acc = about["accessors"]
@@ -2217,7 +2223,7 @@ def distance(v, line):
     return out
 
 
-def face(p, h, flesh, spots, extra=(), count=6900, below=-0.035, density=2.1, lash=None, zone=None, sculpt=None, paint=None):
+def face(p, h, flesh, spots, extra=(), count=6900, below=-0.035, density=2.1, lash=None, zone=None, sculpt=None, paint=None, ao=0.7):
     """Head and neck, eyes, lashes, teeth and tongue. `extra`: more detailed things to bake on the skin. Returns the light head."""
     neck, e = h.middle("joint-neck"), h.middle("joint-r-eye")
     low, high, used = bodypart(h, "head", lambda c: c[2] > neck[2] + below - 0.25 * (c[1] - neck[1]) and abs(c[0]) < 0.14, 3)
@@ -2234,7 +2240,7 @@ def face(p, h, flesh, spots, extra=(), count=6900, below=-0.035, density=2.1, la
     surface = tree(low)
     bpy.data.objects.remove(low)
     light.name = "head"
-    p.part(light, [high, *[x(surface) for x in extra]], "skin", density, face=True)
+    p.part(light, [high, *[x(surface) for x in extra]], "skin", density, face=True, ao=ao)
     for o, fine, d in mouth(h):
         p.part(o, fine, "wet", 1.6 if o.name in ("upper", "lower") else 0.6, layer=o.name, bone="head", deltas=d, ao=0.15, reach=0.0045)
     ink, moves = lashes(h, **(lash or {}))

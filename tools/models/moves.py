@@ -148,8 +148,9 @@ class Body:
         go("spine_02", E(b * 0.34, l * 0.34, t * 0.35))
         go("spine_03", E(b * 0.30 - p["breath"][0] * 0.9, l * 0.30, t * 0.40))
         b, l, t = p["head"]
-        go("neck_01", E(b * 0.42 + p["breath"][0] * 0.5, l * 0.45, t * 0.42))
-        go("head", E(b * 0.58, l * 0.55, t * 0.58))
+        back = float(p["neck"][0]) if "neck" in p else 0.0  # upright: the neck goes back, and the head stays level
+        go("neck_01", E(b * 0.42 - back + p["breath"][0] * 0.5, l * 0.45, t * 0.42))
+        go("head", E(b * 0.58 + back, l * 0.55, t * 0.58))
         for s, x in (("l", -1), ("r", 1)):
             lift, fore = p["shoulder_" + s]
             go("clavicle_" + s, turned((0, 1, 0), -x * (lift + p["breath"][0] * 0.8)) @ turned((0, 0, 1), x * fore))
