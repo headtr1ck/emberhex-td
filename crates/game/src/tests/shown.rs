@@ -8,7 +8,7 @@ use game3_sim::perks::MASTERY;
 use super::field::*;
 use super::game::*;
 use crate::battle::Battle;
-use crate::board::world;
+use crate::board::{into_ground, world};
 use crate::canvas::Shown;
 use crate::save::Progress;
 use crate::sound::Sounds;
@@ -252,9 +252,10 @@ fn creatures_are_out_of_the_ground_when_they_reach_the_entrance() {
     let mut g = Game::with(&veteran(3));
     at_level(&mut g, 0, &[Tower::Pulse]);
     send(&mut g, &[(Enemy::Crawler, 1)]);
-    let door = {
+    let (door, down) = {
         let map = &g.get::<Battle>().sim.setup.map;
-        world(map.entrances[0].centre(), 0.0)
+        let door = map.entrances[0];
+        (world(door.centre(), 0.0), world(into_ground(map, door), 0.0) - world(Default::default(), 0.0))
     };
     let (mut below, mut near) = (0.0f32, 0);
     for _ in 0..90 {
@@ -262,7 +263,9 @@ fn creatures_are_out_of_the_ground_when_they_reach_the_entrance() {
         let all = g.app.world_mut();
         for (_, at) in all.query::<(&CreatureView, &Transform)>().iter(all) {
             below = below.min(at.translation.y);
-            if at.translation.with_y(0.0).distance(door) < 0.25 {
+            // (how far it still is from the entrance, on the way up)
+            let behind = (at.translation - door).dot(down);
+            if (-0.3..0.3).contains(&behind) {
                 near += 1;
                 assert!(at.translation.y > -0.2, "it still is in the ground: {}", at.translation.y);
             }
