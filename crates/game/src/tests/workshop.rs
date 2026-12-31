@@ -1,4 +1,5 @@
 use game3_sim::kinds::{TOWERS, Tower};
+use game3_sim::levels::unlocked;
 use game3_sim::perks::{MASTERY, MASTERY_PRICE, RANKS, RESEARCH};
 use game3_sim::powers::{POWER_RANKS, POWERS, Power};
 
@@ -79,13 +80,11 @@ fn each_tower_says_what_it_can_do() {
 }
 
 #[test]
-fn a_tower_not_found_yet_can_be_looked_at_but_not_mastered() {
+fn a_tower_not_found_yet_cannot_be_touched() {
     let mut g = at_bench(&veteran(1), Bench::Towers);
-    g.tap(Act::Choose(place(Tower::Dronepad)));
-    assert!(g.words().contains("Not found yet") && g.words().contains("Win level 28"), "{}", g.words());
-    assert!(g.place(Act::Master(Tower::Dronepad)).is_none());
-    g.tap(Act::ShowTower(Tower::Dronepad));
-    assert!(g.words().contains(Tower::Dronepad.spec().about), "{}", g.words());
+    for t in TOWERS {
+        assert_eq!(g.place(Act::Choose(place(t))).is_some(), unlocked(t, 1), "{t:?}");
+    }
 }
 
 #[test]

@@ -7,7 +7,7 @@ use game3_sim::levels::unlocked;
 use game3_sim::perks::{MASTERY, MASTERY_PRICE, RANKS, RESEARCH, THIRD};
 use game3_sim::powers::{POWER_RANKS, POWERS, Power};
 
-use crate::hud::{against, facts, wide};
+use crate::hud::{against, facts};
 use crate::menus::{purse, tabs, title};
 use crate::powers::colour;
 use crate::save::Progress;
@@ -175,6 +175,17 @@ fn thing(p: &mut ChildSpawnerCommands, i: usize, here: bool, can: bool, size: Ve
         .with_children(what);
 }
 
+/// A tower nobody has found yet: its outline behind a lock. There is nothing to be had by touching it.
+fn hidden(p: &mut ChildSpawnerCommands, art: &Art, t: Tower, size: Vec2) {
+    let node = Node { width: px(size.x), height: px(size.y), border: UiRect::all(px(1)), ..default() };
+    p.spawn((middle(node), BorderColor::all(EDGE.with_alpha(0.4)), Pickable::IGNORE)).with_children(|b| {
+        b.spawn(art.portrait(t.spec().id, 38.0, DARK));
+        b.spawn((Node { position_type: PositionType::Absolute, ..default() }, Pickable::IGNORE)).with_children(|b| {
+            b.spawn(art.picture("lock", 16.0, DIM));
+        });
+    });
+}
+
 fn shelf() -> impl Bundle {
     (Node { flex_wrap: FlexWrap::Wrap, row_gap: px(5), justify_content: JustifyContent::Center, ..row(5.0) }, Pickable::IGNORE)
 }
@@ -215,23 +226,18 @@ fn towers(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, chosen: 
     p.spawn(shelf()).with_children(|s| {
         for (i, t) in TOWERS.into_iter().enumerate() {
             let known = unlocked(t, progress.won());
-            let can = known && progress.mastery_price(t).is_some_and(|p| p <= progress.cinders);
-            thing(s, i, t == chosen, can, Vec2::new(46.0, 52.0), |b| {
-                b.spawn(art.portrait(t.spec().id, 38.0, if known { Color::WHITE } else { DARK }));
-                if known {
-                    strokes(b, progress.perks.mastered(t), MASTERY, CINDER);
-                }
+            let size = Vec2::new(46.0, 52.0);
+            if !known {
+                hidden(s, art, t, size);
+                continue;
+            }
+            let can = progress.mastery_price(t).is_some_and(|p| p <= progress.cinders);
+            thing(s, i, t == chosen, can, size, |b| {
+                b.spawn(art.portrait(t.spec().id, 38.0, Color::WHITE));
+                strokes(b, progress.perks.mastered(t), MASTERY, CINDER);
             });
         }
     });
-    let after = (0..).find(|won| unlocked(chosen, *won)).unwrap_or(0);
-    if progress.won() < after {
-        head(p, art, "Not found yet", 0, 0, CINDER);
-        locked(p, art, after);
-        gap(p);
-        wide(p, art, Act::ShowTower(chosen), Kind::Plain, "THE DRAWINGS");
-        return;
-    }
     head(p, art, chosen.spec().name, progress.perks.mastered(chosen), MASTERY, CINDER);
     p.spawn(art.text(step(chosen), 14.0, DIM));
     gap(p);

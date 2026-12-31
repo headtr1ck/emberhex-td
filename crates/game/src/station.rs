@@ -9,14 +9,15 @@ use std::f32::consts::TAU;
 use std::time::Duration;
 
 use bevy::animation::transition::AnimationTransitions;
-use bevy::asset::LoadState;
-use bevy::gltf::{Gltf, GltfExtras, GltfMaterialName, GltfMesh};
+use bevy::asset::{LoadState, RenderAssetUsages};
+use bevy::gltf::{Gltf, GltfExtras, GltfLoaderSettings, GltfMaterialName, GltfMesh};
 use bevy::mesh::morph::MorphWeights;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 use game3_sim::kinds::{Enemy, LAST, Tower};
 use game3_sim::powers::Power;
 
+use crate::battle::Battle;
 use crate::canvas::Look;
 use crate::effects::{Bit, Effects, rgb};
 use crate::hologram::Hologram;
@@ -58,6 +59,8 @@ pub struct Show {
 #[derive(Resource, Default)]
 pub struct Station {
     files: HashMap<&'static str, Handle<Gltf>>,
+    /// Since when they are on their way.
+    asked: Option<f32>,
     /// What is asked for; nothing outside of the rooms.
     pub show: Option<Show>,
     /// Something has worked: they are glad, and sparks fly.
@@ -159,10 +162,37 @@ impl Who {
     }
 }
 
-/// They come after everything else, so that nobody waits for them before the menu is there.
-fn load(models: Res<Models>, mut station: ResMut<Station>, assets: Res<AssetServer>) {
-    if models.done && station.files.is_empty() {
-        station.files = FILES.iter().map(|id| (*id, assets.load(format!("models/{id}.glb")))).collect();
+/// They come after everything else, so that nobody waits for them before the menu is there. While somebody plays they
+/// go: their pictures would take as much memory as all the rest. As soon as it is won or lost they come again.
+fn load(
+    models: Res<Models>,
+    battle: Option<Res<Battle>>,
+    gltfs: Res<Assets<Gltf>>,
+    mut station: ResMut<Station>,
+    assets: Res<AssetServer>,
+    time: Res<Time<Real>>,
+) {
+    let played = battle.is_some_and(|b| b.demo.is_none() && !b.counted);
+    if played && station.show.is_none() {
+        if !station.files.is_empty() {
+            station.files.clear();
+            station.asked = None;
+        }
+        return;
+    }
+    // one after the other, as each needs much room while it is unpacked, and first whoever is waited for
+    let there = |h: &Handle<Gltf>| gltfs.contains(h) || matches!(assets.load_state(h), LoadState::Failed(_));
+    if !models.done || !station.files.values().all(there) {
+        return;
+    }
+    let wanted = station.show.map(|s| s.who.at());
+    let first = wanted.into_iter().flat_map(|(room, person)| [room, person]);
+    if let Some(id) = first.chain(FILES).find(|id| !station.files.contains_key(id)) {
+        let load = assets.load_builder().with_settings(|s: &mut GltfLoaderSettings| s.load_materials = RenderAssetUsages::RENDER_WORLD);
+        station.files.insert(id, load.load(format!("models/{id}.glb")));
+        station.asked.get_or_insert(time.elapsed_secs());
+    } else if let Some(asked) = station.asked.take() {
+        info!("the rooms are there after {:.1} s", time.elapsed_secs() - asked);
     }
 }
 
@@ -189,9 +219,11 @@ fn stage(
             (station.light, station.near) = (0.0, if show.near { 1.0 } else { 0.0 });
         }
     }
-    let (room, _) = who.at();
-    let lost = station.files.get(room).is_some_and(|h| matches!(assets.load_state(h), LoadState::Failed(_)));
-    if lost || sets.iter().any(|(_, s, _)| s.who == who) || !station.ready(room, &gltfs) {
+    let (room, person) = who.at();
+    let lost = |id| station.files.get(id).is_some_and(|h| matches!(assets.load_state(h), LoadState::Failed(_)));
+    // nobody is to come into a room that is already seen
+    let there = station.ready(room, &gltfs) && (station.ready(person, &gltfs) || lost(person));
+    if lost(room) || !there || sets.iter().any(|(_, s, _)| s.who == who) {
         return;
     }
     let Some(scene) = station.files.get(room).and_then(|h| gltfs.get(h)).and_then(|g| g.default_scene.clone()) else { return };
