@@ -12,6 +12,7 @@ use bevy::prelude::*;
 use bevy::render::RenderPlugin;
 use bevy::render::settings::{RenderCreation, WgpuSettings};
 use bevy::time::TimeUpdateStrategy;
+use bevy::ui::ComputedStackIndex;
 use bevy::window::{CursorMoved, PrimaryWindow, WindowEvent, WindowResized};
 use bevy::winit::WinitPlugin;
 
@@ -116,11 +117,11 @@ impl Game {
         all.join("\n")
     }
 
-    /// Where a button is, in units of the window.
+    /// Where a button is, in units of the window. If there are two of them it is the one on top.
     pub fn place(&mut self, act: Act) -> Option<Vec2> {
         let world = self.app.world_mut();
-        let mut all = world.query::<(&Act, &ComputedNode, &UiGlobalTransform)>();
-        let found = all.iter(world).find(|(a, n, _)| **a == act && n.size().x > 0.0)?;
+        let mut all = world.query::<(&Act, &ComputedNode, &UiGlobalTransform, &ComputedStackIndex)>();
+        let found = all.iter(world).filter(|b| *b.0 == act && b.1.size().x > 0.0).max_by_key(|b| b.3.0)?;
         Some(found.2.translation * found.1.inverse_scale_factor() * world.resource::<UiScale>().0)
     }
 

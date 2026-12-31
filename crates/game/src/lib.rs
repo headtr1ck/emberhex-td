@@ -8,6 +8,7 @@ mod bloom;
 mod board;
 mod camera;
 mod canvas;
+mod corpses;
 mod device;
 mod effects;
 mod fps;
@@ -15,6 +16,7 @@ mod hud;
 mod menus;
 mod models;
 mod powers;
+mod ragdoll;
 mod save;
 mod script;
 mod sound;
@@ -86,6 +88,7 @@ fn app(engine: PluginGroupBuilder) -> App {
             story::plugin,
             battle::plugin,
             view::plugin,
+            corpses::plugin,
             bloom::plugin,
             hud::plugin,
             powers::plugin,

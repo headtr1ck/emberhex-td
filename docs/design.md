@@ -237,6 +237,12 @@ Each writes a glTF file for the game and pictures to judge it by.
 - **Creatures:** at most about 4,000 triangles, since there can be hundreds. One skin on a skeleton,
   with its animations in the file. The finer detail is baked into textures from a detailed version.
 
+**The dead** are thrown by what killed them, fall limp and lie there until the next wave comes; then
+they sink into the ground as ash. What killed them can be seen: ash after fire, ice after cold, a
+puddle after poison, scorched skin after lightning. They are dark and matt, without eyes, glow or
+health bar, so nobody takes them for the living. After the last wave they stay. Only the look is
+concerned: the rules know nothing of them.
+
 ## How it is built
 
 - `crates/sim`: the rules, without Bevy. Fixed time steps and the same result every time, so waves
@@ -245,6 +251,11 @@ Each writes a glTF file for the game and pictures to judge it by.
 - `crates/game`: what you see and touch, with Bevy.
 - All that glows, burns or hovers is drawn into two meshes made anew each frame
   (`crates/game/src/canvas.rs`): however much happens, that is two things to draw.
+- The dead (`crates/game/src/corpses.rs`) move by a small simulation of our own
+  (`crates/game/src/ragdoll.rs`): the body is a box of eight points that keeps its shape, and each
+  limb hangs from it by a point at its tip. The names of the bones say what goes limp. At rest
+  they only cost being drawn. At most 40 lie there on a phone and 70 elsewhere; then the smallest and
+  oldest go first.
 - Sounds, music, icons and interface pictures come from scripts in `tools`, like the models. What
   hits, breaks or screams is layered from CC0 recordings (`tools/samples`) and tones; the six pieces of
   music are computed, share one tune, and change with the sector and with bosses. What is heard often

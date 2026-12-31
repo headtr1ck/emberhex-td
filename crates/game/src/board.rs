@@ -8,6 +8,8 @@ use game3_sim::hex::{Hex, Pos};
 use game3_sim::levels::DEEP;
 use game3_sim::map::{COLS, Cell, Map, ROWS};
 
+use crate::ragdoll::{Pillar, Solid};
+
 /// The middle of the map lies in the middle of the world.
 pub fn middle() -> Pos {
     Pos::new((COLS as f32 - 0.5) / 2.0, (ROWS as f32 - 1.0) * game3_sim::hex::ROW / 2.0)
@@ -264,6 +266,89 @@ pub fn den(sector: usize) -> &'static str {
 #[derive(Component)]
 pub struct OnField;
 
+/// The land lies this many hexes further than the field, to the sides and up and down.
+const AROUND: (i32, i32) = (6, 7);
+
+/// The ground as something can lie on it: how high each hex is, what stands on it, and where it goes
+/// down. Laid with the field.
+#[derive(Resource, Default)]
+pub struct Land {
+    /// The height of each hex, and of the stones in its middle.
+    tops: Vec<(f32, f32)>,
+    /// Where a shaft begins, and which way it goes from there.
+    shafts: Vec<(Vec2, Vec2)>,
+    /// The reactor, the mounds, and the towers of the moment.
+    pillars: Vec<Pillar>,
+    /// How many of them were there before any tower.
+    always: usize,
+}
+
+impl Land {
+    fn new(map: &Map, open: bool) -> Self {
+        let flat = |p: Pos| world(p, 0.0).xz();
+        let mut land = Self::default();
+        land.pillars.push(Pillar { at: flat(middle_of_reactor(map)), radius: 0.85, top: 1.0 });
+        for e in &map.entrances {
+            let way = into_ground(map, *e);
+            if open {
+                land.pillars.push(Pillar { at: flat(deep(map, *e)), radius: 1.05, top: 0.6 });
+            } else {
+                land.shafts.push((flat(e.centre() + way * 0.5), Vec2::new(way.x, way.y)));
+            }
+        }
+        land.always = land.pillars.len();
+        land
+    }
+
+    /// Where the towers are now. Says whether that is news.
+    pub fn build(&mut self, towers: impl Iterator<Item = Pillar>) -> bool {
+        let now: Vec<Pillar> = towers.collect();
+        let news = self.pillars[self.always..] != now;
+        if news {
+            self.pillars.truncate(self.always);
+            self.pillars.extend(now);
+        }
+        news
+    }
+
+    /// What is under a place that lies in a shaft: a ramp that goes 2 deep, or the heap round it. See
+    /// `tools/models/shaft.py`.
+    fn in_shaft(&self, at: Vec2) -> Option<f32> {
+        self.shafts.iter().find_map(|(from, way)| {
+            let along = (at - *from).dot(*way) / 1.4;
+            let aside = (at - *from).perp_dot(*way).abs();
+            if !(0.0..1.4).contains(&along) || aside > 1.2 {
+                return None;
+            }
+            let smooth = |a: f32, b: f32| {
+                let t = ((along - a) / (b - a)).clamp(0.0, 1.0);
+                t * t * (3.0 - 2.0 * t)
+            };
+            let hole = along < 1.0 && aside < 0.31 + 0.33 * smooth(0.20, 0.75);
+            hole.then(|| -0.14 - 1.8 * smooth(0.0, 0.92))
+        })
+    }
+}
+
+impl Solid for Land {
+    fn height(&self, at: Vec2) -> f32 {
+        if let Some(low) = self.in_shaft(at) {
+            return low;
+        }
+        let hex = Hex::at(on_map(Vec3::new(at.x, 0.0, at.y)));
+        let wide = COLS + 2 * AROUND.0;
+        let (col, row) = (hex.col + AROUND.0, hex.row + AROUND.1);
+        let there = if (0..wide).contains(&col) { self.tops.get((row * wide + col) as usize) } else { None };
+        let (top, stone) = there.copied().unwrap_or((0.1, 0.0));
+        let off = world(hex.centre(), 0.0).xz().distance(at);
+        top + stone * (1.0 - off / 0.42).max(0.0)
+    }
+
+    fn pillars(&self) -> &[Pillar] {
+        &self.pillars
+    }
+}
+
 pub fn lay(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -274,16 +359,19 @@ pub fn lay(
 ) {
     let biome = &BIOMES[sector];
     let open = den(sector) == "nest";
+    let mut land = Land::new(map, open);
     let mut ground = Shape::default();
     let mut glow = Shape::default();
-    for row in -7..ROWS + 7 {
-        for col in -6..COLS + 6 {
+    for row in -AROUND.1..ROWS + AROUND.1 {
+        for col in -AROUND.0..COLS + AROUND.0 {
             let hex = Hex::new(col, row);
             let cell = if under_reactor(map, hex) { Some(Cell::Reactor) } else { map.cell(hex) };
             // a shaft takes up the hex before the entrance and those behind it, and the land round it is level
             let shaft = map.entrances.iter().map(|e| deep(map, *e).distance(hex.centre())).fold(9.0, f32::min);
             let free = !built_on(map, hex);
             if free && shaft < 0.95 && !open {
+                // (the heap round the shaft)
+                land.tops.push((0.2, 0.0));
                 continue;
             }
             let base = middle_of_reactor(map).distance(hex.centre());
@@ -316,6 +404,7 @@ pub fn lay(
                 None if luck(hex, 5) > 0.62 && out < 4.0 => 2,
                 _ => 0,
             };
+            land.tops.push((up, if cell == Some(Cell::Crystal) { 0.6 } else { 0.1 * stones as f32 }));
             for n in 0..stones {
                 let k = n * 7 + 10;
                 let a = luck(hex, k) * std::f32::consts::TAU;
@@ -338,6 +427,7 @@ pub fn lay(
             }
         }
     }
+    commands.insert_resource(land);
     commands.spawn((
         OnField,
         Mesh3d(meshes.add(ground.mesh())),
