@@ -20,4 +20,5 @@ mod settings;
 mod shown;
 mod sound;
 mod story;
+mod tubes;
 mod workshop;

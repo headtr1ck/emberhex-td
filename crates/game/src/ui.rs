@@ -43,6 +43,7 @@ pub enum Setting {
     Glow,
     Shadows,
     Smooth,
+    Fine,
     Shake,
     Fps,
 }

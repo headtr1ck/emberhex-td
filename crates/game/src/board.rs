@@ -9,6 +9,8 @@ use game3_sim::levels::DEEP;
 use game3_sim::map::{COLS, Cell, Map, ROWS};
 
 use crate::ragdoll::{Pillar, Solid};
+/// So much is taken off the corners of the walls that stand out into a way, or they would leave little of it.
+const BLUNT: f32 = 0.08;
 
 /// The middle of the map lies in the middle of the world.
 pub fn middle() -> Pos {
@@ -192,11 +194,12 @@ impl Shape {
         self.triangle(a, c, d, [low, high, high]);
     }
 
-    /// A column with a bevelled rim.
-    fn column(&mut self, at: Vec3, low: f32, colour: Vec3, edge: Vec3, tilt: Vec2) {
+    /// A column with a bevelled rim. Its corners can be blunt.
+    fn column(&mut self, at: Vec3, low: f32, colour: Vec3, edge: Vec3, tilt: Vec2, blunt: [bool; 6]) {
         let ring = |r: f32, y: f32| {
             std::array::from_fn::<Vec3, 6, _>(|i| {
                 let a = (i as f32 + 0.5) * std::f32::consts::FRAC_PI_3;
+                let r = if blunt[i] { r - BLUNT } else { r };
                 let (x, z) = (a.cos() * r, a.sin() * r);
                 at + Vec3::new(x, y + x * tilt.x + z * tilt.y, z)
             })
@@ -209,6 +212,20 @@ impl Shape {
             self.quad(rim[i], top[i], top[j], rim[j], edge, edge);
             self.quad(foot[i], rim[i], rim[j], foot[j], dark, colour * 0.75);
         }
+    }
+
+    /// The floor where the corner of a wall beside it is blunt.
+    fn nook(&mut self, at: Vec3, corner: usize, wall: usize, colour: Vec3) {
+        let point = |i: usize| {
+            let a = (i as f32 + 0.5) * std::f32::consts::FRAC_PI_3;
+            at + Vec3::new(a.cos(), 0.0, a.sin()) * 0.577 + Vec3::Y * -0.045
+        };
+        let a = wall as f32 * std::f32::consts::FRAC_PI_3;
+        let middle = at + Vec3::new(a.cos(), 0.0, a.sin());
+        let (tip, end) = (point(corner), point(if wall == corner { corner + 5 } else { corner + 1 }));
+        let back = tip + (middle - tip).with_y(0.0).normalize() * (BLUNT + 0.03);
+        let (b, c) = if (back - tip).cross(end - tip).y > 0.0 { (back, end) } else { (end, back) };
+        self.triangle(tip, b, c, [colour; 3]);
     }
 
     /// A leaning, pointed stone.
@@ -413,7 +430,12 @@ pub fn lay(
                 };
             let at = world(hex.centre(), up);
             let tilt = if cell.is_none() { Vec2::new(luck(hex, 3) - 0.5, luck(hex, 4) - 0.5) * 0.15 } else { Vec2::ZERO };
-            ground.column(at, -0.6 - up, tone, edge, tilt);
+            let walked = |i: usize| map.cell(hex.neighbours()[i % 6]).is_some_and(Cell::walkable);
+            let wall = !cell.is_some_and(Cell::walkable);
+            ground.column(at, -0.6 - up, tone, edge, tilt, std::array::from_fn(|i| wall && walked(i) && walked(i + 1)));
+            for i in (0..6).filter(|i| !wall && walked(*i) != walked(*i + 1)) {
+                ground.nook(at, i, if walked(i) { (i + 1) % 6 } else { i }, tone * 0.9);
+            }
             land.tones.push(tone);
             let stones = match cell {
                 _ if level => 0,

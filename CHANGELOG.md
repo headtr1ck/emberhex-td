@@ -15,13 +15,23 @@ that of its release.
 - **The fallen stay on the field.** Creatures are thrown by what kills them, tumble and go limp.
   Where they come to rest, down a step or a shaft, only an empty shell is left of them: grey, frozen or
   molten. It slowly crumbles and fades into the ground, and is gone when the next wave comes.
+- **Rockets fly out of their tubes.** The one you see in the launcher is the one that is fired, whether hornet,
+  fat bomb or red lance, and the next one slides in behind it in time for the next shot. The bombs of the
+  mortar do the same.
 
 ### Changed
 
 - Alphas and bosses take less from the reactor when they get through, and are no longer a wall at the
   end of a level.
 - Health bars lie over fire and light.
+- Much faster in a fight: a third of the work for the processor, and the field is drawn in fewer pixels
+  on large screens. "Full resolution" in the settings brings them all back.
 - **Much harder from the fifth wave on.** The first three levels stay gentle.
+- **Calmer waves.** The horn is kept for the first wave of a level and for the last. In between two soft
+  notes are enough, and where a leader comes only its own roar is heard.
+- **Creatures have bodies.** They step aside for each other, overtake where there is room, climb over
+  slower ones where there is none, and keep off walls and towers. They are a little smaller for it, and
+  giants fit into their canyon.
 
 ### Fixed
 

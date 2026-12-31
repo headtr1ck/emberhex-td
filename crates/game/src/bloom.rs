@@ -216,7 +216,7 @@ fn touch(
     battle: Option<ResMut<Battle>>,
     mut control: ResMut<Control>,
     finger: Res<Finger>,
-    camera: Single<(&Camera, &GlobalTransform)>,
+    camera: Single<(&Camera, &GlobalTransform), With<Camera3d>>,
     window: Single<&Window>,
     scale: Res<UiScale>,
     blockers: Query<(&ComputedNode, &UiGlobalTransform), Or<(With<Blocks>, With<Act>)>>,

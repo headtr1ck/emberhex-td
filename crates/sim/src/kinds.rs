@@ -108,7 +108,55 @@ const PLAIN: EnemySpec = EnemySpec {
     gap: 0.9,
 };
 
+/// The body of a creature as the game shows it, in hexes. `size` in its spec is for hits; this is for
+/// getting past each other, and past walls.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Body {
+    /// How large its model is shown, compared with how it was made.
+    pub scale: f32,
+    /// From its middle to the tips of its legs, sideways: walls must stay clear of these.
+    pub legs: f32,
+    /// From its middle to its flank, and to its head: bodies must stay clear of each other, but legs may cross.
+    pub flank: f32,
+    pub head: f32,
+    pub tall: f32,
+}
+
+impl Body {
+    /// The same, so many times as large.
+    pub fn times(self, k: f32) -> Self {
+        Self { scale: self.scale * k, legs: self.legs * k, flank: self.flank * k, head: self.head * k, tall: self.tall * k }
+    }
+}
+
 impl Enemy {
+    /// Measured on the models, over a whole step of their walk (`tools/models/measure.py`).
+    pub fn body(self) -> Body {
+        let (scale, legs, flank, head, tall) = match self {
+            Self::Crawler => (0.80, 0.33, 0.125, 0.385, 0.37),
+            Self::Skitterer => (0.75, 0.36, 0.065, 0.30, 0.38),
+            Self::Swarmling => (1.0, 0.125, 0.065, 0.17, 0.19),
+            Self::Shellback => (0.72, 0.445, 0.37, 0.53, 0.52),
+            Self::Spore => (0.90, 0.265, 0.21, 0.21, 0.9),
+            Self::Manta => (0.90, 0.525, 0.25, 0.30, 0.36),
+            Self::Mender => (0.90, 0.21, 0.165, 0.27, 0.40),
+            Self::Brood => (0.80, 0.405, 0.26, 0.48, 0.52),
+            Self::Wraith => (0.80, 0.305, 0.20, 0.40, 0.58),
+            Self::Magmite => (0.75, 0.425, 0.25, 0.45, 0.54),
+            Self::Burrower => (0.65, 0.555, 0.25, 0.85, 0.56),
+            Self::Queen => (0.90, 1.05, 0.28, 0.80, 1.4),
+            Self::Titan => (0.60, 0.81, 0.26, 1.10, 1.66),
+            Self::Husk => (0.80, 0.33, 0.125, 0.385, 0.58),
+            Self::Shard => (1.0, 0.14, 0.06, 0.17, 0.23),
+            Self::Geode => (0.85, 0.33, 0.21, 0.36, 0.61),
+            Self::Warden => (0.90, 0.205, 0.13, 0.20, 0.87),
+            Self::Siphon => (0.90, 0.49, 0.15, 0.30, 0.86),
+            Self::Hulk => (0.60, 0.81, 0.26, 1.10, 1.98),
+            Self::Hollow => (0.55, 0.915, 0.20, 0.35, 1.90),
+        };
+        Body { scale: 1.0, legs, flank, head, tall }.times(scale)
+    }
+
     pub fn spec(self) -> &'static EnemySpec {
         const SPECS: [EnemySpec; 20] = [
             EnemySpec { id: "crawler", name: "Crawler", about: "The common sort. Nothing special, but there are many.", ..PLAIN },

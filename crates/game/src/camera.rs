@@ -1,10 +1,16 @@
 //! One camera: over the whole field while playing, gliding round it behind the menus.
+//!
+//! The screen of a phone has more pixels than its graphics chip can light in time. Unless the settings
+//! ask for a fine picture, the field is drawn smaller and enlarged; the interface over it stays sharp.
 
-use bevy::camera::Hdr;
+use bevy::anti_alias::fxaa::Fxaa;
+use bevy::camera::{Hdr, ImageRenderTarget, RenderTarget};
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::CascadeShadowConfigBuilder;
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
+use bevy::render::render_resource::TextureFormat;
+use bevy::window::WindowRef;
 use game3_sim::map::{COLS, Map, ROWS};
 use game3_sim::sim::Sim;
 
@@ -23,6 +29,17 @@ const POWERS: f32 = 74.0;
 /// How far a cave reaches from its middle, and the reactor.
 const CAVE: f32 = 1.12;
 const REACTOR: f32 = 0.85;
+
+/// So many pixels wide is the picture of the field at most, if it needn't be fine.
+const COARSE: u32 = 880;
+
+/// Shows the small picture on the whole screen, and the camera that sees this and the interface.
+#[derive(Component)]
+struct Enlarged;
+/// Put this in to look at one place from close by, from the side the camera is always on: where, and from
+/// how far. Only scripts do.
+#[derive(Resource)]
+pub struct Near(pub Vec3, pub f32);
 
 #[derive(Component)]
 struct Key;
@@ -74,6 +91,43 @@ fn settings(
     if key.shadow_maps_enabled != s.shadows {
         key.shadow_maps_enabled = s.shadows;
     }
+}
+
+/// Has the field drawn as large as it should be.
+fn detail(
+    mut commands: Commands,
+    progress: Res<Progress>,
+    window: Single<&Window>,
+    camera: Single<(Entity, &RenderTarget, &mut Projection), With<Camera3d>>,
+    shown: Query<Entity, With<Enlarged>>,
+    mut images: ResMut<Assets<Image>>,
+    mut last: Local<UVec2>,
+) {
+    let (have, (e, target, mut eye)) = (window.physical_size(), camera.into_inner());
+    let coarse = !progress.settings.fine && have.x > COARSE;
+    let want = if coarse { UVec2::new(COARSE, (COARSE * have.y).div_ceil(have.x)) } else { UVec2::ZERO };
+    if *last == want || have.min_element() == 0 {
+        return;
+    }
+    *last = want;
+    // or the engine wouldn't look at the new size
+    eye.set_changed();
+    shown.iter().for_each(|e| commands.entity(e).despawn());
+    if let RenderTarget::Image(old) = target {
+        images.remove(&old.handle);
+    }
+    if !coarse {
+        commands.entity(e).insert(RenderTarget::Window(WindowRef::Primary)).remove::<Fxaa>();
+        return;
+    }
+    let image = images.add(Image::new_target_texture(want.x, want.y, TextureFormat::Rgba8UnormSrgb, None));
+    // (places on the screen are the same for both)
+    let small = ImageRenderTarget { handle: image.clone(), scale_factor: want.x as f32 / window.width() };
+    // steps along the edges would be enlarged as well
+    commands.entity(e).insert((RenderTarget::Image(small), Fxaa::default()));
+    commands.spawn((Enlarged, Camera2d, Camera { order: 1, ..default() }, Msaa::Off));
+    let whole = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
+    commands.spawn((Enlarged, ImageNode::new(image), whole, GlobalZIndex(-1), Pickable::IGNORE));
 }
 
 fn mood(
@@ -155,6 +209,7 @@ fn place(
     mut fx: ResMut<Effects>,
     progress: Res<Progress>,
     time: Res<Time>,
+    near: Option<Res<Near>>,
     mut last: Local<(u32, Vec3)>,
 ) {
     let size = Vec2::new(window.width(), window.height());
@@ -172,6 +227,9 @@ fn place(
         let t = time.elapsed_secs() * 0.06;
         let eye = last.1 + Vec3::new(t.sin() * 13.0, 11.5, t.cos() * 13.0);
         Transform::from_translation(eye).looking_at(last.1, Vec3::Y)
+    } else if let Some(near) = near {
+        let look = Quat::from_rotation_x(-PITCH.to_radians());
+        Transform::from_translation(near.0 - look * Vec3::NEG_Z * near.1).with_rotation(look)
     } else {
         overview(size, scale.0, &b.sim.setup.map, progress.equipped().powers.iter().any(|p| *p > 0))
     };
@@ -183,5 +241,5 @@ fn place(
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, start).add_systems(Update, (settings, mood, place.after(crate::battle::Advance)));
+    app.add_systems(Startup, start).add_systems(Update, (settings, detail, mood, place.after(crate::battle::Advance)));
 }

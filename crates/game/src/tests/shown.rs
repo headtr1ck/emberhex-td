@@ -42,17 +42,19 @@ fn all_fire(level: usize, step: u8, form: u8) -> Game {
         let all = g.get::<Battle>().sim.towers.iter();
         all.filter(|t| t.dealt == 0.0 && !matches!(t.kind, Tower::Relay | Tower::Cryo)).map(|t| t.kind).collect::<Vec<_>>()
     };
-    let mut slowed = false;
+    let (mut slowed, mut bright) = (false, 0);
     for _ in 0..40 {
         g.seconds(0.5);
         slowed |= g.get::<Battle>().sim.creatures.iter().any(|c| c.slow > 0.0);
+        bright = bright.max(lights(&mut g));
         if idle(&g).is_empty() {
             break;
         }
     }
     assert_eq!(idle(&g), vec![], "in form {form} of level {step}");
     assert!(slowed || step == LAST);
-    assert!(lights(&mut g) > dark * 2, "nothing glows");
+    // (at its brightest: between two salvos there may be little)
+    assert!(bright > dark * 2, "nothing glows");
     g
 }
 
@@ -276,4 +278,29 @@ fn creatures_are_out_of_the_ground_when_they_reach_the_entrance() {
         }
     }
     assert!(below < -0.5 && near > 0, "it came from below ({below}), and by the entrance ({near})");
+}
+
+#[test]
+fn they_face_where_they_go_and_climb_over_the_large_ones() {
+    let mut g = Game::with(&veteran(3));
+    at_level(&mut g, 0, &[Tower::Pulse]);
+    send(&mut g, &[(Enemy::Shellback, 4), (Enemy::Skitterer, 12)]);
+    let (mut high, mut seen, mut last) = (0.0f32, 0, std::collections::HashMap::new());
+    for _ in 0..500 {
+        g.frames(1);
+        let all = g.app.world_mut();
+        let there: Vec<_> = all.query::<(Entity, &CreatureView, &Transform)>().iter(all).map(|(e, _, t)| (e, *t)).collect();
+        for (e, now) in there {
+            high = high.max(now.translation.y);
+            assert!(now.scale.x < 1.0);
+            let Some(before) = last.insert(e, now) else { continue };
+            let (went, ahead) = ((now.translation - before.translation).with_y(0.0), now.rotation * Vec3::NEG_Z);
+            // (on the way out of the cave it is pulled as well)
+            if went.length() > 0.02 && now.translation.z > -5.0 {
+                seen += 1;
+                assert!(went.normalize().dot(ahead) > 0.75, "it goes {went} and looks {ahead}");
+            }
+        }
+    }
+    assert!(seen > 100 && high > 0.1, "{seen} steps, and as high as {high}");
 }

@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use bevy::world_serialization::WorldAsset;
 use game3_sim::kinds::{ENEMIES, Enemy, TOWERS};
 
-const OTHERS: [&str; 7] = ["drone", "mine", "rocket", "reactor", "cave", "nest", "rift"];
+const OTHERS: [&str; 6] = ["drone", "mine", "reactor", "cave", "nest", "rift"];
 /// What is left of the creatures: only meshes, see `shells.rs`.
 const SHELLS: &str = "shells";
 

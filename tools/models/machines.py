@@ -11,6 +11,7 @@ renders the model in its first final form from the front and from the game's ang
 (`_moved`), and all steps (`_l1` to `_l3`, `_f0` to `_f2`, and `_front` of each). `quick` leaves out all but the first two.
 """
 import json
+import re
 import struct
 
 import kit
@@ -63,6 +64,20 @@ def until(n, parent=None):
 def form(n, parent=None):
     """The parent of what a machine only has in its final form n: 0, 1 or 2. (That is level 4.)"""
     return pivot(f"{parent.name}_form_{n}" if parent else f"form_{n}", (0, 0, 0), parent)
+
+
+def loaded(n, at, tip, parent, step=""):
+    """What a rocket or a bomb hangs on that is really fired: it lies along the +y of `at`, `tip` long. Its number
+    says when its turn comes, and which muzzle is its own."""
+    pivot(f"{step}muzzle_{n}", at @ Vector((0, tip, 0)), parent)
+    o = pivot(f"{step}tube_{n}", parent=parent)
+    o.matrix_basis = at
+    return o
+
+
+def feed(back, down, parent, step=""):
+    """Where a new one waits before it slides into its tube: so far back along its own way, so far below."""
+    pivot(f"{step}load", (0, -back, -down), parent)
 
 
 def add(bm, stuff, parent=None, bevel=0.0, smooth=False, matrix=None, segments=1, fine=False):
@@ -341,8 +356,15 @@ def make(name, build, height, distance, pose=None, small=False):
             edge["z"] = max(z, (round(w.z, 3), o.parent.name if o.parent else "base"))
         groups.setdefault(o.parent, []).append(o)
     pieces = [joined(g, f"{parent.name if parent else name}_mesh") for parent, g in groups.items()]
+    # rockets that are all the same share one mesh, so that they are drawn at once
+    first = {}
+    for p in pieces:
+        kind = re.fullmatch(r"(.*tube)_\d+_mesh", p.name)
+        one = first.setdefault(kind[1], p) if kind else p
+        if len(one.data.vertices) == len(p.data.vertices) and all((a.co - b.co).length < 1e-5 for a, b in zip(one.data.vertices, p.data.vertices)):
+            p.data = one.data
     out = ROOT / "assets/models" / f"{name}.glb"
-    bpy.ops.export_scene.gltf(filepath=str(out), export_format="GLB", export_apply=True)
+    bpy.ops.export_scene.gltf(filepath=str(out), export_format="GLB")
     count = {p.name.removesuffix("_mesh"): triangles([p]) for p in pieces}
     raw = out.read_bytes()
     there = [x["name"] for x in json.loads(raw[20 : 20 + struct.unpack("<I", raw[12:16])[0]])["nodes"] if "mesh" not in x]

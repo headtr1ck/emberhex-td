@@ -96,7 +96,7 @@ fn aim(
     finger: Res<Finger>,
     buttons: Query<(&PowerButton, &ComputedNode, &UiGlobalTransform)>,
     blockers: Query<(&ComputedNode, &UiGlobalTransform), Or<(With<Blocks>, With<Act>)>>,
-    camera: Single<(&Camera, &GlobalTransform)>,
+    camera: Single<(&Camera, &GlobalTransform), With<Camera3d>>,
     window: Single<&Window>,
     scale: Res<UiScale>,
     mut sounds: ResMut<Sounds>,
