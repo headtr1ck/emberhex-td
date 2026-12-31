@@ -8,6 +8,6 @@
 - [x] A third final form for every tower, and mastery of towers that lasts
 - [x] Story: transmissions between levels, an archive, more to read about every creature
 - [x] Twenty more levels in two new sectors, with new creatures
-- [ ] A simpler and finer interface
+- [x] A simpler and finer interface
 - [x] Richer sounds and music
-- [ ] All of it before judges who don't know what they are looking at (`judging.md`)
+- [x] All of it before judges who don't know what they are looking at (`judging.md`)

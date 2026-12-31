@@ -178,6 +178,9 @@ fn act(
         nav.dirty = true;
         match act {
             Act::Go(screen) => {
+                if (nav.screen, screen) == (Screen::Menu, Screen::Levels) {
+                    nav.sector = Level::sector(progress.won().min(LEVELS.len() - 1));
+                }
                 nav.screen = screen;
                 nav.detail = None;
             }
@@ -514,9 +517,14 @@ fn levels(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, nav: &Na
     });
     let (name, about) = SECTORS[nav.sector];
     let colour = sector_colour(nav.sector);
+    let first = nav.sector * PER_SECTOR;
     p.spawn((column(0.0), Pickable::IGNORE)).with_children(|c| {
         c.spawn(art.strong(name, 27.0, colour));
-        c.spawn(art.text(about, 16.0, DIM));
+        if progress.open(first) {
+            c.spawn(art.text(about, 16.0, DIM));
+        } else {
+            c.spawn(art.text(format!("Opens when level {first} is won"), 16.0, GOLD));
+        }
     });
     // a trail of hexes, from the bottom up
     p.spawn((middle(Node { flex_grow: 1.0, ..default() }), Pickable::IGNORE)).with_children(|m| {
@@ -535,10 +543,10 @@ fn levels(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, nav: &Na
                     let at = a.lerp(b, k as f32 / 8.0);
                     let node = Node {
                         position_type: PositionType::Absolute,
-                        left: px(at.x - 2.0),
-                        top: px(at.y - 2.0),
-                        width: px(4),
-                        height: px(4),
+                        left: px(at.x - 2.5),
+                        top: px(at.y - 2.5),
+                        width: px(5),
+                        height: px(5),
                         ..default()
                     };
                     field.spawn((
@@ -579,8 +587,14 @@ fn levels(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, nav: &Na
                         FAINT.with_alpha(0.6)
                     };
                     b.spawn((ImageNode::new(art.image("hex")).with_color(fill), whole(), Pickable::IGNORE));
-                    b.spawn((ImageNode::new(art.image("hex_line")).with_color(line), whole(), Pickable::IGNORE));
-                    if open {
+                    let mut edge = b.spawn((ImageNode::new(art.image("hex_line")).with_color(line), whole(), Pickable::IGNORE));
+                    if next {
+                        edge.insert((Beckons, UiTransform::default()));
+                    }
+                    if next {
+                        b.spawn(art.strong((level + 1).to_string(), 25.0, INK));
+                        b.spawn(art.strong("NEXT", 13.0, INK));
+                    } else if open {
                         b.spawn(art.strong((level + 1).to_string(), 25.0, INK));
                         b.spawn((row(1.0), Pickable::IGNORE)).with_children(|r| {
                             for s in 0..3 {
@@ -599,6 +613,16 @@ fn levels(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, nav: &Na
     });
 }
 
+/// The level to play next draws the eye.
+#[derive(Component)]
+struct Beckons;
+
+fn beckon(mut edges: Query<&mut UiTransform, With<Beckons>>, time: Res<Time<Real>>) {
+    for mut form in &mut edges {
+        form.scale = Vec2::splat(1.05 + 0.05 * (time.elapsed_secs() * 4.0).sin());
+    }
+}
+
 fn briefing(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, nav: &Nav, at: Vec2) {
     let level = &LEVELS[nav.level];
     title(p, art, Screen::Levels, &format!("LEVEL {}", nav.level + 1), vec![]);
@@ -614,18 +638,19 @@ fn briefing(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, nav: &
                 });
                 let open = maps::load(level.map).is_open();
                 c.spawn(art.text(format!("{}, {} waves", level.map_name(), level.waves), 14.0, DIM));
-                c.spawn(art.text(if open { "Open ground: towers are walls" } else { "Canyon: they keep to the path" }, 14.0, DIM));
+                c.spawn(art.text(if open { "Open ground: your towers are walls" } else { "Canyon: they keep to the path" }, 14.0, DIM));
             });
-            map(r, level.map, Level::sector(nav.level));
+            map(r, art, level.map, Level::sector(nav.level));
         });
         p.spawn(art.strong("WHO IS COMING", 15.0, DIM));
         p.spawn((fixed(Node { flex_wrap: FlexWrap::Wrap, row_gap: px(8), ..row(8.0) }), Pickable::IGNORE)).with_children(|r| {
             for e in level.enemies() {
                 let edge = if e.spec().boss { BAD } else { EDGE };
-                r.spawn(button(Act::ShowEnemy(e), Kind::Plain, middle(Node { width: px(68), height: px(68), ..default() })))
+                r.spawn(button(Act::ShowEnemy(e), Kind::Plain, middle(Node { width: px(88), height: px(88), ..column(0.0) })))
                     .insert(BorderColor::all(edge))
                     .with_children(|b| {
-                        b.spawn(art.portrait(e.spec().id, 60.0, Color::WHITE));
+                        b.spawn(art.portrait(e.spec().id, 62.0, Color::WHITE));
+                        b.spawn((art.text(e.spec().name, 12.0, INK), TextLayout::justify(Justify::Center)));
                     });
             }
         });
@@ -643,9 +668,9 @@ fn briefing(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, nav: &
         p.spawn((fixed(Node { flex_wrap: FlexWrap::Wrap, row_gap: px(8), ..row(8.0) }), Pickable::IGNORE)).with_children(|r| {
             for t in &have {
                 let taken = progress.loadout.contains(t);
-                let node = Node { width: px(88), height: px(104), ..column(0.0) };
-                r.spawn(button(Act::Pick(*t), if taken { Kind::Main } else { Kind::Off }, middle(node))).with_children(|b| {
-                    b.spawn(art.portrait(t.spec().id, 64.0, if taken { Color::WHITE } else { Color::srgba(0.6, 0.6, 0.7, 0.7) }));
+                let node = Node { width: px(88), height: px(92), ..column(0.0) };
+                r.spawn(button(Act::Pick(*t), if taken { Kind::Main } else { Kind::Plain }, middle(node))).with_children(|b| {
+                    b.spawn(art.portrait(t.spec().id, 60.0, if taken { Color::WHITE } else { Color::srgba(0.75, 0.75, 0.82, 0.85) }));
                     b.spawn((art.text(t.spec().name, 12.0, if taken { INK } else { DIM }), TextLayout::justify(Justify::Center)));
                 });
             }
@@ -670,13 +695,13 @@ fn briefing(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, nav: &
 }
 
 /// The map in small.
-fn map(p: &mut ChildSpawnerCommands, which: usize, sector: usize) {
+fn map(p: &mut ChildSpawnerCommands, art: &Art, which: usize, sector: usize) {
     let map = maps::load(which);
     let biome = &BIOMES[sector];
     let size = 13.0;
     let c = |v: Vec3, more: f32| Color::linear_rgb(v.x * more, v.y * more, v.z * more);
     let (w, h) = ((COLS as f32 + 0.5) * size, (ROWS as f32 - 1.0) * size * 0.866 + size);
-    p.spawn((Node { width: px(w), height: px(h), flex_shrink: 0.0, ..default() }, Pickable::IGNORE)).with_children(|m| {
+    let small = |m: &mut ChildSpawnerCommands| {
         for row in 0..ROWS {
             for col in 0..COLS {
                 let hex = Hex::new(col, row);
@@ -702,6 +727,17 @@ fn map(p: &mut ChildSpawnerCommands, which: usize, sector: usize) {
                 m.spawn((node, BackgroundColor(colour), Pickable::IGNORE));
             }
         }
+    };
+    p.spawn((Node { flex_shrink: 0.0, ..column(5.0) }, Pickable::IGNORE)).with_children(|p| {
+        p.spawn((Node { width: px(w), height: px(h), ..default() }, Pickable::IGNORE)).with_children(small);
+        p.spawn((Node { justify_content: JustifyContent::Center, ..row(5.0) }, Pickable::IGNORE)).with_children(|r| {
+            let path = [(BAD, "they"), (THEIRS.with_alpha(0.55), "path"), (OURS, "you")];
+            for (colour, name) in path.into_iter().filter(|p| p.1 != "path" || !map.is_open()) {
+                let dot = Node { width: px(10), height: px(10), border_radius: BorderRadius::all(px(4)), ..default() };
+                r.spawn((dot, BackgroundColor(colour), Pickable::IGNORE));
+                r.spawn(art.text(name, 12.0, DIM));
+            }
+        });
     });
 }
 
@@ -725,7 +761,10 @@ fn archive(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, talks: 
                         _ => ("*".into(), GOLD),
                     };
                     b.spawn((art.strong(mark, 17.0, colour), Node { width: px(26), ..default() }));
-                    b.spawn(art.strong(note.title, 18.0, INK));
+                    b.spawn((Node { flex_grow: 1.0, ..default() }, art.strong(note.title, 18.0, INK)));
+                    if !progress.heard.contains(&n) {
+                        b.spawn(art.strong("NEW", 13.0, GOLD));
+                    }
                 });
             }
         });
@@ -733,15 +772,21 @@ fn archive(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, talks: 
     }
     list(p, at, 0.0).with_children(|l| {
         let grid = fixed(Node { flex_wrap: FlexWrap::Wrap, row_gap: px(10), justify_content: JustifyContent::Center, ..row(10.0) });
+        // known is whoever came in a level that is open
+        let known = |e: Enemy| LEVELS[..=progress.won().min(LEVELS.len() - 1)].iter().any(|l| l.enemies().contains(&e));
+        let met = ENEMIES.into_iter().filter(|e| known(*e)).count();
+        l.spawn((
+            art.text(format!("{met} of {} met. Touch one to read about it.", ENEMIES.len()), 15.0, DIM),
+            Node { margin: UiRect::bottom(px(8)), ..default() },
+        ));
         l.spawn((grid, Pickable::IGNORE)).with_children(|g| {
-            // known is whoever came in a level that is open
             for e in ENEMIES {
-                let known = LEVELS[..=progress.won().min(LEVELS.len() - 1)].iter().any(|l| l.enemies().contains(&e));
+                let known = known(e);
                 let node = Node { width: px(116), height: px(134), ..column(2.0) };
                 g.spawn(button(Act::ShowEnemy(e), Kind::Plain, middle(node))).with_children(|b| {
                     b.spawn(art.portrait(e.spec().id, 88.0, if known { Color::WHITE } else { Color::srgba(0.0, 0.0, 0.0, 0.95) }));
                     b.spawn((
-                        art.strong(if known { e.spec().name } else { "?" }, 14.0, if known { INK } else { FAINT }),
+                        art.strong(if known { e.spec().name } else { "Not met yet" }, 14.0, if known { INK } else { FAINT }),
                         TextLayout::justify(Justify::Center),
                     ));
                 });
@@ -818,11 +863,13 @@ fn settings(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Ve
                     r.spawn((art.strong(name, 18.0, INK), Node { flex_grow: 1.0, ..default() }));
                     for (by, text) in [(-1, "-"), (1, "+")] {
                         if by == 1 {
-                            r.spawn((
-                                art.strong(value.to_string(), 19.0, OURS),
-                                Node { width: px(28), ..default() },
-                                TextLayout::justify(Justify::Center),
-                            ));
+                            r.spawn((row(3.0), Pickable::IGNORE)).with_children(|r| {
+                                for k in 0..10u8 {
+                                    let bar = Node { width: px(7), height: px(10.0 + f32::from(k) * 1.6), ..default() };
+                                    let lit = i32::from(k) < i32::from(value);
+                                    r.spawn((bar, BackgroundColor(if lit { OURS } else { FAINT.with_alpha(0.4) }), Pickable::IGNORE));
+                                }
+                            });
                         }
                         r.spawn(button(Act::Set(what, by), Kind::Plain, middle(Node { width: px(54), height: px(48), ..default() })))
                             .with_children(|b| {
@@ -848,7 +895,22 @@ fn settings(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Ve
                     c.spawn(art.strong(name, 18.0, INK));
                     c.spawn(art.text(about, 13.0, DIM));
                 });
-                r.spawn(art.strong(if on { "ON" } else { "OFF" }, 18.0, if on { OURS } else { FAINT }));
+                // a switch, its knob to the right when it is on
+                let side = if on { JustifyContent::FlexEnd } else { JustifyContent::FlexStart };
+                let rail = Node {
+                    width: px(54),
+                    height: px(30),
+                    padding: UiRect::all(px(3)),
+                    border: UiRect::all(px(1)),
+                    border_radius: cut(9.0),
+                    justify_content: side,
+                    ..default()
+                };
+                let (back, edge) = if on { (Color::srgba(0.05, 0.36, 0.50, 0.96), OURS) } else { (NIGHT, FAINT) };
+                r.spawn((rail, BackgroundColor(back), BorderColor::all(edge), Pickable::IGNORE)).with_children(|r| {
+                    let knob = Node { width: px(22), height: px(22), border_radius: cut(7.0), ..default() };
+                    r.spawn((knob, BackgroundColor(if on { INK } else { FAINT }), Pickable::IGNORE));
+                });
             });
         }
         let build = option_env!("GAME3_BUILD").unwrap_or("local");
@@ -857,10 +919,11 @@ fn settings(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Ve
             13.0,
             DIM,
         ));
-        l.spawn(art.text("Made with Bevy and Blender. Letters: Chakra Petch by Cadson Demak, SIL Open Font License.", 13.0, DIM));
+        l.spawn(art.text(
+            "Made with Bevy and Blender. Letters: Chakra Petch by Cadson Demak, SIL Open Font License. Sounds made with recordings by Kenney, rubberduck and qubodup.", 13.0, DIM));
     });
 }
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Nav>().add_systems(Update, (loaded, act, tune, draw).chain().before(crate::battle::Advance));
+    app.init_resource::<Nav>().add_systems(Update, ((loaded, act, tune, draw).chain().before(crate::battle::Advance), beckon));
 }

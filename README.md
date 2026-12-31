@@ -7,7 +7,7 @@ you came for. They want the reactor; you want the ember. Seventy levels in seven
 thirteen towers with three final forms each, and twenty kinds of creatures that crawl, swarm, fly,
 heal, burst, burrow or get up again.
 
-![Menu, a fight, the bloom and the codex](docs/screens.jpg)
+![Menu, sectors, a fight, the bloom and the archive](docs/screens.jpg)
 
 - **Canyons and open ground.** In a canyon they keep to the path. On open ground your towers are
   the walls, and the maze is yours to build.

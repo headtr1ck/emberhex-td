@@ -52,15 +52,19 @@ impl Progress {
     }
 }
 
-fn pips(p: &mut ChildSpawnerCommands, have: u8, of: u8, wide: f32, colour: Color) {
+fn pips(p: &mut ChildSpawnerCommands, art: &Art, have: u8, of: u8, wide: f32, colour: Color) {
     p.spawn((row(3.0), Pickable::IGNORE)).with_children(|r| {
         for k in 0..of {
             r.spawn((
-                Node { width: px(wide), height: px(5), ..default() },
+                Node { width: px(wide), height: px(7), ..default() },
                 BackgroundColor(if k < have { colour } else { FAINT.with_alpha(0.45) }),
                 Pickable::IGNORE,
             ));
         }
+        r.spawn((
+            art.text(format!("{have}/{of}"), 12.0, if have > 0 { colour } else { DIM }),
+            Node { margin: UiRect::left(px(3)), ..default() },
+        ));
     });
 }
 
@@ -77,7 +81,7 @@ pub fn draw(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, bench:
 
 fn towers(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Vec2) {
     list(p, at, 10.0).with_children(|l| {
-        l.spawn(art.text("Cinders make a tower better for good.", 15.0, DIM));
+        l.spawn(art.text("Every fight leaves cinders. They make a tower better for good.", 15.0, DIM));
         let grid = fixed(Node { flex_wrap: FlexWrap::Wrap, row_gap: px(10), justify_content: JustifyContent::Center, ..row(10.0) });
         l.spawn((grid, Pickable::IGNORE)).with_children(|g| {
             for t in TOWERS {
@@ -89,11 +93,11 @@ fn towers(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Vec2
                     .with_children(|b| {
                         b.spawn(art.portrait(t.spec().id, 80.0, if known { Color::WHITE } else { Color::srgba(0.0, 0.0, 0.0, 0.95) }));
                         b.spawn((
-                            art.strong(if known { t.spec().name } else { "?" }, 14.0, if known { INK } else { FAINT }),
+                            art.strong(if known { t.spec().name } else { "Not found yet" }, 14.0, if known { INK } else { FAINT }),
                             TextLayout::justify(Justify::Center),
                         ));
                         if known {
-                            pips(b, progress.perks.mastered(t), MASTERY, 15.0, CINDER);
+                            pips(b, art, progress.perks.mastered(t), MASTERY, 11.0, CINDER);
                         }
                     });
             }
@@ -141,8 +145,8 @@ pub fn tower(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, t: To
     }
     p.spawn((Node { justify_content: JustifyContent::SpaceBetween, margin: UiRect::top(px(4)), ..row(8.0) }, Pickable::IGNORE))
         .with_children(|r| {
-            r.spawn(art.strong(format!("MASTERY {rank}"), 15.0, CINDER));
-            pips(r, rank, MASTERY, 32.0, CINDER);
+            r.spawn(art.strong("MASTERY", 15.0, CINDER));
+            pips(r, art, rank, MASTERY, 32.0, CINDER);
         });
     let what = match t {
         Tower::Relay => "Each step: it helps 5% more",
@@ -169,7 +173,7 @@ fn price(p: &mut ChildSpawnerCommands, art: &Art, act: Act, price: Option<u32>, 
 
 fn powers(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Vec2) {
     list(p, at, 10.0).with_children(|l| {
-        l.spawn(art.text("What you do with your own hand in a fight.", 15.0, DIM));
+        l.spawn(art.text("What you do with your own hand in a fight. Better with cinders.", 15.0, DIM));
         for power in POWERS {
             let s = power.spec();
             let there = progress.won() >= s.after;
@@ -193,7 +197,7 @@ fn powers(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Vec2
                 c.spawn((Node { justify_content: JustifyContent::SpaceBetween, ..row(8.0) }, Pickable::IGNORE)).with_children(|r| {
                     r.spawn(art.text(format!("Ready every {:.0} s. Next: {}", s.charge, s.more), 13.0, DIM));
                 });
-                pips(c, rank, POWER_RANKS, 40.0, CINDER);
+                pips(c, art, rank, POWER_RANKS, 40.0, CINDER);
                 price(c, art, Act::Raise(power), progress.power_price(power), progress.cinders);
             });
         }
@@ -202,7 +206,7 @@ fn powers(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Vec2
 
 fn research(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Vec2) {
     list(p, at, 8.0).with_children(|l| {
-        l.spawn(art.text("Stars buy these, and you can take them back at any time.", 15.0, DIM));
+        l.spawn(art.text("Winning levels brings stars. Spend them here, and take them back whenever you like.", 15.0, DIM));
         for (i, (name, about)) in RESEARCH.iter().enumerate() {
             let price = progress.perks.price(i);
             let can = price.is_some_and(|p| p <= progress.free_stars());
@@ -211,7 +215,7 @@ fn research(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Ve
                 b.spawn((Node { flex_grow: 1.0, flex_basis: px(0), ..column(4.0) }, Pickable::IGNORE)).with_children(|c| {
                     c.spawn(art.strong(*name, 17.0, INK));
                     c.spawn(art.text(*about, 14.0, DIM));
-                    pips(c, progress.perks.ranks[i], RANKS, 26.0, OURS);
+                    pips(c, art, progress.perks.ranks[i], RANKS, 26.0, OURS);
                 });
                 match price {
                     Some(n) => {

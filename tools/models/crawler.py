@@ -148,7 +148,7 @@ def ember(part, stuff, p):
     return 0.0
 
 
-STRIDE = 0.34
+STRIDE = 0.42
 
 
 def body(t):
@@ -168,7 +168,7 @@ def walk(t):
     pose = body(t)
     for i, (*_, toe) in enumerate(LEGS):
         at = t + (0 if i in (0, 2, 4) else 0.5) + (i % 3) * 0.04
-        reach(bones, pose, f"thigh_{i}", f"shin_{i}", toe, tread(at, toe, STRIDE, 0.075))
+        reach(bones, pose, f"thigh_{i}", f"shin_{i}", toe, tread(at, toe, STRIDE, 0.135))
     return pose
 
 

@@ -58,7 +58,7 @@ feet don't slide. (Sizes count too: a creature shown at 1.2 times its size has 1
 
 | Id | What it is | Length | Stride | Walk, s | Death, s |
 |---|---|---|---|---|---|
-| `crawler` | The ordinary one | 0.7 | 0.34 | 0.667 | 0.833 |
+| `crawler` | The ordinary one | 0.7 | 0.42 | 0.667 | 0.833 |
 | `skitterer` | Fast, light, long thin legs | 0.5 | 0.62 | 0.417 | 0.750 |
 | `swarmling` | Tiny, comes in crowds | 0.3 | 0.26 | 0.417 | 0.583 |
 | `shellback` | Slow, a huge domed armour shell | 0.9 | 0.24 | 1.250 | 0.917 |
@@ -71,7 +71,7 @@ feet don't slide. (Sizes count too: a creature shown at 1.2 times its size has 1
 | `burrower` | Boss: a giant armoured worm that dives underground | 1.6 | 1.00 | 2.000 | 0.958 |
 | `queen` | Boss: a giant flying mother that drops young | 1.7 | – | 1.167 | 0.958 |
 | `titan` | Boss: a towering four-legged colossus | 2.0 | 0.72 | 2.500 | 0.958 |
-| `husk` | A dead crawler grown through with crystal; `death` runs backwards when it gets up | 0.7 | 0.34 | 0.667 | 0.833 |
+| `husk` | A dead crawler grown through with crystal; `death` runs backwards when it gets up | 0.7 | 0.42 | 0.667 | 0.833 |
 | `shard` | A crystal splinter on thin legs, comes in crowds | 0.3 | 0.30 | 0.333 | 0.583 |
 | `geode` | A boulder cut open, crystals inside; bursts into shards | 0.7 | 0.24 | 1.167 | 0.917 |
 | `warden` | Shields others: a turning crown of crystal above it | 0.8 | 0.36 | 1.333 | 0.917 |

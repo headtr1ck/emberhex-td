@@ -231,5 +231,40 @@ What it still held against them:
 - Deaths should shatter instead of falling over. The game now throws splinters of glass, which the
   judge's pictures don't show; no judge has seen that yet.
 - `husk` and `hollow` are both pale spiders and differ mostly in size.
-- The husk's walk is weak, the geode looks softer than the others, and the siphon is the one most
+- The husk's walk is weak (better since, see below), the geode looks softer than the others, and the siphon is the one most
   like an insect from Earth.
+
+## Screens, powers and abilities (31 December)
+
+Two rounds of thirteen screens and of film strips of six moments each, again with new judges who knew
+nothing.
+
+**Screens.** Round 1 gave 5 to 8 of 10 for clarity, round 2 much the same (4 to 8), by a judge who asked for
+other things. What was changed:
+
+- After round 1: the counters in a fight say what they count, the next level pulses and says NEXT, locked
+  sectors say what opens them, creatures have names in the briefing, steps are shown as "2/5", settings
+  have switches and bars, the bonus for calling early says that it is ember.
+- After round 2: "Touch a hex to build" as long as nothing stands, names under the powers, every small
+  grey text brighter, the workshop says where stars and cinders come from, a legend for the path.
+- Not followed: hiding the display behind the result, and a currency tutorial.
+
+No judge has seen the screens since.
+
+| What it is | Round 1 | Round 2 | What was changed afterwards |
+|---|---|---|---|
+| Orbital lance | Orbital strike, 85% | – | Nothing |
+| Stasis field | Slows or stops, 60% | Slows or freezes, 45% | Whoever is held turns to ice, and the edge stays as long as it holds |
+| Ember surge | Overdrive of towers, 30% | Overcharge of all towers, 75% | (After round 1) Yellow instead of their orange, and a bolt from the reactor to each tower |
+| Aegis | Dome over the base, 55% | The same, 60% | Nothing |
+| Husk gets up | Attacks a tower, 40% (wrong) | Heals or shields, 35% (wrong) | A ring that closes and a column of light; still not understood |
+| Warden | Shield or healing aura, 55% | Aura or shield, 40% | Bolder pulses and rings |
+| Siphon | Boss that absorbs, 35% (wrong) | Fliers that jam a tower, 65% | (After round 1) The tower goes dark with a ring round it for as long as it is off |
+| Geode | Splits into runners, 40% | Bursts into shards, 40% | More and larger pieces, a flash |
+
+The stasis field, the warden and the geode were changed once more after the last judge had seen them.
+
+**Models.** `crawler` and `husk` got a wider and higher step, as judges kept calling the walk weak: 6 of 10
+now, against 4 for the husk before. `rift` was taken for a crystal vent, "spawn portal" among the
+guesses, 85% sure, and put with the hollow ones. One judge called crawler and husk the same creature in
+two skins, which is what the story says they are.

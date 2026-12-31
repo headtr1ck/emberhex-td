@@ -539,7 +539,7 @@ impl Tower {
                 reach: Reach::Both,
                 forms: [
                     ("Deep Freeze", "Freezes everything solid now and then"),
-                    ("Brittle Cold", "What it chills takes far more harm from everything"),
+                    ("Brittle Cold", "What it chills takes far more damage from everything"),
                     ("Blizzard", "The cold itself wounds everything around it"),
                 ],
             },
@@ -579,7 +579,7 @@ impl Tower {
                 forms: [
                     ("Lance", "Reaches across the whole map"),
                     ("Twin Rails", "Fires twice as fast"),
-                    ("Breaker", "Whoever is hit takes far more harm for a while"),
+                    ("Breaker", "Whoever is hit takes far more damage for a while"),
                 ],
             },
             TowerSpec {

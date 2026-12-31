@@ -57,17 +57,20 @@ pub fn spawn(commands: &mut Commands, art: &Art, powers: &[u8; 4]) {
         hud.spawn((Node { padding: UiRect { top: px(44), left: px(10), right: px(10), bottom: px(0) }, ..column(6.0) }, Pickable::IGNORE))
             .with_children(|top| {
                 top.spawn((Node { justify_content: JustifyContent::SpaceBetween, ..row(6.0) }, Pickable::IGNORE)).with_children(|bar| {
-                    let chip = |bar: &mut ChildSpawnerCommands, icon: &str, colour: Color, what: Shows, wide: f32| {
-                        let node = Node { height: px(42), width: px(wide), padding: UiRect::horizontal(px(10)), ..row(7.0) };
+                    let chip = |bar: &mut ChildSpawnerCommands, icon: &str, colour: Color, what: Shows, name: &str, wide: f32| {
+                        let node = Node { height: px(46), width: px(wide), padding: UiRect::horizontal(px(10)), ..row(7.0) };
                         bar.spawn((panel(node), Blocks)).with_children(|c| {
                             c.spawn(art.picture(icon, 20.0, colour));
-                            c.spawn((what, art.strong("", 20.0, INK)));
+                            c.spawn((column(-3.0), Pickable::IGNORE)).with_children(|c| {
+                                c.spawn((what, art.strong("", 19.0, INK)));
+                                c.spawn(art.text(name, 11.0, DIM));
+                            });
                         });
                     };
-                    chip(bar, "ember", THEIRS, Shows::Ember, 104.0);
-                    chip(bar, "wave", DIM, Shows::Wave, 108.0);
-                    chip(bar, "shield", OURS, Shows::Integrity, 82.0);
-                    bar.spawn(button(Act::Pause, Kind::Plain, middle(Node { width: px(52), height: px(42), ..default() }))).with_children(
+                    chip(bar, "ember", THEIRS, Shows::Ember, "ember", 104.0);
+                    chip(bar, "wave", DIM, Shows::Wave, "wave", 102.0);
+                    chip(bar, "shield", OURS, Shows::Integrity, "reactor", 90.0);
+                    bar.spawn(button(Act::Pause, Kind::Plain, middle(Node { width: px(52), height: px(46), ..default() }))).with_children(
                         |b| {
                             b.spawn(art.picture("pause", 22.0, INK));
                         },
@@ -157,12 +160,12 @@ fn numbers(
                     (Phase::Before, _) => ("START".into(), INK),
                     _ if sim.wave == sim.setup.waves.len() => ("LAST WAVE".into(), DIM),
                     (_, Some(s)) => (format!("NEXT WAVE IN {s}"), INK),
-                    _ => ("WAVE COMING IN".into(), DIM),
+                    _ => ("THEY ARE COMING".into(), DIM),
                 }
             }
             Shows::CallBonus => {
                 let bonus = sim.early_bonus();
-                (if bonus > 0 && sim.can_call() { format!("+{bonus}") } else { String::new() }, THEIRS)
+                (if bonus > 0 && sim.can_call() { format!("+{bonus} ember") } else { String::new() }, THEIRS)
             }
             Shows::Speed => (format!("{}x", b.speed), INK),
             Shows::Message => match control.message {
@@ -183,8 +186,12 @@ fn numbers(
 
 /// The few words it takes to learn the game, each until it was done once.
 fn hint(b: &Battle, control: &Control, progress: &Progress) -> &'static str {
-    if b.level > 1 || b.over > 0.0 {
+    if b.over > 0.0 {
         return "";
+    }
+    if b.level > 1 {
+        let bare = b.sim.phase == Phase::Before && b.sim.towers.is_empty() && control.bloom.is_none();
+        return if bare { "Touch a hex to build" } else { "" };
     }
     match (progress.taught, &control.bloom) {
         (0, None) => "Touch a raised hex beside the canyon",
@@ -292,7 +299,7 @@ pub fn facts(kind: Tower, s: &Stats) -> Vec<(&'static str, String)> {
         all.push(("Stuns", format!("{:.1} s", s.stun)));
     }
     if s.brittle > 0.0 {
-        all.push(("Harm taken", format!("+{}", percent(s.brittle))));
+        all.push(("Damage taken", format!("+{}", percent(s.brittle))));
     }
     if s.lasting > 0.0 {
         all.push(("After", format!("{}/s", round(s.lasting))));
@@ -502,7 +509,7 @@ fn end(
                     _ if better => format!("{} killed. Nobody has held out here for so long.", b.sim.killed),
                     _ if b.record.is_some() => format!("{} killed. Your best here is {} waves.", b.sim.killed, progress.held(b.level)),
                     (true, 3) => format!("{} killed, and hardly a scratch.", b.sim.killed),
-                    (true, _) => format!("{} killed. Lose no more than 2 integrity for three stars.", b.sim.killed),
+                    (true, _) => format!("{} killed. For three stars the reactor may lose no more than 2.", b.sim.killed),
                     _ => format!("They broke through in wave {} of {}. Other towers may fare better.", b.sim.wave, b.sim.setup.waves.len()),
                 };
                 p.spawn((art.text(told, 16.0, INK), TextLayout::justify(Justify::Center)));

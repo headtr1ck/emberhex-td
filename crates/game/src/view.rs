@@ -1,7 +1,6 @@
 //! Shows the mission: towers, creatures and all that flies between them.
 
 use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
@@ -63,6 +62,8 @@ struct CreatureView {
     dying: Option<Dying>,
     /// A husk that is down for the first time.
     lies: bool,
+    /// Held by the stasis field.
+    iced: bool,
 }
 
 /// How a creature ends.
@@ -373,7 +374,8 @@ fn creatures(
         let low = if c.spec().flies { 0.0 } else { height(b.sim.setup.map.cell(c.here)).max(-0.14) };
         let Some(e) = shown.creatures.get(&c.id) else {
             let Some(m) = model_of(&models, c.kind) else { continue };
-            let view = CreatureView { id: c.id, kind: c.kind, yaw: yaw(way), deep: low, player: None, dying: None, lies: false };
+            let view =
+                CreatureView { id: c.id, kind: c.kind, yaw: yaw(way), deep: low, player: None, dying: None, lies: false, iced: false };
             let place = Transform::from_translation(world(at, low)).with_rotation(Quat::from_rotation_y(view.yaw));
             let e = commands.spawn((OnField, view, WorldAssetRoot(m.scene.clone()), place)).observe(find_player).id();
             shown.creatures.insert(c.id, e);
@@ -384,8 +386,9 @@ fn creatures(
         let goal = if c.under { -1.3 } else { low };
         view.deep += (goal - view.deep) * (dt * 6.0 * speed).min(1.0);
         place.translation = world(at, view.deep);
+        view.iced = c.stun > 0.0 && c.slow >= 0.6;
         // stunned, it shivers
-        if c.stun > 0.0 && playing {
+        if c.stun > 0.0 && playing && !view.iced {
             place.translation.x += (time.elapsed_secs() * 70.0 + c.id as f32).sin() * 0.012;
         }
         place.rotation = Quat::from_rotation_y(view.yaw);
@@ -637,8 +640,9 @@ fn start_of_end(fx: &mut Effects, enemy: Enemy, end: End, at: Vec3) {
         fx.shards(at, 4 + (size * 20.0) as u32, 2.0, 0.07 + size * 0.14, LinearRgba::new(0.75, 0.28, 0.50, 0.95));
         fx.bit(Bit { at, life: 0.16, size: (size * 1.9, size * 0.7), colour: ROSE * 2.0, look: Look::Star, ..default() });
         if enemy == Enemy::Geode {
-            fx.shards(at, 14, 2.8, 0.17, shell);
-            fx.wave(ground, 0.1, 1.3, ROSE * 2.0, 0.35);
+            fx.shards(at, 22, 3.2, 0.19, shell);
+            fx.wave(ground, 0.1, 1.5, ROSE * 2.8, 0.45);
+            fx.flash(ground, 2.0, ROSE * 1.1, 0.5);
         }
     }
     // blood that glows, and goes out
@@ -715,12 +719,38 @@ fn dim(
     children: Query<&Children>,
     mut worn: Query<&mut MeshMaterial3d<StandardMaterial>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut made: Local<HashMap<(AssetId<StandardMaterial>, Worn), Handle<StandardMaterial>>>,
-    mut done: Local<Vec<Entity>>,
+    mut made: Local<Made>,
+    mut wears: Local<HashMap<Entity, Worn>>,
+    // what each part of a model wore at first
+    mut own: Local<HashMap<Entity, Handle<StandardMaterial>>>,
 ) {
-    done.retain(|e| views.contains(*e));
+    if wears.keys().any(|e| !views.contains(*e)) {
+        wears.retain(|e, _| views.contains(*e));
+        own.retain(|part, _| worn.contains(*part));
+    }
     for (e, view) in &views {
-        let Some(d) = &view.dying else { continue };
+        let Some(d) = &view.dying else {
+            // held by the stasis field it is ice for as long as that lasts
+            if view.iced != wears.contains_key(&e) {
+                for part in children.iter_descendants(e) {
+                    let Ok(mut m) = worn.get_mut(part) else { continue };
+                    if view.iced {
+                        let plain = own.entry(part).or_insert_with(|| m.0.clone()).clone();
+                        if let Some(ice) = tinted(&plain, Worn::Ice, &mut made, &mut materials) {
+                            m.0 = ice;
+                        }
+                    } else if let Some(plain) = own.get(&part) {
+                        m.0 = plain.clone();
+                    }
+                }
+                if view.iced {
+                    wears.insert(e, Worn::Ice);
+                } else {
+                    wears.remove(&e);
+                }
+            }
+            continue;
+        };
         let (after, how) = match d.end {
             End::Burnt => (0.05, Worn::Black),
             End::Melts => (0.0, Worn::Green),
@@ -729,47 +759,63 @@ fn dim(
             End::Huge => (BOSS_DIES * 0.6, Worn::Hot),
             _ => (0.3, Worn::Out),
         };
-        if d.age < after || done.contains(&e) {
+        if d.age < after || wears.get(&e) == Some(&how) {
             continue;
         }
-        done.push(e);
+        wears.insert(e, how);
         for part in children.iter_descendants(e) {
             let Ok(mut m) = worn.get_mut(part) else { continue };
-            let id = m.0.id();
-            if let Entry::Vacant(e) = made.entry((id, how)) {
-                let Some(mut copy) = materials.get(id).cloned() else { continue };
-                match how {
-                    Worn::Out => copy.emissive *= 0.12,
-                    Worn::Black => {
-                        copy.base_color = Color::linear_rgb(0.015, 0.013, 0.014);
-                        copy.base_color_texture = None;
-                        copy.emissive *= 0.25;
-                        copy.perceptual_roughness = 1.0;
-                    }
-                    Worn::Green => {
-                        copy.base_color = Color::linear_rgb(0.30, 0.62, 0.16);
-                        copy.emissive = LinearRgba::rgb(0.012, 0.07, 0.003);
-                        copy.emissive_texture = None;
-                        copy.perceptual_roughness = 0.2;
-                    }
-                    Worn::Lit => {
-                        copy.emissive = LinearRgba::rgb(0.42, 0.20, 1.0) * 0.9;
-                        copy.emissive_texture = None;
-                    }
-                    Worn::Ice => {
-                        copy.base_color = Color::linear_rgb(0.50, 0.85, 1.0);
-                        copy.base_color_texture = None;
-                        copy.emissive = LinearRgba::rgb(0.05, 0.16, 0.24);
-                        copy.emissive_texture = None;
-                        copy.perceptual_roughness = 0.12;
-                    }
-                    Worn::Hot => copy.emissive *= 5.0,
-                }
-                e.insert(materials.add(copy));
+            let plain = own.entry(part).or_insert_with(|| m.0.clone()).clone();
+            if let Some(copy) = tinted(&plain, how, &mut made, &mut materials) {
+                m.0 = copy;
             }
-            m.0 = made[&(id, how)].clone();
         }
     }
+}
+
+type Made = HashMap<(AssetId<StandardMaterial>, Worn), Handle<StandardMaterial>>;
+
+/// A copy of a material as the dead or the frozen wear it, made once.
+fn tinted(
+    plain: &Handle<StandardMaterial>,
+    how: Worn,
+    made: &mut Made,
+    materials: &mut Assets<StandardMaterial>,
+) -> Option<Handle<StandardMaterial>> {
+    if let Some(there) = made.get(&(plain.id(), how)) {
+        return Some(there.clone());
+    }
+    let mut copy = materials.get(plain).cloned()?;
+    match how {
+        Worn::Out => copy.emissive *= 0.12,
+        Worn::Black => {
+            copy.base_color = Color::linear_rgb(0.015, 0.013, 0.014);
+            copy.base_color_texture = None;
+            copy.emissive *= 0.25;
+            copy.perceptual_roughness = 1.0;
+        }
+        Worn::Green => {
+            copy.base_color = Color::linear_rgb(0.30, 0.62, 0.16);
+            copy.emissive = LinearRgba::rgb(0.012, 0.07, 0.003);
+            copy.emissive_texture = None;
+            copy.perceptual_roughness = 0.2;
+        }
+        Worn::Lit => {
+            copy.emissive = LinearRgba::rgb(0.42, 0.20, 1.0) * 0.9;
+            copy.emissive_texture = None;
+        }
+        Worn::Ice => {
+            copy.base_color = Color::linear_rgb(0.50, 0.85, 1.0);
+            copy.base_color_texture = None;
+            copy.emissive = LinearRgba::rgb(0.05, 0.16, 0.24);
+            copy.emissive_texture = None;
+            copy.perceptual_roughness = 0.12;
+        }
+        Worn::Hot => copy.emissive *= 5.0,
+    }
+    let handle = materials.add(copy);
+    made.insert((plain.id(), how), handle.clone());
+    Some(handle)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -996,15 +1042,18 @@ fn events(
                 fx.wave(world(at, 0.1), 0.1, 1.2, HEAL * 1.2, 0.6);
             }
             Event::Shielded { at, radius } => {
-                fx.wave(world(at, 0.1), 0.2, radius, ROSE * 2.0, 0.5);
-                fx.flash(world(at, 0.1), radius * 1.2, ROSE * 0.5, 0.4);
+                for from in [0.1, 0.5] {
+                    fx.wave(world(at, 0.1), from, radius, ROSE * 3.0, 0.7);
+                }
+                fx.flash(world(at, 0.1), radius * 1.6, ROSE * 1.1, 0.7);
                 play("shield");
             }
             Event::Drained { tower, from } => {
                 if let Some(t) = b.sim.tower(tower) {
                     let (low, high) = (world(t.at, 0.55), world(from, HIGH));
                     fx.bolt(low, high, 0.07, ROSE * 2.6, 0.35);
-                    fx.beam(vec![low, high], 0.12, ROSE * 0.9, 0.5);
+                    fx.beam(vec![low, high], 0.16, ROSE * 1.2, 0.9);
+                    fx.wave(world(t.at, 0.08), 0.9, 0.1, ROSE * 2.4, 0.6);
                     for _ in 0..10 {
                         let at = low + fx.any() * 0.25;
                         fx.bit(Bit { at, speed: (high - at) * 2.0, life: 0.5, size: (0.09, 0.03), colour: CYAN * 1.8, ..default() });
@@ -1013,7 +1062,12 @@ fn events(
                 play("drain");
             }
             Event::Rose { at } => {
-                fx.shards(world(at, 0.15), 6, 1.5, 0.09, LinearRgba::new(0.75, 0.28, 0.50, 0.95));
+                // splinters fly up, and a light comes on under it
+                let foot = world(at, 0.06);
+                fx.shards(foot + Vec3::Y * 0.1, 10, 1.8, 0.10, LinearRgba::new(0.75, 0.28, 0.50, 0.95));
+                fx.wave(foot, 0.75, 0.05, ROSE * 2.4, 0.9);
+                fx.flash(foot, 1.3, ROSE * 0.9, 1.4);
+                fx.beam(vec![foot, foot + Vec3::Y * 1.1], 0.16, ROSE * 1.3, 1.0);
                 play("rise");
             }
             Event::Shed { at } => {
@@ -1066,7 +1120,7 @@ fn events(
                     }
                     Power::Stasis => {
                         fx.wave(ground, 0.2, radius, FROST * 3.0, 0.45);
-                        fx.wave(ground, radius * 1.15, radius, FROST * 1.6, 2.4);
+                        fx.wave(ground, radius * 1.06, radius, FROST * 2.6, power.time(1) + 1.2);
                         fx.flash(ground, radius * 1.5, FROST * 0.9, 1.6);
                         fx.mark(Look::Splash, ground, radius * 1.25, LinearRgba::new(0.30, 0.55, 0.70, 0.5), 5.0);
                         for _ in 0..46 {
@@ -1086,12 +1140,14 @@ fn events(
                         play("stasis");
                     }
                     Power::Surge => {
-                        for (from, to) in [(0.2, 6.0), (0.2, 11.0)] {
-                            fx.wave(heart, from, to, EMBER * 3.0, 0.9);
-                        }
-                        fx.flash(heart, 5.0, EMBER * 1.2, 0.8);
+                        // one bolt from the reactor to each tower, so that it is plain what gets the power
+                        fx.wave(heart, 0.2, 3.0, SURGE * 2.4, 0.6);
+                        fx.flash(heart, 4.0, SURGE * 0.9, 0.7);
                         for t in &b.sim.towers {
-                            fx.sparks(world(t.at, 0.35), 8, 1.4, rgb(1.0, 0.5, 0.1));
+                            let to = world(t.at, 0.45);
+                            fx.bolt(heart + Vec3::Y * 0.6, to, 0.09, SURGE * 2.6, 0.5);
+                            fx.wave(world(t.at, 0.08), 0.1, 0.8, SURGE * 2.4, 0.5);
+                            fx.sparks(to, 8, 1.4, SURGE);
                         }
                         fx.shake = fx.shake.max(0.3);
                         play("surge");
@@ -1211,7 +1267,10 @@ fn draw(
         }
         if sim.surge > 0.0 {
             let beat = 0.7 + 0.3 * (now * 16.0 + t.id as f32).sin();
-            canvas.pool(true, at + Vec3::Y * 0.03, 0.95, EMBER * 0.9 * beat * sim.surge.min(1.0));
+            let left = sim.surge.min(1.0);
+            canvas.pool(true, at + Vec3::Y * 0.03, 1.5, SURGE * 0.55 * beat * left);
+            let run = (now * 1.8 + t.id as f32 * 0.3).fract();
+            canvas.hex(true, at + Vec3::Y * (0.05 + run * 0.7), 0.54 - 0.12 * run, 0.06, SURGE * 2.0 * (1.0 - run) * left);
             if going && fx.chance() < dt * 7.0 {
                 let off = fx.any() * 0.3;
                 fx.bit(Bit {
@@ -1219,12 +1278,16 @@ fn draw(
                     speed: Vec3::Y * 1.3,
                     life: 0.5,
                     size: (0.07, 0.0),
-                    colour: rgb(1.0, 0.45, 0.08) * 2.2,
+                    colour: SURGE * 2.0,
                     ..default()
                 });
             }
         }
         if t.out > 0.0 {
+            // its lights are out, and a ring that shrinks says for how long
+            canvas.spot(false, at + Vec3::new(0.0, 0.95, 0.55), 0.85, LinearRgba::new(0.0, 0.0, 0.0, 0.8));
+            let blink = if (now * 6.0 + t.id as f32).sin() > 0.0 { 1.8 } else { 0.8 };
+            canvas.hex(true, at + Vec3::Y * 0.10, 0.44 + 0.12 * t.out.min(2.5), 0.07, theirs * blink);
             continue;
         }
         match t.kind {
@@ -1385,6 +1448,19 @@ fn draw(
         if c.slow > 0.02 {
             canvas.pool(true, world(at, low + 0.01), spec.size + 0.22, FROST * 0.5 * c.slow.min(1.0));
         }
+        if c.stun > 0.0 && c.slow >= 0.6 {
+            // held fast: needles of ice stand round it, and it melts free
+            let left = (c.stun * 2.5).min(1.0);
+            let foot = world(at, if spec.flies { HIGH - 0.15 } else { low.max(0.0) });
+            for k in 0..5 {
+                let a = (k as f32 + (c.id as f32 * 0.618).fract()) * TAU / 5.0;
+                let way = Vec3::new(a.cos(), 0.0, a.sin());
+                let tall = spec.size * (0.55 + 0.3 * ((c.id * 7 + k * 3) % 5) as f32 / 4.0) * left;
+                let from = foot + way * spec.size * 0.42;
+                canvas.ray(from, from + (way * 0.35 + Vec3::Y) * tall, 0.16 * left, FROST * 1.6);
+            }
+            canvas.pool(true, foot + Vec3::Y * 0.02, spec.size * 1.5 + 0.2, FROST * 0.55 * left);
+        }
         if going {
             if c.burn_time > 0.0 && fx.chance() < dt * 12.0 {
                 let at = world(at, body) + fx.any() * spec.size * 0.6;
@@ -1405,8 +1481,8 @@ fn draw(
             let full = if c.closed { 1.0 } else { (c.shield / (c.most * 0.30)).clamp(0.25, 1.0) };
             let foot = world(at, if spec.flies { HIGH - size * 0.5 } else { low.max(0.0) + 0.03 });
             let up = (now * 0.4 + c.id as f32 * 0.37).fract() * PI / 2.0;
-            canvas.ring(true, foot + Vec3::Y * up.sin() * size * 1.2, size * up.cos(), 0.04, ROSE * (0.8 * full * (1.0 - up / PI * 1.8)));
-            canvas.ring(true, foot, size, 0.05, ROSE * 0.7 * full);
+            canvas.ring(true, foot + Vec3::Y * up.sin() * size * 1.2, size * up.cos(), 0.04, ROSE * (1.2 * full * (1.0 - up / PI * 1.8)));
+            canvas.ring(true, foot, size, 0.07, ROSE * 1.3 * full);
             canvas.pool(true, foot, size * 1.3, ROSE * 0.30 * full);
         }
         if c.kind == Enemy::Warden {

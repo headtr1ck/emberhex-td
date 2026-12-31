@@ -16,6 +16,8 @@ pub fn rgb(r: f32, g: f32, b: f32) -> LinearRgba {
 pub const CYAN: LinearRgba = LinearRgba::rgb(0.1, 0.75, 1.0);
 pub const EMBER: LinearRgba = LinearRgba::rgb(1.0, 0.28, 0.04);
 pub const FIRE: LinearRgba = LinearRgba::rgb(1.0, 0.30, 0.03);
+/// The surge: the yellow of lightning, not the orange of theirs.
+pub const SURGE: LinearRgba = LinearRgba::rgb(1.0, 0.78, 0.22);
 pub const VIOLET: LinearRgba = LinearRgba::rgb(0.55, 0.4, 1.0);
 pub const POISON: LinearRgba = LinearRgba::rgb(0.35, 1.0, 0.12);
 pub const FROST: LinearRgba = LinearRgba::rgb(0.55, 0.88, 1.0);
@@ -183,8 +185,8 @@ impl Effects {
 
     /// Lightning from here to there.
     pub fn bolt(&mut self, from: Vec3, to: Vec3, width: f32, colour: LinearRgba, life: f32) {
-        let n = ((to - from).length() * 9.0) as u32 + 3;
-        let wild = (to - from).length() * 0.10 + 0.03;
+        let n = ((to - from).length() * if (to - from).length() > 3.0 { 4.0 } else { 9.0 }) as u32 + 3;
+        let wild = ((to - from).length() * 0.10 + 0.03).min(0.24);
         let mut points = vec![from];
         for i in 1..n {
             let off = self.any() * wild;

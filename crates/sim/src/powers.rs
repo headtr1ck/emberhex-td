@@ -36,7 +36,7 @@ impl Power {
                 id: "lance",
                 name: "Orbital Lance",
                 about: "The ship above fires one shot through the clouds. Hits air and ground.",
-                more: "+50% harm, a little wider",
+                more: "+50% damage, a little wider",
                 after: 3,
                 charge: 40.0,
                 aimed: true,

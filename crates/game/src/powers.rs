@@ -41,7 +41,7 @@ pub fn colour(power: Power) -> Color {
     match power {
         Power::Lance => Color::srgb(0.36, 0.88, 1.0),
         Power::Stasis => Color::srgb(0.72, 0.90, 1.0),
-        Power::Surge => Color::srgb(1.0, 0.62, 0.22),
+        Power::Surge => Color::srgb(1.0, 0.86, 0.35),
         Power::Aegis => Color::srgb(0.62, 0.55, 1.0),
     }
 }
@@ -51,34 +51,43 @@ pub fn buttons(low: &mut ChildSpawnerCommands, art: &Art, have: &[u8; 4]) {
     if have.iter().all(|h| *h == 0) {
         return;
     }
-    low.spawn((Row, Node { justify_content: JustifyContent::Center, ..row(4.0) }, Pickable::IGNORE)).with_children(|r| {
-        for p in POWERS.into_iter().filter(|p| have[*p as usize] > 0) {
-            let whole = || Node { position_type: PositionType::Absolute, width: px(SIZE), height: px(SIZE), ..default() };
-            r.spawn((PowerButton(p), Blocks, UiTransform::default(), middle(Node { width: px(SIZE), height: px(SIZE), ..default() })))
-                .with_children(|b| {
-                    b.spawn((ImageNode::new(art.image("hex")).with_color(NIGHT.with_alpha(0.92)), whole(), Pickable::IGNORE));
-                    // the same hexagon again, seen only as far up as it is charged
-                    let part = Node {
-                        position_type: PositionType::Absolute,
-                        left: px(0),
-                        bottom: px(0),
-                        width: px(SIZE),
-                        height: percent(0),
-                        overflow: Overflow::clip(),
-                        ..default()
-                    };
-                    b.spawn((Charge(p), part, Pickable::IGNORE)).with_children(|c| {
-                        let low =
-                            Node { position_type: PositionType::Absolute, bottom: px(0), width: px(SIZE), height: px(SIZE), ..default() };
-                        c.spawn((ImageNode::new(art.image("hex")).with_color(NIGHT.mix(&colour(p), 0.38)), low, Pickable::IGNORE));
+    low.spawn((Row, Node { justify_content: JustifyContent::Center, margin: UiRect::bottom(px(8)), ..row(4.0) }, Pickable::IGNORE))
+        .with_children(|r| {
+            for p in POWERS.into_iter().filter(|p| have[*p as usize] > 0) {
+                let whole = || Node { position_type: PositionType::Absolute, width: px(SIZE), height: px(SIZE), ..default() };
+                r.spawn((PowerButton(p), Blocks, UiTransform::default(), middle(Node { width: px(SIZE), height: px(SIZE), ..default() })))
+                    .with_children(|b| {
+                        b.spawn((ImageNode::new(art.image("hex")).with_color(NIGHT.with_alpha(0.92)), whole(), Pickable::IGNORE));
+                        // the same hexagon again, seen only as far up as it is charged
+                        let part = Node {
+                            position_type: PositionType::Absolute,
+                            left: px(0),
+                            bottom: px(0),
+                            width: px(SIZE),
+                            height: percent(0),
+                            overflow: Overflow::clip(),
+                            ..default()
+                        };
+                        b.spawn((Charge(p), part, Pickable::IGNORE)).with_children(|c| {
+                            let low = Node {
+                                position_type: PositionType::Absolute,
+                                bottom: px(0),
+                                width: px(SIZE),
+                                height: px(SIZE),
+                                ..default()
+                            };
+                            c.spawn((ImageNode::new(art.image("hex")).with_color(NIGHT.mix(&colour(p), 0.38)), low, Pickable::IGNORE));
+                        });
+                        b.spawn((Face(p), ImageNode::new(art.image("hex_line")), whole(), Pickable::IGNORE));
+                        b.spawn((Face(p), art.picture(p.spec().id, 34.0, INK)));
+                        let name = p.spec().name.split(' ').find(|w| !["Orbital", "Ember"].contains(w)).unwrap_or_default();
+                        let label = Node { position_type: PositionType::Absolute, bottom: px(-9), ..default() };
+                        b.spawn((art.text(name, 11.0, DIM), label));
+                        let under = Node { position_type: PositionType::Absolute, bottom: px(9), ..default() };
+                        b.spawn((Left(p), art.strong("", 13.0, INK), under));
                     });
-                    b.spawn((Face(p), ImageNode::new(art.image("hex_line")), whole(), Pickable::IGNORE));
-                    b.spawn((Face(p), art.picture(p.spec().id, 34.0, INK)));
-                    let under = Node { position_type: PositionType::Absolute, bottom: px(9), ..default() };
-                    b.spawn((Left(p), art.strong("", 13.0, INK), under));
-                });
-        }
-    });
+            }
+        });
 }
 
 fn aim(
@@ -183,7 +192,7 @@ fn show(
     }
     for (l, mut text) in &mut lefts {
         let left = b.sim.charge[l.0 as usize];
-        let want = if left > 0.0 { format!("{:.0}", left.ceil()) } else { String::new() };
+        let want = if left > 0.0 { format!("{:.0} s", left.ceil()) } else { String::new() };
         if text.0 != want {
             text.0 = want;
         }

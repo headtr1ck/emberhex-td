@@ -41,7 +41,7 @@ impl Models {
 /// How far one cycle of its walk carries a creature, in hexes (see docs/models.md).
 pub fn stride(enemy: Enemy) -> f32 {
     match enemy {
-        Enemy::Crawler => 0.34,
+        Enemy::Crawler => 0.42,
         Enemy::Skitterer => 0.62,
         Enemy::Swarmling => 0.26,
         Enemy::Shellback => 0.24,
@@ -54,7 +54,7 @@ pub fn stride(enemy: Enemy) -> f32 {
         Enemy::Burrower => 1.0,
         Enemy::Queen => 0.6,
         Enemy::Titan | Enemy::Hulk => 0.72,
-        Enemy::Husk => 0.34,
+        Enemy::Husk => 0.42,
         Enemy::Shard => 0.30,
         Enemy::Geode => 0.24,
         Enemy::Warden => 0.36,
