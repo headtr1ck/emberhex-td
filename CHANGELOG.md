@@ -25,6 +25,8 @@ that of its release.
 
 ### Changed
 
+- **The next wave waits for you.** It comes 15 seconds after hardly anybody is left of the last one, and never
+  while an alpha or a boss is still there. Whoever wants it sooner can call it as soon as all are out.
 - Creatures really walk out of their caves and hives, onto the first hex and not over it. Nothing hits
   them while they still are inside.
 - One sees more of the battle behind the menu.

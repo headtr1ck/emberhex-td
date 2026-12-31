@@ -445,6 +445,7 @@ tuned anew:
 | Plated alpha, speed | easier than the plain one | 0.55 | 0.65 |
 | Alphas among shards | no defence held them | yes | no |
 
-Found on the way: a new fire took over the heat of an old one that had long gone out. Not changed yet: waves run
-into each other, since the next one comes 15 seconds after the last creature has come *out*; whoever is behind gets
-even more at once, and their bonus later. The fifth wave is a cliff in some levels.
+Found on the way: a new fire took over the heat of an old one that had long gone out. Waves ran
+into each other, since the next one came 15 seconds after the last creature had come *out*; whoever was behind got
+even more at once, and their bonus later. Now it waits until three are left, and no alpha or boss, and the waves are
+a little stronger for it. Not changed yet: the fifth wave is a cliff in some levels.

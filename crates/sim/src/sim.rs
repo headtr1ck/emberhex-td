@@ -10,6 +10,8 @@ pub const TICKS: u32 = 30;
 pub const DT: f32 = 1.0 / TICKS as f32;
 /// Seconds from the last creature of a wave to the next wave.
 pub const PAUSE: f32 = 15.0;
+/// The next wave waits until no more than so many are left on the field, and no boss or alpha.
+pub const LEFT_OVER: usize = 3;
 pub const INTEGRITY: u32 = 20;
 /// What selling gives back of what was spent.
 pub const REFUND: f32 = 0.7;
@@ -826,7 +828,7 @@ pub struct Sim {
     pub most_integrity: u32,
     /// How many waves have begun.
     pub wave: usize,
-    /// Seconds until the next wave comes by itself, once the last one is all out.
+    /// Seconds until the next wave comes by itself, once hardly anybody is left of the last one.
     pub countdown: Option<f32>,
     pub creatures: Vec<Creature>,
     pub towers: Vec<Built>,
@@ -1053,7 +1055,7 @@ impl Sim {
     }
 
     pub fn can_call(&self) -> bool {
-        self.wave < self.setup.waves.len() && (self.phase == Phase::Before || (self.phase == Phase::Fighting && self.countdown.is_some()))
+        self.wave < self.setup.waves.len() && (self.phase == Phase::Before || (self.phase == Phase::Fighting && self.coming.is_empty()))
     }
 
     pub fn call_wave(&mut self) {
@@ -1258,7 +1260,9 @@ impl Sim {
         for (enemy, entrance, wave, alpha) in now {
             self.spawn(enemy, entrance, wave, alpha);
         }
-        if self.coming.is_empty() && self.wave < self.setup.waves.len() {
+        // whoever has a hard time with one wave doesn't get the next one on top of it
+        let quiet = || self.creatures.len() <= LEFT_OVER && !self.creatures.iter().any(Creature::boss);
+        if self.coming.is_empty() && self.wave < self.setup.waves.len() && (self.countdown.is_some() || quiet()) {
             let left = self.countdown.unwrap_or(PAUSE) - DT;
             self.countdown = Some(left);
             if left <= 0.0 {
