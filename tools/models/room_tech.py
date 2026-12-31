@@ -353,8 +353,11 @@ def piece(name, which, where, scale=1.0, middle="centre", part=None, turned=None
         for m in mesh.materials:  # (they were made to shine on a sunlit field)
             m.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 0.85
         mesh = mesh.copy()
-        if not mesh.materials:  # (the shells of creatures: coloured at their corners)
-            mesh.materials.append(bpy.data.materials["carapace"])
+        if name == "shells":  # (they have no material, only the colours of their corners; Blender gives them a white one)
+            shell = bpy.data.materials["carapace"]
+            next(n for n in shell.node_tree.nodes if n.type == "VERTEX_COLOR").layer_name = mesh.color_attributes[0].name
+            mesh.materials.clear()
+            mesh.materials.append(shell)
         mesh.transform(world)
         found.append(mesh)
     if turned is not None:
@@ -1039,8 +1042,8 @@ def arm(name, foot, shoulder, elbow, wrist, tip, k, hanging=False):
 
 ARMS = {
     # foot, shoulder, elbow, wrist, tip, size, whether it hangs
-    "left": ((0.30, 7.95, 4.58), (0.30, 7.95, 4.24), (-0.14, 7.80, 3.86), (0.06, 7.55, 3.42), (0.27, 7.42, 3.16), 2.1, True),
-    "right": ((1.40, 7.95, 4.58), (1.40, 7.95, 4.20), (1.90, 7.72, 3.80), (1.76, 7.46, 3.38), (1.52, 7.32, 3.10), 2.3, True),
+    "left": ((0.30, 7.95, 4.20), (0.30, 7.95, 3.88), (-0.27, 7.80, 3.68), (0.06, 7.55, 3.42), (0.27, 7.42, 3.16), 2.1, True),
+    "right": ((1.40, 7.95, 4.20), (1.40, 7.95, 3.84), (1.96, 7.72, 3.64), (1.76, 7.46, 3.38), (1.52, 7.32, 3.10), 2.3, True),
 }
 
 
@@ -1053,15 +1056,15 @@ def cranes():
     for x in (0.30, 1.40):
         crate((0.58, 0.60, 0.22), (x, y2, 5.02), "iron")
         crate((0.66, 0.30, 0.10), (x, y2, 5.12), "yellow")
-        crate((0.26, 0.26, 0.36), (x, y2, 4.76), "rib")
+        crate((0.26, 0.26, 0.74), (x, y2, 4.57), "rib")  # (long and plain: the game writes the coins over them)
         for s in (-1, 1):
-            crate((0.05, 0.30, 0.34), (x + s * 0.12, y2, 4.77), "orange")
-    # the trolley with its hook, and slings to the tower
+            crate((0.05, 0.30, 0.72), (x + s * 0.12, y2, 4.58), "orange")
+    # the trolley with its hook, and slings to the tower (dark: the game has a button before it)
     x = HANG.x
     crate((0.80, 0.60, 0.24), (x, y, z - 0.10), "iron")
-    crate((0.62, 0.64, 0.12), (x, y, z - 0.08), "yellow")
+    crate((0.62, 0.64, 0.12), (x, y, z - 0.08), "rib")
     for s in (-1, 1):
-        rod((x + s * 0.3, y - 0.31, z - 0.02), (x + s * 0.3, y + 0.31, z - 0.02), 0.09, "steel", 12)
+        rod((x + s * 0.3, y - 0.31, z - 0.02), (x + s * 0.3, y + 0.31, z - 0.02), 0.09, "iron", 12)
         rod((x + s * 0.06, y, z - 0.2), (x + s * 0.05, y, z - 0.42), 0.010, "iron", 5, "hang")
     crate((0.26, 0.12, 0.20), (x, y, z - 0.46), "yellow", "hang")
     rod((x, y, z - 0.55), (x, y, z - 0.64), 0.035, "iron", 8, "hang")
@@ -1087,8 +1090,8 @@ def others():
 
     stand(-2.10, 11.5, 1.15, 1.15)
     piece("tesla", built("tesla", 5, 1), at(-2.10, 11.5, 1.15), 2.15, "foot")
-    stand(-4.6, 12.0, 0.4, 1.1)
-    piece("cryo", built("cryo", 5, 0), at(-4.6, 12.0, 0.4), 2.2, "foot")
+    stand(-3.95, 13.0, 2.2, 0.85)
+    piece("cryo", built("cryo", 5, 0), at(-3.95, 13.0, 2.2), 1.7, "foot")
     # the rockets stand on a lift of steel beside the gate
     x, y, z = -0.02, 11.5, 2.50
     crate((1.75, 1.6, 0.14), (x, y, z - 0.07), "iron", piece=1)
@@ -1106,28 +1109,22 @@ def exhibits():
     piece("relay", built("relay", 5, 1), at(2.95, back, 3.95) @ turn(z=165), 1.35, "foot")
     piece("drone", built("drone"), at(-0.72, 10.6, 4.05) @ turn(x=8, z=205), 2.3, part="drone")
     hinges["drone"] = (Vector((-0.72, 10.6, 4.05)), None)
-    piece("drone", built("drone"), at(3.35, 4.45, 1.545) @ turn(z=160), 2.0, "foot")
     piece("drone", built("drone"), at(-1.75, 5.2, 1.235) @ turn(z=215), 1.8, "foot")
-    # a laser and a mortar on low stands, a minelayer behind them
-    for name, how, (x, y), k, z in (("laser", (5, 1), (-3.9, 9.6), 2.0, -150), ("mortar", (5, 0, 0), (3.45, 11.2), 2.1, 160), ("minelayer", (4, 1), (-5.9, 6.4), 1.9, -160)):
-        round_([(0, 1.12), (0.22, 1.12), (0.30, 1.02), (0.34, 1.02)], (x, y, 0), "rib", 28)
-        round_([(0.225, 1.125), (0.25, 1.09)], (x, y, 0), "amber", 28, bare=True)
-        piece(name, built(name, *how), at(x, y, 0.34) @ turn(z=z), k, "foot")
+    # a mortar on a low stand, a laser on the scaffold at the left
+    round_([(0, 1.12), (0.22, 1.12), (0.30, 1.02), (0.34, 1.02)], (3.45, 11.2, 0), "rib", 28)
+    round_([(0.225, 1.125), (0.25, 1.09)], (3.45, 11.2, 0), "amber", 28, bare=True)
+    piece("mortar", built("mortar", 5, 0, 0), at(3.45, 11.2, 0.34) @ turn(z=160), 2.1, "foot")
+    piece("laser", built("laser", 5, 1), at(-3.10, 7.6, 1.78) @ turn(z=-140), 0.95, "foot")
     # on the scaffold beside the platform
     piece("flamer", built("flamer", 3), at(2.92, 8.85, 3.27) @ turn(z=150), 1.15, "foot")
     piece("toxin", built("toxin", 2), at(2.92, 8.85, 1.65) @ turn(z=165), 1.10, "foot")
-    # an open box of mines beside the platform, rockets in a rack
+    # an open box of mines beside the platform
     w = at(-1.10, 3.75, 0) @ turn(z=18)
     crate((0.95, 0.70, 0.42), w @ at(0, 0, 0.21), "orange", piece=2)
     crate((0.87, 0.62, 0.02), w @ at(0, 0, 0.425), "rubber", piece=2)
     for i in range(4):
         for j in range(3):
             piece("mine", ["mine"], w @ at(-0.31 + 0.205 * i, -0.19 + 0.19 * j, 0.435) @ turn(z=20 * (i + j)), 1.0, "foot")
-    for i in range(3):
-        crate((1.0, 0.36, 0.05), (2.75, 5.05 - 0.02 * i, 0.10 + 0.42 * i), "iron", piece=2)
-    for i in range(5):
-        piece("rockets", ["tube_0"], at(2.36 + 0.195 * i, 5.03, 0.13) @ turn(x=90), 2.3, "foot")
-    piece("shells", ["shellback"], at(-4.6, 9.4, 1.72) @ turn(z=200), 1.0, "foot")
 
 
 def workbench():
@@ -1166,21 +1163,18 @@ def workbench():
     # a lamp over it
     crate((1.3, 0.12, 0.05), (xm, y - 0.20, 1.66), "orange")
     crate((1.2, 0.06, 0.012), (xm, y - 0.20, 1.63), "tube")
-    # the laptop, a mug, a radio, a plant in a shell case
+    # the laptop, a laser's head, a mine, the shell of a crawler, a radio, a plant in a shell case
     w = at(x1 - 0.28, y - 0.42, 0.965) @ turn(z=-16)
     crate((0.36, 0.25, 0.022), w, "rib")
     crate((0.31, 0.13, 0.006), w @ at(0, 0.03, 0.013), "rubber")
     lid = w @ at(0, 0.125, 0.012) @ turn(x=-14)
     crate((0.36, 0.014, 0.25), lid @ at(0, 0.008, 0.125), "rib")
     sheet(0.33, 0.22, lid @ at(0, -0.001, 0.127), "screen_b")
-    mug((x1 - 0.05, y - 0.30, 0.96))
     radio((x1 - 0.92, y - 0.24, 0.96))
     plant((x1 - 1.45, y - 0.18, 1.045))
     piece("laser", ["head", "barrels_until_4_level_3"], at(x1 - 0.60, y - 0.33, 0.96) @ turn(z=-125), 0.34, "foot")
     piece("mine", ["mine"], at(x1 - 0.12, y - 0.60, 0.962), 0.55, "foot")
-    piece("shells", ["crawler"], at(x1 - 1.78, y - 0.36, 0.96) @ turn(z=-150), 0.42, "foot")
-    for i in range(3):
-        piece("rockets", ["tube_0"], at(x1 - 1.12 - 0.075 * i, y - 0.10, 0.965) @ turn(x=82), 0.66, "foot")
+    piece("shells", ["crawler"], at(x1 - 0.13, y - 0.33, 0.96) @ turn(z=-150), 0.30, "foot")
     for i, m in enumerate(("blue", "cream", "red")):
         crate((0.20, 0.27, 0.026), at(x1 - 1.45, y - 0.40, 0.975 + 0.028 * i) @ turn(z=(8, -5, 14)[i]), m)
 
@@ -1278,6 +1272,9 @@ def light(kind, where, towards, energy, colour, size=0.1, wide=None):
     return o
 
 
+WELD = (2.50, 8.28, 3.78)  # where the tower on the scaffold is welded
+
+
 def lights():
     warm, cool, dusk, ember = (1.0, 0.58, 0.26), (0.55, 0.78, 1.0), (0.78, 0.30, 0.95), (1.0, 0.36, 0.08)
     # daylight through the glass
@@ -1301,6 +1298,8 @@ def lights():
     for name in ARMS:  # where they weld
         p = Vector(ARMS[name][4])
         light("POINT", tuple(p), (0, 0, 0), 26, (1.0, 0.62, 0.30), 0.05)
+    light("POINT", WELD, (0, 0, 0), 40, (1.0, 0.62, 0.30), 0.05)
+    light("SPOT", (2.3, 5.6, 5.2), (2.92, 8.85, 2.7), 560, (1.0, 0.72, 0.46), 0.15, 46)
     world = bpy.data.worlds.new("world")
     bpy.context.scene.world = world
     world.use_nodes = True
@@ -1574,14 +1573,13 @@ def air():
         halos.append(disc((PLACE.x + 1.95 * math.cos(a), PLACE.y + 1.95 * math.sin(a), 0.73), 0.34, (0.1, 0.7, 1.0), 0.16, eye, 14, 2.0, 0.6))
     painted("halos", halos)
     moves = {}
-    for name, a in ARMS.items():
-        tip = Vector(a[4])
+    for name, tip in [*((name, Vector(a[4])) for name, a in ARMS.items()), ("back", Vector(WELD))]:
         o = painted(f"weld_{name}", [disc((0, 0, 0), 0.42, (1.0, 0.66, 0.30), 0.50, eye - tip, 18, 2.4), disc((0, 0, 0), 0.055, (1.0, 0.97, 0.85), 1.0, eye - tip, 12, 0.7)] + spray(tip, 34, 0.42, (1.0, 0.35, 0.03), (1.0, 0.80, 0.35)))
         o.location = tip
         moves[o.name] = o
     view = turn(x=14) @ turn(z=-38)
     moves["screen_left"] = floating("screen_left", picture_point(-0.20, 0.36, 3.3), 0.34, 0.23, "railgun", built("railgun", 3), turn(x=14) @ turn(z=-60))
-    moves["screen_right"] = floating("screen_right", picture_point(0.795, 0.545, 2.0), 0.255, 0.165, "pulse", built("pulse", 3), view)
+    moves["screen_right"] = floating("screen_right", picture_point(0.815, 0.487, 2.0), 0.205, 0.133, "pulse", built("pulse", 3), view)
     motes = []
     for i in range(60):
         u, v, d = chance.uniform(-0.3, 1.3), chance.uniform(0.02, 0.55), chance.uniform(1.6, 9)
@@ -1940,9 +1938,8 @@ def animate(moving):
         keys(moving[f"{name}_1"], "rotation_euler", 2, when((0, 0), (0.08, 0), (0.16, r(-7 * s)), (0.24, r(-7 * s)), (0.33, r(4 * s)), (0.40, r(4 * s)), (0.47, 0), (1, 0)))
         keys(moving[f"{name}_2"], "rotation_euler", 1, when((0, 0), (0.07, 0), (0.15, r(-8)), (0.25, r(-8)), (0.34, r(3)), (0.41, r(3)), (0.48, 0), (1, 0)))
         keys(moving[f"{name}_3"], "rotation_euler", 1, when((0, 0), (0.09, 0), (0.17, r(16)), (0.20, r(9)), (0.24, r(15)), (0.34, r(-7)), (0.42, r(-7)), (0.48, 0), (1, 0)))
-        # it welds while it rests at the tower: light that flickers, in a few short fits
-        o = moving[f"weld_{name}"]
-        begin = 0.56 if not late else 0.06
+    # they weld while they rest at the tower: light that flickers, in a few short fits
+    for name, begin in (("left", 0.56), ("right", 0.06), ("back", 0.34)):
         fits = [(0, 0.001)]
         for start, count in ((begin, 7), (begin + 0.17, 5), (begin + 0.30, 8)):
             fits.append((start - 0.004, 0.001))
@@ -1951,7 +1948,7 @@ def animate(moving):
             fits.append((start + count * 0.0075, 0.001))
         fits.append((1, 0.001))
         for axis in range(3):
-            keys(o, "scale", axis, [(t, v - 1) for t, v in fits], "LINEAR")
+            keys(moving[f"weld_{name}"], "scale", axis, [(t, v - 1) for t, v in fits], "LINEAR")
     swing(moving["hang"], "rotation_euler", 0, r(0.9), 2)
     swing(moving["drone"], "location", 0, 0.22, 1)
     swing(moving["drone"], "location", 1, 0.12, 2, 0.2)
@@ -1970,7 +1967,7 @@ def animate(moving):
 
 LAMPS = (  # for him, then the tower from the front and from behind, and an edge of violet on him: where, colour, watts
     ((0.95, -1.75, 2.30), (1.0, 0.78, 0.56), 95),
-    ((4.10, 3.90, 4.60), (1.0, 0.77, 0.52), 2100),
+    ((4.10, 3.90, 4.60), (1.0, 0.73, 0.45), 1365),
     ((-0.90, 8.60, 4.20), (0.42, 0.48, 1.0), 1100),
     ((-1.00, 0.85, 1.85), (0.72, 0.42, 1.0), 20),
 )
