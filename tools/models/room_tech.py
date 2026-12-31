@@ -353,6 +353,8 @@ def piece(name, which, where, scale=1.0, middle="centre", part=None, turned=None
         for m in mesh.materials:  # (they were made to shine on a sunlit field)
             m.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 0.85
         mesh = mesh.copy()
+        if not mesh.materials:  # (the shells of creatures: coloured at their corners)
+            mesh.materials.append(bpy.data.materials["carapace"])
         mesh.transform(world)
         found.append(mesh)
     if turned is not None:
@@ -368,6 +370,8 @@ def piece(name, which, where, scale=1.0, middle="centre", part=None, turned=None
         mesh.transform(where @ Matrix.Scale(scale, 4) @ Matrix.Translation(-mid))
         for layer in list(mesh.uv_layers)[1:]:
             mesh.uv_layers.remove(layer)
+        if not mesh.uv_layers:
+            mesh.uv_layers.new(name="UVMap")
         mesh.uv_layers[0].name = "UVMap"
         o = bpy.data.objects.new(name, mesh)
         bpy.context.collection.objects.link(o)
@@ -525,15 +529,16 @@ def drawings():
             + loop(0.5, 0.93, 0.13, 0.09, (0.45, 0.03, 0.01), 0.010), [("why does", (0.07, 1.10), 0.10, (0.45, 0.03, 0.01), True), ("it hum?", (0.14, 0.24), 0.10, (0.45, 0.03, 0.01), True)]),
     }
     cyan, dim, warm = (0.10, 0.72, 0.95), (0.012, 0.10, 0.15), (1.0, 0.40, 0.05)
-    wave = [(0.05 + 0.9 * i / 60, 0.62 + 0.10 * math.sin(i * 0.55) * math.exp(-((i - 28) / 16) ** 2) + 0.02 * math.sin(i * 1.9)) for i in range(61)]
-    load = [(0.05 + 0.9 * i / 12, 0.38 + 0.05 * math.sin(i * 0.9) + 0.008 * i) for i in range(13)]
+    wave = [(0.05 + 0.45 * i / 60, 0.62 + 0.10 * math.sin(i * 0.55) * math.exp(-((i - 28) / 16) ** 2) + 0.02 * math.sin(i * 1.9)) for i in range(61)]
+    load = [(0.05 + 0.45 * i / 12, 0.38 + 0.05 * math.sin(i * 0.9) + 0.008 * i) for i in range(13)]
     bars = [((0.08 + 0.05 * i, 0.06), (0.08 + 0.05 * i, 0.09 + 0.14 * abs(math.sin(i * 1.7 + 1))), 0.028, cyan if i % 5 else warm) for i in range(9)]
     screen = [(a, b, 0.008, cyan) for a, b in zip(wave, wave[1:])] + [(a, b, 0.007, warm) for a, b in zip(load, load[1:])] + bars
+    screen += fitted(edges("mortar", built("mortar", 5, 0), turn(z=-25), 0.05), 0.55, 0.26, 0.40, 0.30, 0.0035, cyan)
     screen += [((0.03, 0.80), (0.97, 0.80), 0.005, cyan)]
     sheets["screen_a"] = drawing("screen_a", (800, 700), (0.002, 0.018, 0.028), screen, [
         ("COIL 3", (0.05, 0.815), 0.05, cyan, False), ("98%", (0.80, 0.815), 0.05, warm, False), ("412 kA", (0.62, 0.17), 0.075, cyan, False), ("HOLD", (0.62, 0.08), 0.065, warm, False)], (0.1, dim))
-    lines = [((0.06, 0.9 - 0.07 * i), (0.06 + chance.uniform(0.2, 0.75), 0.9 - 0.07 * i), 0.022, cyan if i not in (3, 8) else warm) for i in range(12)]
-    sheets["screen_b"] = drawing("screen_b", (400, 400), (0.002, 0.018, 0.028), lines, [])
+    lines = [((0.06, 0.78 - 0.06 * i), (0.06 + chance.uniform(0.2, 0.75) * (1 if i < 3 else 0.38), 0.78 - 0.06 * i), 0.018, cyan if i not in (3, 8) else warm) for i in range(12)]
+    sheets["screen_b"] = drawing("screen_b", (500, 400), (0.002, 0.018, 0.028), lines + fitted(edges("flak", built("flak", 3), turn(z=-30), 0.05), 0.42, 0.10, 0.52, 0.46, 0.0045, cyan), [])
     return sheets
 
 
@@ -554,6 +559,15 @@ def outside():
         shader = nodes["Principled BSDF"]
         shader.inputs["Base Color"].default_value = (*colour, 1)
         shader.inputs["Roughness"].default_value = 0.85
+        if shine:
+            shader.inputs["Emission Color"].default_value = (*shine, 1)
+            shader.inputs["Emission Strength"].default_value = 1.5
+        hazy(m)
+        return m
+
+    def hazy(m):
+        nodes, links = m.node_tree.nodes, m.node_tree.links
+        shader = nodes["Principled BSDF"]
         far = nodes.new("ShaderNodeCameraData")
         fog = nodes.new("ShaderNodeMapRange")
         fog.interpolation_type = "SMOOTHSTEP"
@@ -566,16 +580,13 @@ def outside():
         links.new(fog.outputs[0], mix.inputs[0])
         links.new(shader.outputs[0], mix.inputs[1])
         links.new(haze.outputs[0], mix.inputs[2])
-        links.new(mix.outputs[0], nodes["Material Output"].inputs[0])
-        if shine:
-            shader.inputs["Emission Color"].default_value = (*shine, 1)
-            shader.inputs["Emission Strength"].default_value = 1.5
-        return m
+        links.new(mix.outputs[0], next(n for n in nodes if n.type == "OUTPUT_MATERIAL").inputs[0])
 
     stone = [ground("stone", (0.080, 0.050, 0.105)), ground("stone", (0.055, 0.034, 0.075)), ground("ember", (0.02, 0.01, 0.01), (1.0, 0.22, 0.02))]
-    lit = []
+    lit, tops = [], []
 
     def column(x, y, top, size, material, taper=0.97):
+        tops.append((x, y, top))
         bm = rings([(-30, size), (top - 0.12 * size, size * taper), (top, size * taper * 0.90)], 6, math.pi / 6)
         for f in bm.faces:
             f.smooth = False
@@ -615,6 +626,18 @@ def outside():
                 if far < 1:  # steep at the top, a skirt of rubble at the foot
                     fall = min(1, far * (1.0 + 0.5 * hills(Vector((dx * 0.35, dy * 0.35, x)))))
                     column(x + dx, y + dy, -13 + (h + 13) * (1 - fall) ** 1.55 + luck.uniform(-0.9, 0.9), size, luck.choice(stone[:2]), 0.95)
+    for name, x, y, k, angle in (("nest", 4.6, 70, 7.5, 0), ("cave", -13.0, 60, 4.0, 180), ("nest", -4.5, 98, 7.0, 40)):  # as they are in the game
+        z = max(top for a, b, top in tops if math.hypot(a - x, b - y) < 0.45 * k)  # on the highest column below it, the others are raised to it
+        for a, b, top in list(tops):
+            if name == "nest" and math.hypot(a - x, b - y) < 0.75 * k and top < z:
+                column(a, b, z - 0.25 - 0.05 * math.hypot(a - x, b - y) - luck.random() * 0.5, 1.13, stone[0])
+        for o in piece(name, [name], at(x, y, z - (0.3 if name == "nest" else 4.6)) @ turn(z=angle), k, "foot"):
+            bpy.context.collection.objects.unlink(o)
+            scene.collection.objects.link(o)
+            for i, m in enumerate(o.data.materials):
+                o.data.materials[i] = m.copy()
+                hazy(o.data.materials[i])
+        lit.insert(0, (x, y - 0.8 * k, z + 0.9 * k))
     for p in lit[:90]:
         data = bpy.data.lights.new("ember", "POINT")
         data.energy, data.color, data.shadow_soft_size = 260, (1.0, 0.25, 0.04), 0.5
@@ -779,7 +802,7 @@ def hall():
         bm = box((0.16, 0.012, 0.11))
         put(bm, "yellow", at(g0 + 0.15 + i * 0.31, y - 0.055, 0.02))
     rail((g0, y + 0.6, 0.08), (g1, y + 0.6, 0.08), 0.85, 6)
-    sheet(15.4, 14.2, at(-6.0, 31.0, 5.75), "outside", (8, 8))
+    sheet(15.4, 14.2, at(-4.6, 31.0, 4.70), "outside", (8, 8))
     # the steel frames that carry the roof
     for y in (0.6, 4.4, 8.2, 12.0, 15.4):
         for x, s in ((LEFT + 0.35, 1), (RIGHT - 0.35, -1)):
@@ -852,7 +875,7 @@ def back_wall():
     for x in (0.62, 2.88, 4.2):
         beam_((x, y - 0.2, 1.7), (x, y - 1.15, 2.40), 0.10, "rib")
     for i in range(4):  # what stands on it
-        round_([(0, 0.16), (0.02, 0.18), (0.66, 0.18), (0.72, 0.10), (0.78, 0.06)], (2.95 + 0.42 * i, y - 0.55, 2.5), ("red", "cream", "blue", "red")[i], 14)
+        round_([(0, 0.13), (0.02, 0.15), (0.56, 0.15), (0.61, 0.08), (0.66, 0.05)], (3.35 + 0.35 * i, y - 0.55, 2.5), ("red", "cream", "blue", "red")[i], 14)
     crate((0.9, 0.05, 0.62), (3.55, y - 0.03, 4.3), "rib")
     sheet(0.84, 0.56, (3.55, y - 0.06, 4.3), "screen_a")
 
@@ -1077,6 +1100,36 @@ def others():
     piece("rockets", built("rockets", 5, 0, 1), at(x, y, z) @ turn(z=162), 1.5, "foot")
 
 
+def exhibits():
+    """More of the game's own things: towers being worked on, a dish, drones, mines, and what creatures leave."""
+    back = BACK - 0.62
+    piece("relay", built("relay", 5, 1), at(2.95, back, 3.95) @ turn(z=165), 1.35, "foot")
+    piece("drone", built("drone"), at(-0.72, 10.6, 4.05) @ turn(x=8, z=205), 2.3, part="drone")
+    hinges["drone"] = (Vector((-0.72, 10.6, 4.05)), None)
+    piece("drone", built("drone"), at(3.35, 4.45, 1.545) @ turn(z=160), 2.0, "foot")
+    piece("drone", built("drone"), at(-1.75, 5.2, 1.235) @ turn(z=215), 1.8, "foot")
+    # a laser and a mortar on low stands, a minelayer behind them
+    for name, how, (x, y), k, z in (("laser", (5, 1), (-3.9, 9.6), 2.0, -150), ("mortar", (5, 0, 0), (3.45, 11.2), 2.1, 160), ("minelayer", (4, 1), (-5.9, 6.4), 1.9, -160)):
+        round_([(0, 1.12), (0.22, 1.12), (0.30, 1.02), (0.34, 1.02)], (x, y, 0), "rib", 28)
+        round_([(0.225, 1.125), (0.25, 1.09)], (x, y, 0), "amber", 28, bare=True)
+        piece(name, built(name, *how), at(x, y, 0.34) @ turn(z=z), k, "foot")
+    # on the scaffold beside the platform
+    piece("flamer", built("flamer", 3), at(2.92, 8.85, 3.27) @ turn(z=150), 1.15, "foot")
+    piece("toxin", built("toxin", 2), at(2.92, 8.85, 1.65) @ turn(z=165), 1.10, "foot")
+    # an open box of mines beside the platform, rockets in a rack
+    w = at(-1.10, 3.75, 0) @ turn(z=18)
+    crate((0.95, 0.70, 0.42), w @ at(0, 0, 0.21), "orange", piece=2)
+    crate((0.87, 0.62, 0.02), w @ at(0, 0, 0.425), "rubber", piece=2)
+    for i in range(4):
+        for j in range(3):
+            piece("mine", ["mine"], w @ at(-0.31 + 0.205 * i, -0.19 + 0.19 * j, 0.435) @ turn(z=20 * (i + j)), 1.0, "foot")
+    for i in range(3):
+        crate((1.0, 0.36, 0.05), (2.75, 5.05 - 0.02 * i, 0.10 + 0.42 * i), "iron", piece=2)
+    for i in range(5):
+        piece("rockets", ["tube_0"], at(2.36 + 0.195 * i, 5.03, 0.13) @ turn(x=90), 2.3, "foot")
+    piece("shells", ["shellback"], at(-4.6, 9.4, 1.72) @ turn(z=200), 1.0, "foot")
+
+
 def workbench():
     """In front at the left: a bench with a board of tools, a laptop, and what belongs to him."""
     y = 1.35
@@ -1120,9 +1173,14 @@ def workbench():
     lid = w @ at(0, 0.125, 0.012) @ turn(x=-14)
     crate((0.36, 0.014, 0.25), lid @ at(0, 0.008, 0.125), "rib")
     sheet(0.33, 0.22, lid @ at(0, -0.001, 0.127), "screen_b")
-    mug((x1 - 0.60, y - 0.55, 0.96))
-    radio((x1 - 0.86, y - 0.22, 0.96))
-    plant((x1 - 1.16, y - 0.24, 0.96))
+    mug((x1 - 0.05, y - 0.30, 0.96))
+    radio((x1 - 0.92, y - 0.24, 0.96))
+    plant((x1 - 1.45, y - 0.18, 1.045))
+    piece("laser", ["head", "barrels_until_4_level_3"], at(x1 - 0.60, y - 0.33, 0.96) @ turn(z=-125), 0.34, "foot")
+    piece("mine", ["mine"], at(x1 - 0.12, y - 0.60, 0.962), 0.55, "foot")
+    piece("shells", ["crawler"], at(x1 - 1.78, y - 0.36, 0.96) @ turn(z=-150), 0.42, "foot")
+    for i in range(3):
+        piece("rockets", ["tube_0"], at(x1 - 1.12 - 0.075 * i, y - 0.10, 0.965) @ turn(x=82), 0.66, "foot")
     for i, m in enumerate(("blue", "cream", "red")):
         crate((0.20, 0.27, 0.026), at(x1 - 1.45, y - 0.40, 0.975 + 0.028 * i) @ turn(z=(8, -5, 14)[i]), m)
 
@@ -1272,6 +1330,9 @@ def build():
         stuff(name)
     for name, (colour, strength) in GLOWS.items():
         glow(name, colour, strength)
+    shell = glow("carapace", (0, 0, 0), 0)
+    corner = shell.node_tree.nodes.new("ShaderNodeVertexColor")
+    shell.node_tree.links.new(corner.outputs[0], shell.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
     flames("flames", (FAN[0], BACK + 0.17, FAN[1] - 0.10), 0.62)
     for name, image in drawings().items():
         pictured(name, image, 2.2 if name.startswith("screen") else 0)
@@ -1285,6 +1346,7 @@ def build():
     tips = [arm(name, *a) for name, a in ARMS.items()]
     others()
     crates()
+    exhibits()
     workbench()
     console()
     lights()
@@ -1667,11 +1729,20 @@ def unfold(o):
     loops[hidden] = -3
     uv.uv.foreach_set("vector", loops.ravel())
     choose()
+    # (Blender packs for the shape of the picture that is active in the material: a square one, or everything is stretched)
+    square = bpy.data.images.get("square") or bpy.data.images.new("square", 8, 8)
+    nodes = []
+    for m in {m for m in mesh.materials if m}:
+        node = m.node_tree.nodes.new("ShaderNodeTexImage")
+        node.image = square
+        m.node_tree.nodes.active = node
+        nodes.append((m.node_tree.nodes, node))
     bpy.ops.uv.select_all(action="SELECT")
     bpy.ops.uv.pack_islands(rotate=True, scale=True, margin_method="FRACTION", margin=0.0011, shape_method="CONCAVE")
     bpy.ops.object.mode_set(mode="OBJECT")
-    uv = mesh.uv_layers["bake"]
-    uv.uv.foreach_get("vector", loops.reshape(-1))
+    for tree, node in nodes:
+        tree.remove(node)
+    mesh.uv_layers["bake"].uv.foreach_get("vector", loops.reshape(-1))
     full = 0
     for p in mesh.polygons:
         if close[p.index] > 0:
@@ -1882,6 +1953,10 @@ def animate(moving):
         for axis in range(3):
             keys(o, "scale", axis, [(t, v - 1) for t, v in fits], "LINEAR")
     swing(moving["hang"], "rotation_euler", 0, r(0.9), 2)
+    swing(moving["drone"], "location", 0, 0.22, 1)
+    swing(moving["drone"], "location", 1, 0.12, 2, 0.2)
+    swing(moving["drone"], "location", 2, 0.05, 3)
+    swing(moving["drone"], "rotation_euler", 2, r(9), 1, 0.3)
     swing(moving["hang"], "rotation_euler", 1, r(0.6), 1, 0.2)
     for name, late in (("screen_left", 0.0), ("screen_right", 0.4)):
         swing(moving[name], "location", 2, 0.006, 2, late)
@@ -1895,7 +1970,7 @@ def animate(moving):
 
 LAMPS = (  # for him, then the tower from the front and from behind, and an edge of violet on him: where, colour, watts
     ((0.95, -1.75, 2.30), (1.0, 0.78, 0.56), 95),
-    ((2.90, 2.90, 3.90), (1.0, 0.77, 0.52), 1350),
+    ((4.10, 3.90, 4.60), (1.0, 0.77, 0.52), 2100),
     ((-0.90, 8.60, 4.20), (0.42, 0.48, 1.0), 1100),
     ((-1.00, 0.85, 1.85), (0.72, 0.42, 1.0), 20),
 )
@@ -2028,6 +2103,9 @@ def main():
         look()
         return
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    if asked("outside"):
+        outside()
+        return
     tips = build()
     if asked("draft"):
         draft()
