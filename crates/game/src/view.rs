@@ -26,7 +26,7 @@ struct Shown {
     towers: HashMap<u32, Entity>,
     creatures: HashMap<u32, Entity>,
     others: HashMap<u32, Entity>,
-    set: bool,
+    battle: u32,
 }
 
 #[derive(Component)]
@@ -141,8 +141,8 @@ fn model_of(models: &Models, kind: Enemy) -> Option<&crate::models::Model> {
 /// The reactor, the nests, and forgetting the last field.
 fn furnish(mut commands: Commands, battle: Option<Res<Battle>>, mut shown: ResMut<Shown>, models: Res<Models>) {
     let Some(b) = battle else { return };
-    if b.is_added() || !shown.set {
-        *shown = Shown { set: true, ..default() };
+    if b.number != shown.battle {
+        *shown = Shown { battle: b.number, ..default() };
         let map = &b.sim.setup.map;
         if let Some(m) = models.get("reactor") {
             commands
@@ -166,12 +166,6 @@ fn furnish(mut commands: Commands, battle: Option<Res<Battle>>, mut shown: ResMu
                 ));
             }
         }
-    }
-}
-
-fn forget(mut shown: ResMut<Shown>, begin: Option<Res<crate::battle::Begin>>) {
-    if begin.is_some() {
-        shown.set = false;
     }
 }
 
@@ -895,6 +889,5 @@ fn draw(
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Shown>()
-        .add_systems(Update, forget.before(Advance))
         .add_systems(Update, (furnish, towers, turning, creatures, dim, others, events, draw).chain().after(Advance));
 }

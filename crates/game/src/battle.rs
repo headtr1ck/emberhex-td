@@ -18,6 +18,8 @@ use crate::sound::Sounds;
 
 #[derive(Resource)]
 pub struct Battle {
+    /// Which one this is since the start: whoever draws it knows by this when all is new.
+    pub number: u32,
     pub sim: Sim,
     pub level: usize,
     pub paused: bool,
@@ -68,6 +70,7 @@ fn begin(
     mut effects: ResMut<Effects>,
     models: Res<crate::models::Models>,
     assets: Res<AssetServer>,
+    mut number: Local<u32>,
 ) {
     let Some(begin) = begin.filter(|_| models.done) else { return };
     commands.remove_resource::<Begin>();
@@ -90,7 +93,9 @@ fn begin(
         bot
     });
     board::lay(&mut commands, &mut meshes, &mut materials, &assets, &sim.setup.map, Level::sector(begin.level));
+    *number += 1;
     commands.insert_resource(Battle {
+        number: *number,
         sim,
         level: begin.level,
         paused: false,

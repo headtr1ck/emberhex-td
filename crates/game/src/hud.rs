@@ -179,7 +179,7 @@ fn numbers(
 
 /// The few words it takes to learn the game, each until it was done once.
 fn hint(b: &Battle, control: &Control, progress: &Progress) -> &'static str {
-    if b.level > 1 {
+    if b.level > 1 || b.over > 0.0 {
         return "";
     }
     match (progress.taught, &control.bloom) {
