@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use game3_sim::kinds::*;
 use game3_sim::sim::{Built, Event};
 
-use super::{Stage, aim, chance, hoop, round};
+use super::{Stage, aim, hoop, luck, round};
 use crate::battle::Battle;
 use crate::board::world;
 use crate::canvas::Look;
@@ -91,7 +91,7 @@ pub fn charges(s: &mut Stage) {
         // the front of it runs along between them, and a spark jumps across there
         let front = back.lerp(*tip, full);
         canvas.spot(true, front, 0.05 + 0.05 * full, tint * (1.2 + full));
-        let jump = (chance((now * 24.0) as u32 + n as u32) - 0.5) * 0.10;
+        let jump = (luck((now * 24.0) as u32 + n as u32) - 0.5) * 0.10;
         canvas.line(true, front - side * apart, front + side * apart + ahead * jump, 0.022, WHITE * 2.4, WHITE * 2.4);
         // it is drawn in at the mouth
         let near = ((full - 0.45) / 0.55).max(0.0);
@@ -218,7 +218,7 @@ pub fn fires(fx: &mut Effects, b: &Battle, t: &Built, from: Vec3, to: Vec3) {
 fn lance(fx: &mut Effects, from: Vec3, to: Vec3, wide: f32, life: f32, rich: usize) {
     let (long, way) = (from.distance(to), (to - from).normalize_or(Vec3::NEG_Z));
     let (side, up) = round(way);
-    let (phase, luck) = (fx.chance() * TAU, (fx.chance() * 1000.0) as u32);
+    let (phase, seed) = (fx.chance() * TAU, (fx.chance() * 1000.0) as u32);
     let hoops = (long * 0.55) as usize + rich.min(3);
     let strands = if rich > 1 { 2 } else { 1 };
     let great = rich > 3;
@@ -257,13 +257,13 @@ fn lance(fx: &mut Effects, from: Vec3, to: Vec3, wide: f32, life: f32, rich: usi
             let steps = (long * if great { 12.0 } else { 14.0 }) as usize + 2;
             let point = |i: usize| {
                 let on = long * i as f32 / steps as f32;
-                let loose = (chance(luck + i as u32 + 77 * k as u32) - 0.5) * 0.04 * spread;
+                let loose = (luck(seed + i as u32 + 77 * k as u32) - 0.5) * 0.04 * spread;
                 strand.at(on, (0.05 + (0.10 + 0.5 * wide) * spread + loose) * (on * 3.0).min(1.0)) + Vec3::Y * 0.12 * part
             };
             let bright = |i: usize| {
                 let x = i as f32 / steps as f32;
                 // (it frays: some of it lasts longer)
-                let last = 0.45 + 0.75 * chance(luck + i as u32 / 3);
+                let last = 0.45 + 0.75 * luck(seed + i as u32 / 3);
                 tint * (1.7 * come * out * (1.0 - 0.6 * x) * (1.0 - part / last).max(0.0))
             };
             canvas.ribbon(steps, |i| (point(i), 0.035 + 0.03 * wide, bright(i)));

@@ -1,5 +1,6 @@
 //! Sparks, smoke, fire, splinters, beams and marks on the ground, all drawn on the canvas.
 
+use std::collections::HashMap;
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
@@ -132,6 +133,9 @@ pub struct Effects {
     pub home: Vec3,
     /// Something will happen in so many seconds.
     later: Vec<(f32, Later)>,
+    /// What a tower, a shot or a cloud has to remember from one picture to the next, by its id.
+    /// Each has its own use for it. With a new mission it is all forgotten.
+    pub kept: HashMap<u32, [f32; 6]>,
     luck: u32,
     pub shake: f32,
     /// Which shape the last strike from the sky had.
@@ -159,6 +163,7 @@ impl Default for Effects {
             fires: vec![],
             home: Vec3::ZERO,
             later: vec![],
+            kept: HashMap::new(),
             luck: 0x1234_5678,
             shake: 0.0,
             struck: 0,
@@ -177,9 +182,9 @@ impl Effects {
         self.bits.len()
     }
 
-    /// How many bits there are, and how many that draw themselves.
+    /// How many bits there are now, and how many that draw themselves.
     #[cfg(test)]
-    pub fn count(&self) -> (usize, usize) {
+    pub fn load(&self) -> (usize, usize) {
         (self.bits.len(), self.shows.len())
     }
 
@@ -380,15 +385,6 @@ impl Effects {
 
     /// A small fire that stands on the ground and licks up.
     pub fn lick(&mut self, at: Vec3, size: f32) {
-        self.tongue(at, size, rgb(1.9, 1.4, 1.2));
-    }
-
-    /// The same of a flame so hot that it is blue.
-    pub fn blue_lick(&mut self, at: Vec3, size: f32) {
-        self.tongue(at, size, rgb(0.35, 1.0, 8.0));
-    }
-
-    fn tongue(&mut self, at: Vec3, size: f32, colour: LinearRgba) {
         let (turn, life) = ((self.chance() - 0.5) * 0.7, self.between(0.45, 0.8));
         let (up, which) = (self.between(0.35, 0.75), (self.chance() * 2.0) as u32);
         self.bit(Bit {
@@ -396,7 +392,7 @@ impl Effects {
             speed: Vec3::Y * up,
             life,
             size: (size * 0.75, size * 0.5),
-            colour: colour.with_alpha(0.8),
+            colour: rgb(1.9, 1.4, 1.2).with_alpha(0.8),
             look: Look::Blaze,
             turn,
             streak: size * 0.55,
@@ -415,7 +411,7 @@ impl Effects {
     }
 
     /// The breath of a flamethrower: `way` is as long as it reaches, `wide` how far it spreads there.
-    pub fn breath(&mut self, from: Vec3, way: Vec3, wide: f32, n: u32, blue: bool) {
+    pub fn breath(&mut self, from: Vec3, way: Vec3, wide: f32, n: u32) {
         let far = way.length();
         let ahead = way.normalize_or_zero();
         for _ in 0..n {
@@ -433,7 +429,7 @@ impl Effects {
                 fall: -1.1,
                 life,
                 size: (0.05, big),
-                colour: if blue { rgb(0.5, 1.3, 9.0) } else { rgb(2.4, 1.7, 1.4) }.with_alpha(0.72),
+                colour: rgb(2.4, 1.7, 1.4).with_alpha(0.72),
                 look: Look::Blaze,
                 turn,
                 spin,
@@ -602,7 +598,8 @@ fn run(mut fx: ResMut<Effects>, mut canvas: ResMut<Canvas>, time: Res<Time>) {
             canvas.blaze(b.at, size, b.turn, along, t, b.which, b.colour);
             // the air round it glows, as long as it is hot
             let hot = (1.0 - t * 1.35).max(0.0);
-            canvas.spot(true, b.at, size * 1.5, FIRE * (0.34 * hot * b.colour.alpha));
+            let glow = if b.colour.blue > b.colour.red * 2.0 { BLUE } else { FIRE };
+            canvas.spot(true, b.at, size * 1.5, glow * (0.34 * hot * b.colour.alpha));
             return true;
         }
         let colour = b.to.map_or(b.colour, |to| b.colour.mix(&to, (t * 1.5).min(1.0)));

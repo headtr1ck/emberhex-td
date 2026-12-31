@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use game3_sim::kinds::*;
 use game3_sim::sim::Built;
 
-use super::{Stage, chance, hoop, round};
+use super::{Stage, hoop, luck, round};
 use crate::canvas::{Canvas, Look};
 use crate::effects::*;
 
@@ -100,9 +100,9 @@ pub fn charges(s: &mut Stage) {
             // sparks run round from coil to coil, faster and faster
             for (n, m) in muzzles.iter().enumerate() {
                 let next = muzzles[(n + 1) % muzzles.len()];
-                let on = chance(beat * 3 + n as u32) < full * 0.8;
+                let on = luck(beat * 3 + n as u32) < full * 0.8;
                 if on {
-                    let mid = m.lerp(next, 0.5) + Vec3::new(0.0, chance(beat + n as u32) * 0.16, 0.0);
+                    let mid = m.lerp(next, 0.5) + Vec3::new(0.0, luck(beat + n as u32) * 0.16, 0.0);
                     canvas.taper(*m, mid, (0.03, 0.03), tint * 2.0, WHITE * 1.8);
                     canvas.taper(mid, next, (0.03, 0.03), WHITE * 1.8, tint * 2.0);
                 }
@@ -111,7 +111,7 @@ pub fn charges(s: &mut Stage) {
         }
         Style::Overload => {
             // the ball swells
-            let shiver = 1.0 + 0.12 * (chance(beat) - 0.5);
+            let shiver = 1.0 + 0.12 * (luck(beat) - 0.5);
             canvas.spot(true, middle, (0.10 + 0.24 * near * near) * shiver, tint * (0.8 + 1.4 * near));
             canvas.spot(true, middle, (0.05 + 0.13 * near * near) * shiver, WHITE * (1.6 * near));
             for k in 0..3 {
@@ -123,7 +123,7 @@ pub fn charges(s: &mut Stage) {
             for k in 0..3 {
                 let a = k as f32 / 3.0 * TAU + TAU / 4.0;
                 let horn = middle + Vec3::new(a.cos() * 0.34, 0.08, a.sin() * 0.34);
-                let mid = horn.lerp(middle, 0.5) + Vec3::Y * (chance(beat + k) - 0.3) * 0.2;
+                let mid = horn.lerp(middle, 0.5) + Vec3::Y * (luck(beat + k) - 0.3) * 0.2;
                 canvas.taper(horn, mid, (0.02, 0.045), tint * (1.5 * full), tint * (2.2 * full));
                 canvas.taper(mid, middle, (0.045, 0.02), tint * (2.2 * full), WHITE * (2.0 * full));
             }
@@ -140,10 +140,10 @@ pub fn charges(s: &mut Stage) {
 fn crackling(canvas: &mut Canvas, at: Vec3, radius: f32, n: u32, seed: u32, colour: LinearRgba) {
     let point = |i: u32| {
         let i = i % n;
-        let a = (i as f32 + 0.8 * chance(seed * 13 + i)) / n as f32 * TAU;
-        at + Vec3::new(a.cos(), (chance(seed * 17 + i) - 0.5) * 0.5, a.sin()) * radius * (0.76 + 0.48 * chance(seed * 19 + i))
+        let a = (i as f32 + 0.8 * luck(seed * 13 + i)) / n as f32 * TAU;
+        at + Vec3::new(a.cos(), (luck(seed * 17 + i) - 0.5) * 0.5, a.sin()) * radius * (0.76 + 0.48 * luck(seed * 19 + i))
     };
-    for i in (0..n).filter(|i| chance(seed * 23 + i / 2) < 0.68) {
+    for i in (0..n).filter(|i| luck(seed * 23 + i / 2) < 0.68) {
         canvas.line(true, point(i), point(i + 1), 0.032, colour, colour);
     }
 }
@@ -254,15 +254,15 @@ pub fn fires(fx: &mut Effects, t: &Built, from: Vec3, points: &[Vec3]) {
             if steady {
                 // a cage of it stands round them, and it closes
                 for bar in 0..5 {
-                    let a = bar as f32 / 5.0 * TAU + since * 2.5 + 0.5 * chance(own + bar);
+                    let a = bar as f32 / 5.0 * TAU + since * 2.5 + 0.5 * luck(own + bar);
                     let wide = 0.24 + 0.05 * left;
                     let point = |i: usize| {
                         let up = i as f32 / 6.0;
-                        let a = a + (chance(own * 3 + bar * 7 + i as u32) - 0.5) * 0.5;
+                        let a = a + (luck(own * 3 + bar * 7 + i as u32) - 0.5) * 0.5;
                         *at + Vec3::new(a.cos(), 0.0, a.sin()) * wide * (0.25 + up * PI * 0.92).sin().max(0.1)
                             + Vec3::Y * (up * 0.50 - 0.10)
                     };
-                    let glow = light.mix(&WHITE, 0.4) * (0.6 + 1.0 * chance(own + 3 * bar));
+                    let glow = light.mix(&WHITE, 0.4) * (0.6 + 1.0 * luck(own + 3 * bar));
                     canvas.ribbon(6, |i| (point(i), 0.034, glow));
                 }
                 // which began with a blow
@@ -279,7 +279,7 @@ pub fn fires(fx: &mut Effects, t: &Built, from: Vec3, points: &[Vec3]) {
                     );
                 }
             } else {
-                crackling(canvas, *at + Vec3::Y * (0.18 * chance(own)), 0.20, 7, own, light);
+                crackling(canvas, *at + Vec3::Y * (0.18 * luck(own)), 0.20, 7, own, light);
             }
         }
     });

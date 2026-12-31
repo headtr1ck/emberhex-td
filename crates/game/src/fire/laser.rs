@@ -6,7 +6,7 @@ use std::f32::consts::{PI, TAU};
 use bevy::prelude::*;
 use game3_sim::kinds::*;
 
-use super::{Stage, chance, hoop, round};
+use super::{Stage, hoop, luck, round};
 use crate::board::world;
 use crate::canvas::{Canvas, Look};
 use crate::effects::*;
@@ -255,7 +255,7 @@ fn gathers(canvas: &mut Canvas, beam: &Beam, now: f32) {
         let (part, own) = (on.fract(), on as u32 * 17 + k * 5);
         // slow at first, and then it is drawn in
         let x = part * part * (3.0 - 2.0 * part);
-        let off = Vec3::new(chance(own) - 0.5, chance(own + 1) - 0.5, chance(own + 2) - 0.5) * 0.34;
+        let off = Vec3::new(luck(own) - 0.5, luck(own + 1) - 0.5, luck(own + 2) - 0.5) * 0.34;
         let bow = Vec3::Y * 0.30 * (part * PI).sin() + off * (1.0 - part);
         let at = beam.to.lerp(beam.from, x) + bow;
         let glow = (part * 5.0).min(1.0) * ((1.0 - part) * 6.0).min(1.0) * beam.out;
@@ -270,9 +270,9 @@ fn boil(canvas: &mut Canvas, beam: &Beam, style: Style, tint: LinearRgba, now: f
     let big = (0.10 + 0.10 * heat) * beam.out;
     let beat = (now * 17.0) as u32;
     for k in 0..3 {
-        let luck = |n: u32| chance(beat * 7 + k * 31 + n) - 0.5;
-        let off = Vec3::new(luck(1), luck(2), luck(3)) * big * 1.3;
-        canvas.spot(true, at + off * 1.2, big * (0.42 + 0.4 * luck(4)), tint * (1.1 + 0.6 * heat));
+        let odd = |n: u32| luck(beat * 7 + k * 31 + n) - 0.5;
+        let off = Vec3::new(odd(1), odd(2), odd(3)) * big * 1.3;
+        canvas.spot(true, at + off * 1.2, big * (0.42 + 0.4 * odd(4)), tint * (1.1 + 0.6 * heat));
     }
     canvas.spot(true, at, big * 1.1, tint * 0.7);
     canvas.spot(true, at, big * 0.36, tint.mix(&LinearRgba::WHITE, 0.6) * (1.8 + heat));

@@ -11,9 +11,14 @@
 //!   better 3 [form]     raise tower 3 (see below)        power lance 4 5   (lance stasis surge aegis)
 //!   sell 3              sell tower 3                     call              send the next wave now
 //!   wait 5              let 5 seconds go by              next              until the next wave begins
+//!   until 120           until there is so much ember     careful           from now on, time stops when one gets through
+//!   where 4 2           how much of their ways each tower would reach from there, and how long the ways would be
 //!   map                 draw the field                   waves             who is still to come
 //!   towers              what stands, and what it did     shop              all prices
 //!   who                 which creatures are on the field, how far they are and how much health they have
+//!
+//! Towers are counted in the order in which they were built, sold ones too: 1, 2, 3. No more than six kinds of
+//! them can be used in one level.
 //!
 //! `better` takes a second number on two steps: to level 4 it is the path (0, 1, or 2 if there is mastery),
 //! to level 5, for the towers that have one, the ending of that path (0 or 1).
@@ -25,7 +30,7 @@ use std::io::BufRead;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use game3_sim::hex::Hex;
-use game3_sim::kinds::{HARMS, TOWERS, Tower};
+use game3_sim::kinds::{HARMS, TOP, TOWERS, Tower, path};
 use game3_sim::levels::{LEVELS, setup, unlocked};
 use game3_sim::map::{COLS, Cell, ROWS};
 use game3_sim::perks::Perks;
@@ -43,7 +48,12 @@ macro_rules! say {
     };
 }
 
-fn map(sim: &Sim) {
+/// The number by which a tower is called.
+fn number_of(built: &[u32], id: u32) -> usize {
+    built.iter().position(|b| *b == id).map_or(0, |n| n + 1)
+}
+
+fn map(sim: &Sim, built: &[u32]) {
     let ways: Vec<Hex> = sim.setup.map.entrances.iter().flat_map(|e| sim.field.way(*e)).collect();
     say!("     {}", (0..COLS).map(|c| format!("{c:^4}")).collect::<String>());
     for row in 0..ROWS {
@@ -52,7 +62,7 @@ fn map(sim: &Sim) {
             let hex = Hex::new(col, row);
             let way = ways.contains(&hex);
             line += &match (sim.tower_at(hex), sim.setup.map.cell(hex)) {
-                (Some(t), _) => format!("{}{:<2}", t.kind.spec().id[..1].to_uppercase(), t.id),
+                (Some(t), _) => format!("{}{:<2}", t.kind.spec().id[..1].to_uppercase(), number_of(built, t.id)),
                 (_, Some(Cell::Entrance)) => "IN ".into(),
                 (_, Some(Cell::Reactor)) => "RE ".into(),
                 (_, Some(Cell::Plateau)) => " . ".into(),
@@ -76,19 +86,16 @@ fn waves(sim: &Sim) {
             let count = w.0.iter().filter(|g| g.enemy == e && g.alpha <= 1.0).map(|g| g.count).sum::<u32>();
             if count > 0 {
                 let s = e.spec();
-                let mut marks = vec![];
+                let (health, armour) = sim.strong(e, n);
+                let mut marks = vec![format!("{health:.0} health"), format!("costs {}", s.bite)];
                 if s.flies {
                     marks.push("flies".to_string());
                 }
-                if s.armour > 0.0 {
-                    marks.push(format!("armour {:.0}", s.armour));
+                if armour > 0.0 {
+                    marks.push(format!("armour {armour:.0}"));
                 }
                 marks.extend(HARMS.iter().filter(|h| e.takes(**h) == 0.0).map(|h| format!("immune to {h:?}").to_lowercase()));
-                all.push(format!(
-                    "{count} {}{}",
-                    s.name,
-                    if marks.is_empty() { String::new() } else { format!(" [{}]", marks.join(", ")) }
-                ));
+                all.push(format!("{count} {} [{}]", s.name, marks.join(", ")));
             }
         }
         for g in w.0.iter().filter(|g| g.alpha > 1.0) {
@@ -99,7 +106,28 @@ fn waves(sim: &Sim) {
     }
 }
 
-fn step(sim: &mut Sim, worst: &mut f32) {
+/// What towers would reach from a place, and what they would do to the ways if they stood there.
+fn spot(sim: &Sim, at: Hex, level: usize) {
+    let ways = |sim: &Sim| -> Vec<Vec<Hex>> { sim.setup.map.entrances.iter().map(|e| sim.field.way(*e)).collect() };
+    let lengths = |sim: &Sim| ways(sim).iter().map(|w| w.len().to_string()).collect::<Vec<_>>().join(" and ");
+    let mut then = sim.clone();
+    then.ember = 9999;
+    match then.build(Tower::Pulse, at) {
+        Ok(_) => say!("  the ways are {} hexes long, and with a tower there {}", lengths(sim), lengths(&then)),
+        Err(e) => return say!("  nothing can be built there ({e:?})"),
+    }
+    for t in TOWERS.into_iter().filter(|t| unlocked(*t, level)) {
+        let s = t.stats(1, 0);
+        let near = |h: &&Hex| (s.least..=s.range).contains(&h.centre().distance(at.centre()));
+        let all = ways(&then);
+        let reached: Vec<String> = all.iter().map(|w| w.iter().filter(near).count().to_string()).collect();
+        say!("  {:9} range {:.1}: reaches {} hexes of the way", t.spec().id, s.range, reached.join(" and "));
+    }
+}
+
+/// Goes on for a moment. Says whether one got through.
+fn step(sim: &mut Sim, worst: &mut f32) -> bool {
+    let mut leaked = false;
     sim.step();
     for c in &sim.creatures {
         *worst = worst.max(c.progress());
@@ -120,6 +148,7 @@ fn step(sim: &mut Sim, worst: &mut f32) {
                 *worst = 0.0;
             }
             Event::Leaked { enemy, bite } => {
+                leaked = true;
                 say!("[{:4} s] {} got through: -{bite}, reactor {}", sim.ticks / 30, enemy.spec().name, sim.integrity)
             }
             Event::Boss(e, alpha) => {
@@ -130,6 +159,7 @@ fn step(sim: &mut Sim, worst: &mut f32) {
             _ => {}
         }
     }
+    leaked
 }
 
 fn main() {
@@ -144,7 +174,10 @@ fn main() {
     let l = &LEVELS[level];
     say!("LEVEL {}: {}. {}\n{} waves, {} ember, reactor {}.", level + 1, l.name, l.briefing, l.waves, sim.ember, sim.integrity);
     say!("Stars: one for surviving, two for losing nothing, three if there were also never more than {} towers.", sim.setup.few);
-    map(&sim);
+    let mut built: Vec<u32> = vec![];
+    let mut kinds: Vec<Tower> = vec![];
+    let mut careful = false;
+    map(&sim, &built);
     waves(&sim);
     let mut worst = 0.0;
     let old: Vec<String> = before.lines().map(String::from).collect();
@@ -155,6 +188,7 @@ fn main() {
         let words: Vec<&str> = line.split('#').next().unwrap_or("").split_whitespace().collect();
         let Some(what) = words.first() else { continue };
         let number = |n: usize| words.get(n).and_then(|w| w.parse::<i32>().ok()).unwrap_or(0);
+        let tower = || (number(1) as usize).checked_sub(1).and_then(|n| built.get(n)).copied().unwrap_or(u32::MAX);
         if matches!(sim.phase, Phase::Won | Phase::Lost) {
             say!("it is over: `{line}` was not done");
             break;
@@ -164,26 +198,33 @@ fn main() {
         }
         match *what {
             "build" => match words.get(1).and_then(|w| Tower::from_id(w)) {
+                Some(t) if !kinds.contains(&t) && kinds.len() == 6 => say!("  NOT BUILT (six kinds are the most in one level): {line}"),
                 Some(t) if unlocked(t, level) => match sim.build(t, Hex::new(number(2), number(3))) {
-                    Ok(id) => say!("  {} is tower {id}, {} ember left", t.spec().name, sim.ember),
+                    Ok(id) => {
+                        built.push(id);
+                        if !kinds.contains(&t) {
+                            kinds.push(t);
+                        }
+                        say!("  {} is tower {}, {} ember left", t.spec().name, built.len(), sim.ember);
+                    }
                     Err(e) => say!("  NOT BUILT ({e:?}): {line}, {} ember", sim.ember),
                 },
                 _ => say!("  no such tower yet: {line}"),
             },
-            "better" => match sim.better(number(1) as u32, number(2) as u8) {
+            "better" => match sim.better(tower(), number(2) as u8) {
                 Ok(()) => {
-                    say!("  tower {} is now level {}, {} ember left", number(1), sim.tower(number(1) as u32).unwrap().level, sim.ember)
+                    say!("  tower {} is now level {}, {} ember left", number(1), sim.tower(tower()).unwrap().level, sim.ember)
                 }
                 Err(e) => say!("  NOT BETTERED ({e:?}): {line}, {} ember", sim.ember),
             },
             "sell" => {
-                sim.sell(number(1) as u32);
+                sim.sell(tower());
                 say!("  sold, {} ember", sim.ember);
             }
             "aim" => {
                 let aim = AIMS.iter().find(|a| words.get(2).is_some_and(|w| a.1.eq_ignore_ascii_case(w)));
                 match aim {
-                    Some(a) => sim.aim(number(1) as u32, a.0),
+                    Some(a) => sim.aim(tower(), a.0),
                     None => say!("  no such aim: {line}"),
                 }
             }
@@ -200,14 +241,34 @@ fn main() {
                     say!("  the next wave can't be called yet");
                 }
             }
-            "wait" => (0..number(1) * 30).for_each(|_| step(&mut sim, &mut worst)),
+            "wait" => {
+                for _ in 0..number(1) * 30 {
+                    if step(&mut sim, &mut worst) && careful {
+                        break;
+                    }
+                }
+            }
+            "until" => {
+                // (not for ever: without a wave there is never more)
+                let end = sim.ticks + 30 * 300;
+                while sim.phase == Phase::Fighting && (sim.ember as i32) < number(1) && sim.ticks < end {
+                    if step(&mut sim, &mut worst) && careful {
+                        break;
+                    }
+                }
+                say!("  [{:4} s] {} ember", sim.ticks / 30, sim.ember);
+            }
+            "careful" => careful = true,
+            "where" => spot(&sim, Hex::new(number(1), number(2)), level),
             "next" => {
                 let now = sim.wave;
                 if sim.phase == Phase::Before {
                     sim.call_wave();
                 } else {
                     while sim.wave == now && sim.phase == Phase::Fighting {
-                        step(&mut sim, &mut worst);
+                        if step(&mut sim, &mut worst) && careful {
+                            break;
+                        }
                     }
                 }
             }
@@ -217,25 +278,38 @@ fn main() {
                 for c in all.iter().take(30) {
                     let (hex, alpha) = (Hex::at(c.at), if c.alpha > 1.0 { format!("{} ", c.breed.told().0) } else { String::new() });
                     let (far, left) = (c.progress() * 100.0, c.health / c.most * 100.0);
-                    say!("  {alpha}{} at {} {}, {far:.0}% of the way, {left:.0}% of {:.0} health", c.spec().name, hex.col, hex.row, c.most);
+                    let armour = if c.armour > 0.0 { format!(", armour {:.0}", c.armour) } else { String::new() };
+                    let whole = c.most;
+                    say!(
+                        "  {alpha}{} at {} {}, {far:.0}% of the way, {left:.0}% of {whole:.0} health{armour}",
+                        c.spec().name,
+                        hex.col,
+                        hex.row
+                    );
                 }
                 if all.len() > 30 {
                     say!("  and {} more behind them", all.len() - 30);
                 }
             }
-            "map" => map(&sim),
+            "map" => map(&sim, &built),
             "waves" => waves(&sim),
             "towers" => {
                 for t in &sim.towers {
                     let next =
                         if t.level < t.kind.last() { format!("next step {}", sim.price(t.kind, t.level + 1)) } else { "at the top".into() };
+                    let (s, form) = (&t.stats, t.kind.spec().forms[path(t.form) as usize].0);
+                    let form = if t.level >= TOP { format!(" ({form})") } else { String::new() };
+                    let name = s.ending.map_or(format!("{}{form}", t.kind.spec().name), |e| e.told().0.to_string());
                     say!(
-                        "  {:3} {} at {} {}, level {}, dealt {:.0}, killed {}, {next}",
-                        t.id,
-                        t.kind.spec().name,
+                        "  {:3} {name} at {} {}, level {}, range {:.1}, damage {:.0} x {} at {:.1} a second, dealt {:.0}, killed {}, {next}",
+                        number_of(&built, t.id),
                         t.hex.col,
                         t.hex.row,
                         t.level,
+                        s.range,
+                        s.damage,
+                        s.count.max(1),
+                        s.rate,
                         t.dealt,
                         t.kills
                     );

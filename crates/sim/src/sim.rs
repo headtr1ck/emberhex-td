@@ -340,7 +340,7 @@ pub struct Creature {
     burn: f32,
     pub burn_time: f32,
     /// Its fire jumps on to others; dying in it, it blows up, and which tower that is to be thanked for.
-    wild: bool,
+    pub wild: bool,
     keg: Option<u32>,
     poison: f32,
     pub poison_time: f32,
@@ -548,10 +548,10 @@ pub struct Zone {
     damage: f32,
     lasting: f32,
     lasting_time: f32,
-    corrode: bool,
-    plague: bool,
+    pub corrode: bool,
+    pub plague: bool,
     brittle: f32,
-    slow: f32,
+    pub slow: f32,
     slow_time: f32,
     tower: u32,
 }
@@ -1148,6 +1148,12 @@ impl Sim {
     fn more(&self, kind: Enemy, wave: usize) -> f32 {
         let (last, rise) = self.setup.rise;
         self.setup.strength * self.setup.of(wave) * growth_of(kind, wave) * rise.powi(wave.saturating_sub(last) as i32)
+    }
+
+    /// The health and the armour of one that comes with this wave, alphas aside.
+    pub fn strong(&self, kind: Enemy, wave: usize) -> (f32, f32) {
+        let (spec, more) = (kind.spec(), self.more(kind, wave));
+        (spec.health * more, spec.armour * more.powf(0.4))
     }
 
     fn start_wave(&mut self) {

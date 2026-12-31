@@ -259,6 +259,12 @@ coals, drops and kegs for those that burn; brass tracers for the flak, and its b
 The railgun and the tesla coil load where one sees it, in time with the rules, and what they leave behind (rings, cracks,
 crackling) fades slowly; the laser is one lasting beam whose colour is its heat; a drone's darts are small and in pairs.
 
+**What burns, freezes and boils** has a beginning and an end. A flamethrower builds up from the small flame at its
+mouth and dies back to it; a cryo emitter breathes out every three seconds, and frost grows over the ground behind
+the front of its breath; poison swells at the nozzle before it is shot. Their forms differ in shape and movement
+first and in colour second. A relay stays faint, since it only helps: a rim of light at the foot of whoever is
+better for it, and a spark now and then.
+
 **The dead** are thrown by what killed them, and fall limp. From the moment one
 lies still it is an empty shell, which fades within 45 seconds: it turns grey, then takes the colour
 of the ground, sinks in and breaks up. The next wave sweeps away what is left; after the last wave all

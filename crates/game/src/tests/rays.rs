@@ -41,11 +41,11 @@ fn cost(g: &mut Game, fire: impl FnOnce(&mut Effects, &Battle)) -> (usize, usize
         fx.clear();
         fire(&mut fx, w.resource::<Battle>());
     });
-    let mut most = g.get::<Effects>().count();
+    let mut most = g.get::<Effects>().load();
     for _ in 0..40 {
         // (the impact and what comes after it count as well)
         g.frame();
-        let now = g.get::<Effects>().count();
+        let now = g.get::<Effects>().load();
         most = (most.0.max(now.0), most.1.max(now.1));
     }
     most
@@ -138,7 +138,7 @@ fn a_laser_comes_burns_and_goes_out() {
         g.seconds(1.5);
         let burning = lights(&mut g);
         assert!(g.get::<Battle>().sim.towers[0].on.len() <= count);
-        let (bits, shows) = g.get::<Effects>().count();
+        let (bits, shows) = g.get::<Effects>().load();
         println!("laser {look:?}: {bits} bits, {shows} shows at a time");
         assert!(bits > 0 && bits < 50 && shows == 0, "{look:?}: {bits} bits, {shows} shows");
         // all are gone: it runs out, and does not stay
@@ -159,5 +159,5 @@ fn a_drone_fires_once_for_each_shot() {
     g.change::<Effects>().clear();
     g.frames(10);
     assert!(g.get::<Battle>().sim.drones.iter().any(|d| d.shot), "it still says so");
-    assert_eq!(g.get::<Effects>().count().1, 0);
+    assert_eq!(g.get::<Effects>().load().1, 0);
 }

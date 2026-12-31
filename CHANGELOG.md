@@ -22,12 +22,19 @@ that of its release.
   turns to gold, a saw blade that jumps on and on, molten drops, small kegs with a burning fuse, and serpents
   that bite. The flak bursts in black puffs and glitter, throws splinters or a net, or walks up to those on
   the ground. Who dies burning by a Powder Keg goes up like one.
+- **Fire, frost and poison come alive.** A small flame waits at every flamethrower. The fire builds up from
+  there and dies back again. The dragon breathes, the furnace rolls fire over the ground, wildfire is seen to leap,
+  and the blue flame really is one. Cryo emitters breathe slowly: frost grows over the ground, crystals stand up in
+  it and shatter, and a deep freeze covers everything with ice at once. Poison is wet, drips and boils, and acid,
+  plague and nerve gas each look like themselves. A relay sends calm sparks to its neighbours, which answer when
+  they fire.
 
 ### Changed
 
 - Creatures really walk out of their caves and hives, onto the first hex and not over it. Nothing hits
   them while they still are inside.
 - One sees more of the battle behind the menu.
+- The archive says that armour grows with the waves.
 
 ## 0.2.0 - 2026-12-31
 

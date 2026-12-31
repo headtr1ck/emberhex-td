@@ -7,7 +7,7 @@ use game3_sim::hex::Pos;
 use game3_sim::kinds::*;
 use game3_sim::sim::{DT, Drone, Sim};
 
-use super::{aim, chance, round};
+use super::{aim, luck, round};
 use crate::battle::Battle;
 use crate::canvas::{Canvas, Look};
 use crate::effects::*;
@@ -103,7 +103,7 @@ pub fn fires(fx: &mut Effects, sim: &Sim, d: &Drone, place: Transform, to: Vec3)
         }
         Style::Swarm => {
             // one gun after the other: a needle each
-            let guns = if chance(sim.ticks + d.id) < 0.5 { [left, right] } else { [right, left] };
+            let guns = if luck(sim.ticks + d.id) < 0.5 { [left, right] } else { [right, left] };
             needles(fx, guns, to);
         }
         Style::Hunters => harpoon(fx, left.lerp(right, 0.5), to),
