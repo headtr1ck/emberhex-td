@@ -3,10 +3,13 @@
 //! `GAME3_SCRIPT="wait 3; shot menu.png; tap 200 600; quit"`: positions are in units of the
 //! interface (412 wide). `hex COL ROW` touches a hex, `press`, `move` and `release` are single
 //! steps, `put ID COL ROW LEVEL FORM` builds a tower for nothing, `level N` starts a level, `endless N` the same without an end, `bot N` lets the scripted player play for N seconds of the
-//! game, `crowd N` sends N creatures that don't die, `parade N` one of each kind every N seconds, `fps` prints how fast it runs.
+//! game, `crowd N` sends N creatures that don't die, `parade N` one of each kind every N seconds, `fps` prints how fast it runs, and with
+//! `GAME3_FAST` how long the graphics chip needs for each step. `GAME3_SIZE=1280x2856` gives the window that size.
 
+use bevy::diagnostic::DiagnosticsStore;
 use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::prelude::*;
+use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::window::{PrimaryWindow, WindowEvent};
 use game3_sim::bot::Bot;
@@ -35,7 +38,7 @@ fn play(
     mut commands: Commands,
     window: Single<Entity, With<PrimaryWindow>>,
     scale: Res<UiScale>,
-    camera: Single<(&Camera, &GlobalTransform)>,
+    camera: Single<(&Camera, &GlobalTransform), With<Camera3d>>,
     battle: Option<ResMut<Battle>>,
     mut nav: ResMut<Nav>,
     mut progress: ResMut<Progress>,
@@ -44,6 +47,7 @@ fn play(
     mut exit: MessageWriter<AppExit>,
     time: Res<Time<Real>>,
     mut pace: ResMut<Time<Virtual>>,
+    spans: Res<DiagnosticsStore>,
 ) {
     script.frames += 1;
     script.time += time.delta_secs();
@@ -209,6 +213,10 @@ fn play(
         "slow" => pace.set_relative_speed(number(1)),
         "fps" => {
             info!("{:.0} frames a second, {} creatures", script.frames as f32 / script.time, battle.map_or(0, |b| b.sim.creatures.len()));
+            // and what the graphics chip needed for each step of the picture
+            for part in spans.iter().filter(|d| d.path().as_str().ends_with("elapsed_gpu")) {
+                info!("{:7.3} ms {}", part.average().unwrap_or_default(), part.path());
+            }
             (script.frames, script.time) = (0, 0.0);
         }
         "quit" => {
@@ -222,5 +230,8 @@ pub fn plugin(app: &mut App) {
     if let Ok(text) = std::env::var("GAME3_SCRIPT") {
         let lines = text.split(';').map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
         app.insert_resource(Script { lines, wait: 0.0, frames: 0, time: 0.0 }).add_systems(First, play);
+        if std::env::var_os("GAME3_FAST").is_some() {
+            app.add_plugins(RenderDiagnosticsPlugin);
+        }
     }
 }

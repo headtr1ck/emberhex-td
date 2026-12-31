@@ -19,6 +19,8 @@ pub struct Settings {
     pub glow: bool,
     pub shadows: bool,
     pub smooth: bool,
+    /// Every pixel of the screen is drawn, and none enlarged.
+    pub fine: bool,
     pub shake: bool,
     /// Show how many frames a second the game makes.
     pub fps: bool,
@@ -36,6 +38,7 @@ impl Default for Settings {
             glow: true,
             shadows: cfg!(not(target_os = "android")),
             smooth: cfg!(not(target_os = "android")),
+            fine: cfg!(not(target_os = "android")),
             shake: true,
             fps: false,
             trying: false,
@@ -90,7 +93,7 @@ impl Progress {
         if found.settings.trying {
             // the last change to the picture made the game fall over
             let s = &mut found.settings;
-            (s.glow, s.shadows, s.smooth, s.trying) = (false, false, false, false);
+            (s.glow, s.shadows, s.smooth, s.fine, s.trying) = (false, false, false, false, false);
             found.save();
         }
         found

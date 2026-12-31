@@ -46,12 +46,17 @@ fn run() -> AppExit {
     app(DefaultPlugins.build()).run()
 }
 
+/// The shape of a phone held upright, when run on the desktop, or what is asked for to measure.
+fn size() -> (u32, u32) {
+    let asked = std::env::var("GAME3_SIZE").ok();
+    asked.and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))).unwrap_or((412, 915))
+}
+
 /// The game, on top of the engine's plugins.
 fn app(engine: PluginGroupBuilder) -> App {
     let window = Window {
         title: NAME.into(),
-        // the shape of a phone held upright, when run on the desktop
-        resolution: (412, 915).into(),
+        resolution: size().into(),
         mode: if cfg!(target_os = "android") { WindowMode::BorderlessFullscreen(MonitorSelection::Primary) } else { WindowMode::Windowed },
         // for measuring: as many frames as it can make
         present_mode: if std::env::var_os("GAME3_FAST").is_some() { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync },

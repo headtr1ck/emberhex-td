@@ -240,10 +240,11 @@ fn act(
                     Setting::Glow => s.glow = !s.glow,
                     Setting::Shadows => s.shadows = !s.shadows,
                     Setting::Smooth => s.smooth = !s.smooth,
+                    Setting::Fine => s.fine = !s.fine,
                     Setting::Shake => s.shake = !s.shake,
                     Setting::Fps => s.fps = !s.fps,
                 }
-                if matches!(what, Setting::Glow | Setting::Shadows | Setting::Smooth) {
+                if matches!(what, Setting::Glow | Setting::Shadows | Setting::Smooth | Setting::Fine) {
                     progress.settings.trying = true;
                     nav.trial = 4.0;
                 }
@@ -897,6 +898,7 @@ fn settings(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Ve
             (Setting::Glow, "Glow", "Light that shines around bright things", s.glow),
             (Setting::Shadows, "Shadows", "Costs some speed", s.shadows),
             (Setting::Smooth, "Smooth edges", "Costs some speed", s.smooth),
+            (Setting::Fine, "Full resolution", "Draws every pixel of the screen, costs speed", s.fine),
             (Setting::Shake, "Shaking", "The view shakes with heavy blows", s.shake),
             (Setting::Fps, "FPS counter", "Shows how fast the game runs, in the corner", s.fps),
         ] {

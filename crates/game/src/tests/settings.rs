@@ -1,4 +1,9 @@
+use bevy::prelude::*;
+use game3_sim::kinds::Tower;
+
+use super::field::*;
 use super::game::*;
+use crate::bloom::Control;
 use crate::save::{Progress, Settings};
 use crate::ui::{Act, Screen, Setting};
 
@@ -11,10 +16,10 @@ fn settings(progress: &Progress) -> Game {
 #[test]
 fn every_switch_goes_over_and_back() {
     let mut g = settings(&Progress::default());
-    let all = [Setting::Glow, Setting::Shadows, Setting::Smooth, Setting::Shake, Setting::Fps];
+    let all = [Setting::Glow, Setting::Shadows, Setting::Smooth, Setting::Fine, Setting::Shake, Setting::Fps];
     let now = |g: &Game| {
         let s = g.saved().settings;
-        [s.glow, s.shadows, s.smooth, s.shake, s.fps]
+        [s.glow, s.shadows, s.smooth, s.fine, s.shake, s.fps]
     };
     let was = now(&g);
     for what in all {
@@ -55,10 +60,10 @@ fn the_very_first_look_has_to_prove_itself_as_well() {
 
 #[test]
 fn a_look_that_made_the_game_fall_over_is_gone_at_the_next_start() {
-    let bad = Settings { glow: true, shadows: true, smooth: true, trying: true, proven: true, ..Default::default() };
+    let bad = Settings { glow: true, shadows: true, smooth: true, fine: true, trying: true, proven: true, ..Default::default() };
     let g = Game::with(&Progress { settings: bad, ..Default::default() });
     let s = g.saved().settings;
-    assert!(!s.glow && !s.shadows && !s.smooth && !s.trying);
+    assert!(!s.glow && !s.shadows && !s.smooth && !s.fine && !s.trying);
 }
 
 #[test]
@@ -68,4 +73,25 @@ fn frames_are_counted_when_asked_for() {
     g.find(Act::Set(Setting::Fps, 0));
     g.seconds(1.1);
     assert!(g.words().contains("60 FPS"), "{}", g.words());
+}
+
+#[test]
+fn a_large_screen_is_drawn_smaller_unless_it_should_be_fine() {
+    set("GAME3_SIZE", "1280x2856");
+    let mut g = Game::with(&Progress { settings: Settings { fine: false, ..Default::default() }, ..veteran(3) });
+    let drawn = |g: &mut Game| {
+        let world = g.app.world_mut();
+        let camera = world.query_filtered::<&Camera, With<Camera3d>>().single(world).unwrap();
+        (camera.physical_target_size().unwrap(), camera.logical_target_size().unwrap().round())
+    };
+    assert_eq!(drawn(&mut g), (UVec2::new(880, 1964), Vec2::new(1280.0, 2857.0)));
+    // what is touched is still where it is seen
+    at_level(&mut g, 2, &[Tower::Pulse]);
+    let hex = beside_the_way(&g);
+    let at = g.on_screen(hex);
+    g.tap_at(at);
+    assert_eq!(g.get::<Control>().bloom.as_ref().unwrap().hex, hex);
+    g.change::<Progress>().settings.fine = true;
+    g.frames(3);
+    assert_eq!(drawn(&mut g), (UVec2::new(1280, 2856), Vec2::new(1280.0, 2856.0)));
 }
