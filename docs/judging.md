@@ -417,3 +417,35 @@ It also said that the health bars hid the backs of six of them: the bar of an al
 make out is a small body: the sacs of a skitterer, the crown of a shard. That sacs hold young is only sure
 once the first row has burst; that the young move in them can't be seen in a still picture. Nobody has judged
 them again since these changes, and none of the pictures showed a mending one in fire.
+
+## Three judges in the laboratory (31 December)
+
+One agent measured the towers, one the creatures (`examples/arena.rs`), and one played nine levels turn by turn in
+words (`examples/play.rs`), knowing neither the solutions nor each other. The player won four levels, one of them with
+three stars, and lost five twice. What all three or the measurements of one showed was changed, and all levels were
+tuned anew:
+
+| What | Seen | Before | Now |
+|---|---|---|---|
+| Hellfire, burning ground | seven fires on one place did 840 a second | 120 for 2.5 s | 60 for 1.8 s |
+| Eruption, lava | three lakes overlap; three times as good as its sibling | 170 | 85 |
+| Wall of Fire, damage and fire | best answer wherever all pass one place | 470, 140 | 380, 110 |
+| Ring of Fire | 0.6 of the wall everywhere | 88 | 100 |
+| Gatling | behind Ember Rounds in all waves | 28 | 35 |
+| Ricochet | behind Bullet Storm even against crowds | 36 | 46 |
+| Hornets | behind Barrage | 66 | 80 |
+| Storm (tesla) | behind Overload in a defence | 92 | 108 |
+| Long Winter | worth little more than the step before | 0.32 | 0.44 |
+| Far Sight | behind Overcharge | 50%, 38% | 58%, 45% |
+| Plague; Nerve Gas | too weak; 3.4 times Corrosion | 48; 62 | 65; 48 |
+| Siphon, health and time between drinks | three times as dangerous as walkers of the same worth | 100, 3.5 s | 80, 4.5 s |
+| Manta, health | twice as dangerous | 125 | 105 |
+| Geode, health and bite; how much poison does to it | something always got through; it and its shards cost 8 | 250, 3; 20% | 215, 2; 40% |
+| Brood mother, bite | it and its young cost 9 | 3 | 2 |
+| Plated alpha, speed | easier than the plain one | 0.55 | 0.65 |
+| Alphas among shards | no defence held them | yes | no |
+
+Found on the way: a new fire took over the heat of an old one that had long gone out. Waves ran
+into each other, since the next one came 15 seconds after the last creature had come *out*; whoever was behind got
+even more at once, and their bonus later. Now it waits until three are left, and no alpha or boss, and the waves are
+a little stronger for it. Not changed yet: the fifth wave is a cliff in some levels.

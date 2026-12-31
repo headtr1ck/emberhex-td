@@ -10,6 +10,8 @@ pub const TICKS: u32 = 30;
 pub const DT: f32 = 1.0 / TICKS as f32;
 /// Seconds from the last creature of a wave to the next wave.
 pub const PAUSE: f32 = 15.0;
+/// The next wave waits until no more than so many are left on the field, and no boss or alpha.
+pub const LEFT_OVER: usize = 3;
 pub const INTEGRITY: u32 = 20;
 /// What selling gives back of what was spent.
 pub const REFUND: f32 = 0.7;
@@ -67,7 +69,7 @@ impl Breed {
         match self {
             Self::Leader => (0.8, 1.05),
             Self::Brooding | Self::Mending => (0.7, 0.85),
-            Self::Plated => (0.55, 0.5),
+            Self::Plated => (0.65, 0.6),
             Self::Drifter => (0.5, 0.42),
         }
     }
@@ -829,7 +831,7 @@ pub struct Sim {
     pub most_integrity: u32,
     /// How many waves have begun.
     pub wave: usize,
-    /// Seconds until the next wave comes by itself, once the last one is all out.
+    /// Seconds until the next wave comes by itself, once hardly anybody is left of the last one.
     pub countdown: Option<f32>,
     pub creatures: Vec<Creature>,
     pub towers: Vec<Built>,
@@ -1056,7 +1058,7 @@ impl Sim {
     }
 
     pub fn can_call(&self) -> bool {
-        self.wave < self.setup.waves.len() && (self.phase == Phase::Before || (self.phase == Phase::Fighting && self.countdown.is_some()))
+        self.wave < self.setup.waves.len() && (self.phase == Phase::Before || (self.phase == Phase::Fighting && self.coming.is_empty()))
     }
 
     pub fn call_wave(&mut self) {
@@ -1261,7 +1263,9 @@ impl Sim {
         for (enemy, entrance, wave, alpha) in now {
             self.spawn(enemy, entrance, wave, alpha);
         }
-        if self.coming.is_empty() && self.wave < self.setup.waves.len() {
+        // whoever has a hard time with one wave doesn't get the next one on top of it
+        let quiet = || self.creatures.len() <= LEFT_OVER && !self.creatures.iter().any(Creature::boss);
+        if self.coming.is_empty() && self.wave < self.setup.waves.len() && (self.countdown.is_some() || quiet()) {
             let left = self.countdown.unwrap_or(PAUSE) - DT;
             self.countdown = Some(left);
             if left <= 0.0 {
@@ -1467,7 +1471,7 @@ impl Sim {
                     c.clock = 0.0;
                     shields.push((c.id, c.at));
                 }
-                Enemy::Siphon if c.clock >= 3.5 && c.stun <= 0.0 => drinks.push((c.id, c.at)),
+                Enemy::Siphon if c.clock >= 4.5 && c.stun <= 0.0 => drinks.push((c.id, c.at)),
                 Enemy::Hulk if c.health > 0.0 && c.health < c.most * (0.75 - 0.25 * f32::from(c.broken)) => {
                     c.broken += 1;
                     pieces.push((c.clone(), 8));
@@ -2073,7 +2077,7 @@ impl Sim {
                 if to.length() <= step + 0.1 {
                     self.blast(s.goal, s.high, &s.stats, Harm::Blast, Reach::Both, s.tower);
                     if s.stats.ending == Some(Ending::Hellfire) && !s.high {
-                        self.zone(Harm::Fire, s.goal, s.stats.radius * 0.8, 2.5, &s.stats, s.tower, None);
+                        self.zone(Harm::Fire, s.goal, s.stats.radius * 0.8, 1.8, &s.stats, s.tower, None);
                     }
                     return false;
                 }
@@ -2128,7 +2132,7 @@ impl Sim {
                 dealt += c.hurt(z.damage * DT, z.harm, 0.0);
                 kills += u32::from(c.health <= 0.0);
                 if z.harm == Harm::Fire {
-                    c.burn = c.burn.max(z.lasting);
+                    c.burn = if c.burn_time > 0.0 { c.burn.max(z.lasting) } else { z.lasting };
                     c.burn_time = c.burn_time.max(1.0);
                 } else {
                     c.poison = if c.poison_time > 0.0 { c.poison.max(z.lasting) } else { z.lasting };

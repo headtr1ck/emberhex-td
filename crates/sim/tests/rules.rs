@@ -8,7 +8,7 @@ use game3_sim::map::{Cell, hex_of};
 use game3_sim::maps::{self, MAPS, spots};
 use game3_sim::perks::{MASTERY, Perks, THIRD};
 use game3_sim::powers::{POWERS, Power};
-use game3_sim::sim::{BREEDS, Breed, Event, Group, Phase, Refusal, Setup, Sim, Wave, boosted, holds};
+use game3_sim::sim::{BREEDS, Breed, Creature, Event, Group, LEFT_OVER, PAUSE, Phase, Refusal, Setup, Sim, Wave, boosted, holds};
 use game3_sim::strengths::ADVISED;
 
 fn field(which: usize, waves: Vec<Wave>) -> Sim {
@@ -377,13 +377,13 @@ fn wardens_shield_the_others_and_siphons_stop_towers() {
     assert_eq!(shield(Enemy::Warden), 0.0, "never itself");
 
     let mut sim = field(0, vec![group(Enemy::Siphon, 1)]);
-    for row in 1..5 {
+    for row in 1..9 {
         for col in 0..9 {
             let _ = sim.build(Tower::Relay, Hex::new(col, row));
         }
     }
     sim.call_wave();
-    let events = run(&mut sim, 6);
+    let events = run(&mut sim, 8);
     assert!(events.iter().any(|e| matches!(e, Event::Drained { .. })));
 }
 
@@ -438,6 +438,32 @@ fn a_wall_of_fire_stands_on_the_way_and_burns_all_who_pass() {
         assert!(t.on.iter().all(|id| sim.creatures.iter().all(|c| c.id != *id || c.at.distance(at) < 1.2)));
     }
     assert!(burnt > 0);
+}
+
+#[test]
+fn the_next_wave_waits_until_hardly_anybody_is_left() {
+    let alone = |enemy, alpha| Wave(vec![Group { enemy, count: 1, gap: 1.0, start: 0.0, entrance: 0, alpha, breed: Breed::Leader }]);
+    let mut sim = field(0, vec![group(Enemy::Crawler, 10), alone(Enemy::Crawler, 4.0), group(Enemy::Crawler, 1)]);
+    sim.integrity = 1000;
+    sim.call_wave();
+    while !sim.can_call() {
+        sim.step();
+    }
+    run(&mut sim, 5);
+    assert_eq!((sim.wave, sim.countdown, sim.can_call()), (1, None, true), "all are out, and it waits");
+    sim.creatures.truncate(LEFT_OVER);
+    run(&mut sim, 2);
+    let left = sim.countdown.expect("hardly anybody is left");
+    assert!((PAUSE - 2.5..PAUSE).contains(&left), "{left}");
+    // an alpha isn't left behind, however alone it is
+    run(&mut sim, 2 + left as u32);
+    assert_eq!((sim.wave, sim.creatures.iter().filter(|c| c.boss()).count()), (2, 1));
+    sim.creatures.retain(Creature::boss);
+    run(&mut sim, 3);
+    assert_eq!(sim.countdown, None);
+    sim.creatures.clear();
+    run(&mut sim, 1);
+    assert!(sim.countdown.is_some_and(|c| c <= 8.0), "nobody is there any more, and it comes sooner");
 }
 
 #[test]

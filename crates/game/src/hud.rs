@@ -190,6 +190,7 @@ fn numbers(
                     (Phase::Before, _) => ("START".into(), INK),
                     _ if sim.wave == sim.setup.waves.len() => ("LAST WAVE".into(), DIM),
                     (_, Some(s)) => (format!("NEXT WAVE IN {s}"), INK),
+                    _ if sim.can_call() => ("CALL THE NEXT WAVE".into(), INK),
                     _ => ("THEY ARE COMING".into(), DIM),
                 }
             }

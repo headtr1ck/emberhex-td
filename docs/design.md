@@ -142,8 +142,8 @@ Armour comes off every solid shot and half of it off a blast; energy, fire and p
    the *plated* one, slow under thick armour; the *drifting* one, which flies and is slower still; the
    *brooding* one, which lets go of five young with every quarter of its health; and the *mending* one,
    which gets back 2% of its health a second unless it burns or is poisoned. They differ within a level.
-   The next wave comes by itself 15 seconds after the last creature of this one, or when it is called;
-   there is nothing to be had for hurrying.
+   The next wave waits until no more than three of this one are left, and no alpha or boss; then it comes by
+   itself after 15 seconds. It can be called as soon as all are out, but there is nothing to be had for hurrying.
 3. Every enemy that gets through costs reactor integrity. At zero the mission is lost.
 4. One star for surviving, a second if the reactor lost nothing, and a third if there were never more
    towers than the level's number as well. That asks for thought, not for haste: there is no clock.
