@@ -494,3 +494,24 @@ The greatest fault: dark bodies on dark ground, so that many rows are over by th
 are one and the same death, and so nearly are all those with a fireball. A boss does not yet die like a boss: the blasts
 hide it, and it never breaks. In a crowd the game stays readable, the single death does not. Nothing is too gruesome, but
 stains should not be red, and what burns should not run for long.
+
+## The firing styles, second look
+
+After two rounds of repairs another judge saw ten of the thirteen towers, again with only the player's words.
+
+| Tower | Unique | Exciting | Flow | Readable | Muzzle |
+|---|---|---|---|---|---|
+| Pulse gun | 6 | 6 | 7 | 8 | 7 |
+| Rockets | 8 | 8 | 8 | 6 | 7 |
+| Laser | 9 | 7 | 9 | 8 | 9 |
+| Railgun | 8 | 9 | 7 | 7 | 9 |
+| Flamethrower | 8 | 8 | 7 | 5 | 5 |
+| Tesla coil | 7 | 7 | 8 | 8 | 8 |
+| Toxin | 8 | 5 | 8 | 7 | 9 |
+| Mortar | 7 | 8 | 7 | 7 | not seen |
+| Minelayer | 8 | 7 | 6 | 7 | 7 |
+| Drone pad | 6 | 5 | 6 | 6 | 6 |
+
+"Is the request met? No, not fully": laser and railgun are varied, and most endings exciting, but Wildfire shows three
+directions at each nozzle, the Blue Flame is again a thin blue line, and the first levels of pulse gun and drones, which
+a player sees first, are plain. A third round is on its way.
