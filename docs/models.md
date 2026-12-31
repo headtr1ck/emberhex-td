@@ -55,17 +55,23 @@ feet don't slide. (Sizes count too: a creature shown at 1.2 times its size has 1
 | Id | What it is | Length | Stride | Walk, s | Death, s |
 |---|---|---|---|---|---|
 | `crawler` | The ordinary one | 0.7 | 0.34 | 0.667 | 0.833 |
-| `skitterer` | Fast, light, long thin legs | 0.5 | | | |
-| `swarmling` | Tiny, comes in crowds | 0.3 | | | |
-| `shellback` | Slow, a huge domed armour shell | 0.9 | | | |
-| `spore` | Flies: a drifting gas bag with tendrils | 0.6 | | | |
-| `manta` | Flies fast: broad armoured wings | 0.9 | | | |
-| `mender` | Heals others: carries a glowing organ, pale green light | 0.6 | | | |
-| `brood` | Swollen with young: bursts into swarmlings when killed | 0.9 | | | |
-| `wraith` | Ghostly, pale violet light; energy weapons don't touch it | 0.7 | | | |
-| `magmite` | Body of cooling lava, a rocky hide; fire doesn't hurt it | 0.8 | | | |
-| `burrower` | Boss: a giant armoured worm that dives underground | 1.6 | | | |
-| `queen` | Boss: a giant flying mother that drops young | 1.7 | | | |
-| `titan` | Last boss: a towering four-legged colossus | 2.0 | | | |
+| `skitterer` | Fast, light, long thin legs | 0.5 | 0.62 | 0.417 | 0.750 |
+| `swarmling` | Tiny, comes in crowds | 0.3 | 0.26 | 0.417 | 0.583 |
+| `shellback` | Slow, a huge domed armour shell | 0.9 | 0.24 | 1.250 | 0.917 |
+| `spore` | Flies: a drifting gas bag with tendrils | 0.6 | – | 1.833 | 0.917 |
+| `manta` | Flies fast: broad armoured wings | 0.9 | – | 0.667 | 0.917 |
+| `mender` | Heals others: carries a glowing organ, pale green light | 0.6 | 0.22 | 0.750 | 0.833 |
+| `brood` | Swollen with young: bursts into swarmlings when killed | 0.9 | 0.22 | 1.083 | 0.917 |
+| `wraith` | Ghostly, pale violet light; energy weapons don't touch it | 0.7 | – | 1.500 | 0.917 |
+| `magmite` | Body of cooling lava, a rocky hide; fire doesn't hurt it | 0.8 | 0.40 | 1.250 | 0.917 |
+| `burrower` | Boss: a giant armoured worm that dives underground | 1.6 | 1.00 | 2.000 | 0.958 |
+| `queen` | Boss: a giant flying mother that drops young | 1.7 | – | 1.167 | 0.958 |
+| `titan` | Last boss: a towering four-legged colossus | 2.0 | 0.72 | 2.500 | 0.958 |
+
+What has no stride touches no ground: play its `walk` at any speed. Flyers and the wraith need a
+shadow on the ground below them, or nobody sees how high they are. A creature that has died should
+stop glowing: turn down its material's `emissive` while `death` plays.
+
+`wraith` has two materials, the blended one being its veil; its transparency is in the vertex colours.
 
 Also: `nest`, where they come from (a still thing, up to 6,000 triangles, baked, 1.2 wide).

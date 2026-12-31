@@ -553,6 +553,101 @@ def grown(shape, across=60, along=26, thick=0.02):
     return bm
 
 
+def fold(a, width):
+    return math.exp(-((a / width) ** 2))
+
+
+def arch(at, width, height, length, tip=0.0, seed=1.0, span=88, ragged=1.0, thick=0.02, flare=0.0):
+    """A band of shell over a back, ragged behind. `at` is the middle of its length, on the axis it
+    bends round; `span` is how far down each side it goes, `tip` how it leans, `flare` how much wider
+    it is behind."""
+    turn = Matrix.Translation(at) @ Matrix.Rotation(math.radians(tip), 4, "X")
+    lean = 0.12 * noise.noise(Vector((seed * 3.7, 1.3, 0)))
+    size = max(width, height)
+
+    def shape(u, v):
+        a = u * math.radians(span)
+        p = Vector((u * 2.2, v * 1.3, seed * 5.1))
+        r = 0.86 + 0.14 * math.sin(min(1, v / 0.7) * math.pi / 2) + flare * v * v
+        r += ragged * (0.05 * v * fold(a - lean, 0.26) + 0.05 * noise.noise(p * 1.7))
+        back = ragged * size * 0.24 * v**2 * (noise.noise(p * 3.3) + 0.9 * fold(a - lean, 0.35) - 0.8 * abs(u) ** 3)
+        return turn @ Vector((width * math.sin(a) * r, length * (0.5 - v) - back, height * math.cos(a) * r))
+
+    return grown(shape, 60, 26, thick)
+
+
+def limb(put, chance, i, hip, knee, toe, thick, bulge=1.0, spur=1.0, claw=0.3):
+    """A jointed leg: soft at the hip, shell along it, a horny toe. Its parts are thigh_i and shin_i."""
+    hip, knee, toe = Vector(hip), Vector(knee), Vector(toe)
+    out, up = (knee - hip).normalized(), Vector((0, 0, 1))
+    away = Vector((out.x, out.y, 0)).normalized()
+
+    def bend():
+        return Vector((chance.uniform(-1, 1), chance.uniform(-1, 1), chance.uniform(-1, 1))) * thick * 0.25
+
+    ankle = knee.lerp(toe, 1 - claw)
+    put(f"thigh_{i}", "flesh", lump(hip + out * thick * 0.4, thick * 1.35))
+    put(f"thigh_{i}", "flesh", cable([hip, hip.lerp(knee, 0.45) + up * thick * 0.4 + bend(), knee], [thick, thick * 0.95 * bulge, thick * 0.62], 16, 10))
+    put(f"thigh_{i}", "shell", cable([hip.lerp(knee, 0.2) + up * thick * 0.4, hip.lerp(knee, 0.55) + up * thick * 0.75 + bend(), knee + up * thick * 0.15], [thick * 0.7, thick * 0.95 * bulge, thick * 0.55], 16, 10))
+    put(f"shin_{i}", "shell", cable([knee, knee.lerp(toe, 0.35) + away * thick * 0.5 + bend(), ankle, toe], [thick * 0.62, thick * 0.85 * bulge, thick * 0.5, thick * 0.24], 16, 10))
+    put(f"shin_{i}", "horn", cable([ankle, ankle.lerp(toe, 0.6), toe], [thick * 0.42, thick * 0.38, thick * 0.17], 12, 6))
+    if spur:
+        put(f"thigh_{i}", "horn", cable([knee - out * thick * 0.3, knee + (up * 0.9 + away * 0.2) * thick * spur, knee + (up * 1.8 - away * 0.2) * thick * spur], [thick * 0.45, thick * 0.3, thick * 0.12], 10, 6))
+
+
+def thorn(at, way, long, thick, crook=0.3):
+    """A spine that bends backwards."""
+    at, way = Vector(at), Vector(way).normalized()
+    side = Vector((0, -1, 0)) * crook * long
+    return cable([at - way * thick, at + way * long * 0.5 + side * 0.25, at + way * long + side], [thick, thick * 0.6, thick * 0.12], 14, 8)
+
+
+def boulder(at, size, seed=0, cuts=14, turn=0.0):
+    """A broken rock: a ball with pieces struck off it."""
+    size = (size,) * 3 if isinstance(size, (int, float)) else size
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=3, radius=1)
+    for k in range(cuts):
+        way = noise.random_unit_vector() if seed is None else Vector((noise.cell(Vector((seed * 7.3, k * 3.1, i * 5.7))) - 0.5 for i in range(3)))
+        way.normalize()
+        deep = 0.66 + 0.24 * noise.cell(Vector((seed * 2.9, k * 1.7, 41)))
+        bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=way * deep, plane_no=way, clear_outer=True)
+        bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary])
+    bm.transform(Matrix.Translation(at) @ Matrix.Rotation(turn, 4, "Z") @ Matrix.Diagonal((*(Vector(size) * 1.12), 1)))
+    return bm
+
+
+def follow(pose, bones, chain, way):
+    """Lays a chain of bones along a curve. `way(point)` says where a point on the resting chain goes."""
+    above = Matrix()
+    for each in chain:
+        head, tail = Vector(bones[each][0]), Vector(bones[each][1])
+        a, b = way(head), way(tail)
+        turn = (tail - head).rotation_difference(b - a)
+        inside = above.inverted()
+        shift = inside @ a - head if each == chain[0] else Vector()
+        pose[each] = ((inside.to_quaternion() @ turn).normalized(), shift)
+        above = placed(bones, pose, each)
+
+
+def young(p, eggs, centre):
+    """How brightly a sack of eggs, [(where, how large, how far turned)], shines at a point: lit from
+    within, with something curled up and dark in each."""
+    at, r, up = min(eggs, key=lambda e: (p - e[0]).length - e[1])
+    d = (at - Vector(centre)).normalized()
+    x = d.orthogonal().normalized()
+    y = d.cross(x)
+    q = p - at
+    a, b = q.dot(x) / r, q.dot(y) / r
+    a, b = a * math.cos(up) + b * math.sin(up), b * math.cos(up) - a * math.sin(up)
+    dark = smooth_step(0.34, 0.22, math.hypot(a - 0.22, b - 0.18))
+    ring = math.hypot(a, b)
+    if -2.9 < math.atan2(b, a) < 0.9:
+        dark = max(dark, smooth_step(0.17, 0.08, abs(ring - 0.34)))
+    edge = smooth_step(0.45, 1.0, ring)
+    return (0.52 - 0.38 * edge + 0.10 * noise.noise(p * 30)) * (1 - 0.95 * dark) * (0.5 + 0.5 * q.length / r)
+
+
 def placed(bones, pose, name):
     """Where a bone's pose takes the skin that hangs on it."""
     head, _, parent = bones[name]
@@ -648,10 +743,10 @@ def fuse(name, lumps, ember, budget, voxel, uneven=1.0):
             bpy.ops.object.modifier_apply(modifier=m.name)
 
     # unevenness, so that no two sides are the same
-    for v in skin.data.vertices:
+    # (normals first: Blender works them all out again after every point that moves)
+    for v, normal in zip(skin.data.vertices, [v.normal.copy() for v in skin.data.vertices]):
         p = v.co.copy()
-        v.co += uneven * v.normal * (0.0050 * noise.noise(p * 13) + 0.0026 * noise.noise(p * 34 + Vector((5, 1, 9))))
-        v.co += uneven * 0.006 * noise.noise_vector(p * 5)
+        v.co = p + uneven * (normal * (0.0050 * noise.noise(p * 13) + 0.0026 * noise.noise(p * 34 + Vector((5, 1, 9)))) + 0.006 * noise.noise_vector(p * 5))
     # what each place is made of, and whether it glows
     skin.data.materials.clear()
     names = list(MATERIALS)
@@ -732,9 +827,26 @@ def make_creature(name, build, bones, weigh, ember, walk, death, budget, height,
         m = body.data.materials[0]
         given = m.node_tree.nodes.new("ShaderNodeVertexColor")
         given.layer_name = "solid"
-        m.node_tree.links.new(given.outputs["Alpha"], m.node_tree.nodes["Principled BSDF"].inputs["Alpha"])
+        shader = m.node_tree.nodes["Principled BSDF"]
+        m.node_tree.links.new(given.outputs["Alpha"], shader.inputs["Alpha"])
+        # (the exporter only writes the alpha of a colour that is used as a colour too)
+        tint = m.node_tree.nodes.new("ShaderNodeMix")
+        tint.data_type, tint.blend_type = "RGBA", "MULTIPLY"
+        tint.inputs[0].default_value = 1
+        m.node_tree.links.new(shader.inputs["Base Color"].links[0].from_socket, tint.inputs[6])
+        m.node_tree.links.new(given.outputs["Color"], tint.inputs[7])
+        m.node_tree.links.new(tint.outputs[2], shader.inputs["Base Color"])
         m.surface_render_method = "BLENDED"
         m.use_backface_culling = True
+        # what is solid stays a material of its own, so that it hides what is behind it
+        whole = m.copy()
+        whole.name = "baked_solid"
+        links = whole.node_tree.links
+        links.remove(whole.node_tree.nodes["Principled BSDF"].inputs["Alpha"].links[0])
+        whole.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = 1
+        whole.surface_render_method = "DITHERED"
+        body.data.materials.append(whole)
+        body.data.polygons.foreach_set("material_index", [int(all(solid.data[i].color[3] > 0.97 for i in p.vertices)) for p in body.data.polygons])
 
     # the skeleton
     frame = bpy.data.objects.new(f"{name}_skeleton", bpy.data.armatures.new(name))
@@ -807,7 +919,7 @@ def make_creature(name, build, bones, weigh, ember, walk, death, budget, height,
         track.mute = True
         frame.animation_data.action = None
     bpy.context.scene.frame_start, bpy.context.scene.frame_end = 0, max(walk_frames, death_frames)
-    moves = export(name, export_animation_mode="ACTIONS", export_optimize_animation_size=True, **({"export_vertex_color": "ACTIVE"} if fade else {}))
+    moves = export(name, export_animation_mode="ACTIONS", export_optimize_animation_size=True, **({"export_vertex_color": "MATERIAL"} if fade else {}))
     assert sorted(moves) == ["death", "walk"], moves
     print(f"{name}: {len(bones)} bones")
     show_creature(name, height, distance, {"walk": walk_frames, "death": death_frames})
@@ -847,10 +959,12 @@ def show_creature(name, height, distance, moves):
         shown = range(frames + (move == "death"))
         if not wanted("all"):  # six of them; the last of the walk is the first again
             shown = [round(i * frames / (5 if move == "death" else 6)) for i in range(6)]
+        # what flies falls when it dies: look at all of the way down
+        look_at, far = (0.40, distance * 1.35) if move == "death" and height > 0.6 else (height, distance)
         for view in VIEWS:
             for i, f in enumerate(shown):
                 bpy.context.scene.frame_set(f)
-                shoot(f"{name}_{move}_{view}_{i:02}", view, 320, 24)
+                shoot(f"{name}_{move}_{view}_{i:02}", view, 320, 24, look_at, far)
 
 
 VIEWS = {"front": (0.62, 0.95, 0.5), "game": (0.0, -0.62, 1.0)}  # from the front, and from above as in the game
@@ -898,7 +1012,7 @@ def stage(height, distance, field=False):
     scene.cycles.use_denoising = True
     scene.view_settings.view_transform = "AgX"
 
-    def shoot(file, view, size=640, samples=64):
+    def shoot(file, view, size=640, samples=64, height=height, distance=distance):
         camera.location = Vector((0, 0, height)) + Vector(VIEWS[view]).normalized() * distance
         camera.rotation_euler = (Vector((0, 0, height)) - camera.location).to_track_quat("-Z", "Y").to_euler()
         scene.cycles.samples = samples

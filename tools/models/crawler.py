@@ -27,10 +27,6 @@ def leg(side, y, swing, lift):
 LEGS = [leg(s, y, w, h) for s in (1, -1) for y, w, h in ((0.105, 0.72, 0.004), (0.015, 0.05, 0.012), (-0.060, -0.62, 0.022))]
 
 
-def fold(a, width):
-    return math.exp(-((a / width) ** 2))
-
-
 def plate(y, z, width, height, length, tip, seed):
     """A plate of shell that has grown: thick, uneven, ragged behind."""
     bm = bmesh.new()
@@ -101,11 +97,11 @@ def build():
     for s in (-1, 1):
         put("head", "shell", cable([(s * 0.030, 0.185, 0.186), (s * 0.060, 0.235, 0.182), (s * 0.050, 0.285, 0.158)], [0.014, 0.017, 0.008], 14, 8))
         put("head", "horn", cable([(s * 0.052, 0.190, 0.178), (s * 0.092, 0.170, 0.205), (s * 0.112, 0.120 + s * 0.008, 0.226)], [0.017, 0.012, 0.002], 14, 8))
-        for x, y, z, r in ((0.054, 0.266, 0.150, 0.0135), (0.034, 0.284, 0.148, 0.0100), (0.066, 0.246, 0.140, 0.0085), (0.046, 0.276, 0.132, 0.0070)):
+        for x, y, z, r in ((0.040, 0.232, 0.196, 0.0150), (0.058, 0.212, 0.184, 0.0110), (0.054, 0.266, 0.150, 0.0135), (0.034, 0.284, 0.148, 0.0100), (0.066, 0.246, 0.140, 0.0085), (0.046, 0.276, 0.132, 0.0070)):
             put("head", "orange", lump((s * x, y, z), (r, r, r)))
         n = 0 if s > 0 else 1
         put(f"jaw_{n}", "flesh", cable([(s * 0.040, 0.225, 0.118), (s * 0.066, 0.272, 0.104), (s * 0.058, 0.312, 0.096)], [0.020, 0.019, 0.013], 16, 8))
-        put(f"jaw_{n}", "horn", cable([(s * 0.062, 0.290, 0.100), (s * 0.048, 0.335, 0.092), (s * 0.008, 0.362, 0.086)], [0.013, 0.010, 0.0022], 14, 8))
+        put(f"jaw_{n}", "horn", cable([(s * 0.062, 0.290, 0.100), (s * 0.062, 0.350, 0.094), (s * 0.010, 0.395, 0.088)], [0.015, 0.013, 0.003], 14, 8))
         put(f"jaw_{n}", "horn", cable([(s * 0.052, 0.305, 0.096), (s * 0.026, 0.316, 0.090), (s * 0.012, 0.314, 0.086)], [0.008, 0.005, 0.0016], 10, 6))
 
     for i, (hip, knee, ankle, toe) in enumerate(LEGS):
@@ -146,7 +142,7 @@ def ember(part, stuff, p):
         return 1.0
     blotch = max(0.0, 0.25 + noise.noise(p * 26) + 0.5 * noise.noise(p * 60))
     if part == "body" and stuff == "flesh":
-        return smooth_step(0.155, 0.205, p.z) * smooth_step(-0.33, -0.24, p.y) * (0.07 + 0.55 * blotch)
+        return smooth_step(0.155, 0.205, p.z) * smooth_step(-0.33, -0.24, p.y) * (0.05 + 0.55 * blotch) * (0.45 + 0.55 * smooth_step(-0.12, 0.0, p.y))
     if part == "head" and stuff == "flesh":
         return 0.7 * blotch * smooth_step(0.268, 0.290, p.y) * smooth_step(0.030, 0.008, abs(p.x))
     return 0.0
@@ -201,4 +197,4 @@ def death(t):
     return pose
 
 
-make_creature("crawler", build, bones, weigh, ember, walk, death, budget=3000, height=0.15, distance=1.75, walk_frames=16, death_frames=20)
+make_creature("crawler", build, bones, weigh, ember, walk, death, budget=2400, height=0.15, distance=1.75, walk_frames=16, death_frames=20, tones={"horn": ((0.52, 0.38, 0.31), (0.26, 0.16, 0.14))})
