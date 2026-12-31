@@ -15,6 +15,8 @@ pub const INTEGRITY: u32 = 20;
 pub const REFUND: f32 = 0.7;
 /// What a condenser gathers with each wave.
 pub const CONDENSED: u32 = 35;
+/// How long a husk lies before it gets up.
+pub const RISING: f32 = 1.6;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Group {
@@ -122,6 +124,29 @@ pub enum Event {
     Healed {
         at: Pos,
     },
+    /// A warden gave shields to those round it.
+    Shielded {
+        at: Pos,
+        radius: f32,
+    },
+    /// A siphon drank from a tower.
+    Drained {
+        tower: u32,
+        from: Pos,
+    },
+    /// Something dead got up again.
+    Rose {
+        at: Pos,
+    },
+    /// Pieces broke off something large.
+    Shed {
+        at: Pos,
+    },
+    /// The last boss closed or opened.
+    Closed {
+        at: Pos,
+        closed: bool,
+    },
     /// `harm` is what killed it, `cold` whether it was slowed by frost, `way` where it was going.
     Died {
         id: u32,
@@ -193,6 +218,15 @@ pub struct Creature {
     pub brittle_time: f32,
     pub corroded: f32,
     pub under: bool,
+    /// What a warden's shield still holds back.
+    pub shield: f32,
+    /// Seconds until a husk stands again; it has done so when `risen`.
+    pub rising: f32,
+    risen: bool,
+    /// The last boss, while hardly anything hurts it.
+    pub closed: bool,
+    /// How often a boss has broken already.
+    broken: u8,
     clock: f32,
     gone: bool,
     /// Its ember is worth more.
@@ -206,7 +240,7 @@ impl Creature {
         self.kind.spec()
     }
     fn there(&self) -> bool {
-        !self.gone && !self.under && self.health > 0.0
+        !self.gone && !self.under && self.rising <= 0.0 && self.health > 0.0
     }
     fn within(&self, of: Pos, range: f32) -> bool {
         self.at.distance(of) <= range + self.spec().size * 0.5
@@ -237,7 +271,13 @@ impl Creature {
             _ => amount,
         };
         let more = if self.brittle_time > 0.0 { 1.0 + self.brittle } else { 1.0 };
-        let done = (through * self.kind.takes(harm) * more).min(self.health);
+        let mut whole = through * self.kind.takes(harm) * more * if self.closed { 0.12 } else { 1.0 };
+        if self.shield > 0.0 && !matches!(harm, Harm::Fire | Harm::Toxin) {
+            let kept = whole.min(self.shield);
+            self.shield -= kept;
+            whole -= kept;
+        }
+        let done = whole.min(self.health);
         self.health -= done;
         if done > 0.0 {
             self.last = harm;
@@ -829,6 +869,11 @@ impl Sim {
             brittle_time: 0.0,
             corroded: 0.0,
             under: false,
+            shield: 0.0,
+            rising: 0.0,
+            risen: false,
+            closed: false,
+            broken: 0,
             clock: 0.0,
             gone: false,
             rich: false,
@@ -858,6 +903,10 @@ impl Sim {
         let mut stamps = vec![];
         let mut drops = vec![];
         let mut healed = vec![];
+        let mut shields = vec![];
+        let mut drinks = vec![];
+        let mut pieces = vec![];
+        let mut calls = vec![];
         for c in &mut self.creatures {
             let spec = c.spec();
             for t in [
@@ -880,6 +929,11 @@ impl Sim {
             if c.poison_time > 0.0 {
                 c.hurt(c.poison * DT, Harm::Toxin, 0.0);
             }
+            if c.rising > 0.0 {
+                c.rising -= DT;
+                c.pace = 0.0;
+                continue;
+            }
             c.clock += DT;
             match c.kind {
                 Enemy::Mender if c.clock >= 1.0 && c.stun <= 0.0 => {
@@ -896,6 +950,25 @@ impl Sim {
                 Enemy::Titan if c.clock >= 7.0 => {
                     c.clock = 0.0;
                     stamps.push(c.at);
+                }
+                Enemy::Warden if c.clock >= 4.0 && c.stun <= 0.0 => {
+                    c.clock = 0.0;
+                    shields.push((c.id, c.at));
+                }
+                Enemy::Siphon if c.clock >= 3.5 && c.stun <= 0.0 => drinks.push((c.id, c.at)),
+                Enemy::Hulk if c.health > 0.0 && c.health < c.most * (0.75 - 0.25 * f32::from(c.broken)) => {
+                    c.broken += 1;
+                    pieces.push((c.clone(), 8));
+                }
+                Enemy::Hollow => {
+                    let closed = c.clock % 13.0 > 9.0;
+                    if closed != c.closed {
+                        c.closed = closed;
+                        self.events.push(Event::Closed { at: c.at, closed });
+                        if closed {
+                            calls.push(c.clone());
+                        }
+                    }
                 }
                 _ => {}
             }
@@ -944,6 +1017,33 @@ impl Sim {
             }
         }
         self.events.extend(healed.into_iter().map(|at| Event::Healed { at }));
+        for (id, at) in shields {
+            for c in self.creatures.iter_mut().filter(|c| c.kind != Enemy::Warden && c.id != id && c.at.distance(at) < 1.8) {
+                if c.there() {
+                    c.shield = c.shield.max(c.most * if c.spec().boss { 0.02 } else { 0.30 });
+                }
+            }
+            self.events.push(Event::Shielded { at, radius: 1.8 });
+        }
+        for (id, at) in drinks {
+            let near = self.towers.iter_mut().filter(|t| t.out <= 0.0 && t.at.distance(at) < 1.7);
+            if let Some(t) = near.min_by(|a, b| a.at.distance(at).total_cmp(&b.at.distance(at))) {
+                t.out = 2.2;
+                t.on.clear();
+                t.heat = 0.0;
+                self.events.push(Event::Drained { tower: t.id, from: at });
+                if let Some(c) = self.creatures.iter_mut().find(|c| c.id == id) {
+                    c.clock = 0.0;
+                }
+            }
+        }
+        for (c, count) in pieces {
+            self.events.push(Event::Shed { at: c.at });
+            self.burst(&c, Enemy::Shard, count);
+        }
+        for c in calls {
+            self.burst(&c, Enemy::Husk, 4);
+        }
         for (at, more) in drops {
             let mut c = self.new_creature(Enemy::Spore, more);
             c.at = at + Pos::new(c.lane * 2.0, 0.2);
@@ -1503,8 +1603,15 @@ impl Sim {
         let mut plague = vec![];
         let creatures = std::mem::take(&mut self.creatures);
         let mut left = Vec::with_capacity(creatures.len());
-        for c in creatures {
-            if c.health <= 0.0 {
+        for mut c in creatures {
+            if c.health <= 0.0 && c.kind == Enemy::Husk && !c.risen && !matches!(c.last, Harm::Fire | Harm::Blast) {
+                c.risen = true;
+                c.rising = RISING;
+                c.health = c.most * 0.45;
+                (c.burn_time, c.poison_time, c.shield) = (0.0, 0.0, 0.0);
+                self.events.push(Event::Rose { at: c.at });
+                left.push(c);
+            } else if c.health <= 0.0 {
                 self.killed += 1;
                 let exact = c.spec().ember as f32 * self.setup.perks.ember() * if c.rich { 1.5 } else { 1.0 } + self.part_ember;
                 let ember = exact as u32;
@@ -1522,7 +1629,7 @@ impl Sim {
                 if c.plague && c.poison_time > 0.0 {
                     plague.push((c.at, c.poison, c.poison_time));
                 }
-                if c.kind == Enemy::Brood {
+                if matches!(c.kind, Enemy::Brood | Enemy::Geode) {
                     young.push(c);
                 }
             } else if c.gone {
@@ -1546,19 +1653,28 @@ impl Sim {
             }
         }
         for mother in young {
-            let more = mother.most / mother.spec().health;
-            for n in 0..6 {
-                let mut c = self.new_creature(Enemy::Swarmling, more);
-                (c.from, c.here, c.to) = (mother.from, mother.here, mother.to);
-                c.along = (mother.along + (n as f32 - 2.5) * 0.09).clamp(0.0, 0.99);
-                c.at = mother.at;
-                c.left = mother.left;
-                self.creatures.push(c);
+            match mother.kind {
+                Enemy::Geode => self.burst(&mother, Enemy::Shard, 5),
+                _ => self.burst(&mother, Enemy::Swarmling, 6),
             }
         }
         if self.integrity == 0 && self.phase == Phase::Fighting {
             self.phase = Phase::Lost;
             self.events.push(Event::Lost);
+        }
+    }
+
+    /// Lesser creatures come out of a larger one, along its way.
+    fn burst(&mut self, mother: &Creature, kind: Enemy, count: usize) {
+        let more = mother.most / mother.spec().health;
+        for n in 0..count {
+            let mut c = self.new_creature(kind, more);
+            (c.from, c.here, c.to) = (mother.from, mother.here, mother.to);
+            let apart = if count > 6 { 0.06 } else { 0.09 };
+            c.along = (mother.along + (n as f32 - (count - 1) as f32 / 2.0) * apart).clamp(0.0, 0.99);
+            c.at = mother.at;
+            c.left = mother.left;
+            self.creatures.push(c);
         }
     }
 }

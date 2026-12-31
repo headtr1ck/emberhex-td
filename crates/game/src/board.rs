@@ -44,7 +44,7 @@ pub struct Biome {
 }
 
 /// One for each sector.
-pub const BIOMES: [Biome; 5] = [
+pub const BIOMES: [Biome; 7] = [
     Biome {
         ground: Vec3::new(0.0483, 0.0357, 0.0735),
         path: Vec3::new(0.0296, 0.0207, 0.0420),
@@ -94,6 +94,28 @@ pub const BIOMES: [Biome; 5] = [
         lamp: Vec3::new(1.0, 0.88, 0.92),
         fill: Vec3::new(1.0, 0.55, 0.85),
         crystal: LinearRgba::rgb(1.0, 0.10, 0.45),
+    },
+    // glass and pale sand under a low sun
+    Biome {
+        ground: Vec3::new(0.1750, 0.1480, 0.1650),
+        path: Vec3::new(0.0820, 0.0600, 0.0900),
+        plateau: Vec3::new(0.2700, 0.2300, 0.2450),
+        rock: Vec3::new(0.1180, 0.0900, 0.1250),
+        sky: Vec3::new(0.030, 0.018, 0.034),
+        lamp: Vec3::new(1.0, 0.90, 0.84),
+        fill: Vec3::new(0.80, 0.62, 1.0),
+        crystal: LinearRgba::rgb(0.34, 0.26, 0.85),
+    },
+    // the root: old wood-dark stone, with gold in it
+    Biome {
+        ground: Vec3::new(0.0560, 0.0620, 0.0600),
+        path: Vec3::new(0.0240, 0.0310, 0.0330),
+        plateau: Vec3::new(0.1000, 0.0980, 0.0820),
+        rock: Vec3::new(0.0360, 0.0400, 0.0410),
+        sky: Vec3::new(0.004, 0.008, 0.010),
+        lamp: Vec3::new(1.0, 0.92, 0.76),
+        fill: Vec3::new(0.45, 0.80, 0.86),
+        crystal: LinearRgba::rgb(1.0, 0.50, 0.06),
     },
 ];
 

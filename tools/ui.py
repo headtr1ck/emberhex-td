@@ -151,7 +151,94 @@ def book(d, s):
     d.polygon([(0.52 * s, 0.24 * s), (0.70 * s, 0.14 * s), (0.94 * s, 0.16 * s), (0.94 * s, 0.76 * s), (0.70 * s, 0.75 * s), (0.52 * s, 0.86 * s)], fill=(255, 255, 255, 190))
 
 
+CLEAR = (255, 255, 255, 0)
+HALF = (255, 255, 255, 120)
+
+
+def poly(d, s, points, fill=W):
+    d.polygon([(x * s, y * s) for x, y in points], fill=fill)
+
+
+def oval(d, s, x, y, rx, ry, fill=W):
+    d.ellipse(((x - rx) * s, (y - ry) * s, (x + rx) * s, (y + ry) * s), fill=fill)
+
+
+# those who talk: heads and shoulders, cut out like badges
+def shoulders(d, s, fill=W):
+    poly(d, s, [(0.06, 0.98), (0.12, 0.80), (0.34, 0.70), (0.66, 0.70), (0.88, 0.80), (0.94, 0.98)], fill)
+
+
+def captain(d, s):
+    shoulders(d, s)
+    for x in (0.20, 0.80):
+        for y in (0.83, 0.90):
+            d.line([((x - 0.06) * s, y * s), ((x + 0.06) * s, y * s)], fill=CLEAR, width=int(0.03 * s))
+    oval(d, s, 0.5, 0.46, 0.17, 0.22)
+    poly(d, s, [(0.42, 0.62), (0.58, 0.62), (0.58, 0.76), (0.5, 0.82), (0.42, 0.76)])
+    d.line([(0.28 * s, 0.34 * s), (0.72 * s, 0.34 * s)], fill=CLEAR, width=int(0.035 * s))
+    poly(d, s, [(0.24, 0.31), (0.20, 0.18), (0.36, 0.08), (0.64, 0.08), (0.80, 0.18), (0.76, 0.31)])
+    poly(d, s, [(0.5, 0.12), (0.56, 0.19), (0.5, 0.26), (0.44, 0.19)], CLEAR)
+
+
+def engineer(d, s):
+    shoulders(d, s)
+    oval(d, s, 0.5, 0.42, 0.20, 0.25)
+    d.rectangle((0.24 * s, 0.33 * s, 0.76 * s, 0.38 * s), fill=CLEAR)
+    d.rectangle((0.22 * s, 0.345 * s, 0.78 * s, 0.40 * s), fill=W)
+    for x in (0.39, 0.61):
+        oval(d, s, x, 0.40, 0.115, 0.105, CLEAR)
+        oval(d, s, x, 0.40, 0.085, 0.075)
+    poly(d, s, [(0.40, 0.18), (0.34, 0.06), (0.47, 0.14), (0.52, 0.03), (0.57, 0.14), (0.68, 0.08), (0.61, 0.20)])
+    poly(d, s, [(0.42, 0.62), (0.58, 0.62), (0.58, 0.74), (0.42, 0.74)])
+    d.line([(0.36 * s, 0.74 * s), (0.36 * s, 0.98 * s)], fill=CLEAR, width=int(0.035 * s))
+    d.line([(0.64 * s, 0.74 * s), (0.64 * s, 0.98 * s)], fill=CLEAR, width=int(0.035 * s))
+
+
+def biologist(d, s):
+    shoulders(d, s)
+    oval(d, s, 0.5, 0.20, 0.13, 0.12)
+    oval(d, s, 0.5, 0.42, 0.19, 0.23)
+    d.line([(0.32 * s, 0.31 * s), (0.68 * s, 0.31 * s)], fill=CLEAR, width=int(0.03 * s))
+    for x in (0.41, 0.59):
+        d.ellipse(((x - 0.075) * s, 0.36 * s, (x + 0.075) * s, 0.51 * s), outline=CLEAR, width=int(0.028 * s))
+    poly(d, s, [(0.42, 0.60), (0.58, 0.60), (0.58, 0.74), (0.42, 0.74)])
+    poly(d, s, [(0.42, 0.72), (0.58, 0.72), (0.5, 0.92)], CLEAR)
+    d.line([(0.5 * s, 0.92 * s), (0.5 * s, 0.99 * s)], fill=CLEAR, width=int(0.03 * s))
+
+
+def tally(d, s):
+    d.polygon(hexagon(s, 0.05 * s, False), fill=W)
+    d.polygon(hexagon(s, 0.13 * s, False), fill=CLEAR)
+    d.polygon(hexagon(s, 0.17 * s, False), fill=HALF)
+    for i in range(4):
+        x = 0.33 + 0.105 * i
+        d.line([(x * s, 0.33 * s), (x * s, 0.67 * s)], fill=W, width=int(0.05 * s))
+    d.line([(0.25 * s, 0.61 * s), (0.75 * s, 0.39 * s)], fill=W, width=int(0.05 * s))
+
+
+def hive(d, s):
+    poly(d, s, [(0.5, 0.96), (0.22, 0.66), (0.14, 0.34), (0.30, 0.44), (0.26, 0.10), (0.42, 0.34), (0.5, 0.24), (0.58, 0.34), (0.74, 0.10), (0.70, 0.44), (0.86, 0.34), (0.78, 0.66)])
+    for x, y, r in ((0.37, 0.56, 0.055), (0.63, 0.56, 0.055), (0.43, 0.68, 0.035), (0.57, 0.68, 0.035), (0.31, 0.47, 0.028), (0.69, 0.47, 0.028)):
+        oval(d, s, x, y, r, r, CLEAR)
+
+
+def hollow(d, s):
+    for i in range(12):
+        a = i * math.pi / 6
+        long = 0.47 if i % 2 == 0 else 0.36
+        poly(d, s, [(0.5 + 0.24 * math.cos(a - 0.2), 0.5 + 0.24 * math.sin(a - 0.2)), (0.5 + long * math.cos(a), 0.5 + long * math.sin(a)), (0.5 + 0.24 * math.cos(a + 0.2), 0.5 + 0.24 * math.sin(a + 0.2))])
+    oval(d, s, 0.5, 0.5, 0.27, 0.27)
+    oval(d, s, 0.5, 0.5, 0.20, 0.20, CLEAR)
+    oval(d, s, 0.5, 0.5, 0.05, 0.12)
+
+
 for name, draw in {
+    "who_captain": captain,
+    "who_engineer": engineer,
+    "who_biologist": biologist,
+    "who_tally": tally,
+    "who_hive": hive,
+    "who_hollow": hollow,
     "lance": lance,
     "stasis": stasis,
     "surge": surge,

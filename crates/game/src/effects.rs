@@ -6,6 +6,9 @@ use bevy::prelude::*;
 
 use crate::canvas::{Canvas, Look};
 
+/// What glows in the hollow ones.
+pub const ROSE: LinearRgba = LinearRgba::rgb(1.0, 0.07, 0.30);
+
 pub fn rgb(r: f32, g: f32, b: f32) -> LinearRgba {
     LinearRgba::rgb(r, g, b)
 }

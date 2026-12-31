@@ -240,6 +240,13 @@ impl Bot {
             if let Some(b) = kinds.iter().find(|k| k.0 == Enemy::Brood).copied() {
                 kinds.push((Enemy::Swarmling, b.1 * 6.0, b.2, b.3));
             }
+            for (from, to, count) in
+                [(Enemy::Geode, Enemy::Shard, 5.0), (Enemy::Hulk, Enemy::Shard, 24.0), (Enemy::Hollow, Enemy::Husk, 14.0)]
+            {
+                if let Some(k) = kinds.iter().find(|k| k.0 == from).copied() {
+                    kinds.push((to, k.1 * count, k.2, k.3.max(k.2 + 20.0)));
+                }
+            }
             if let Some(q) = kinds.iter().find(|k| k.0 == Enemy::Queen).copied() {
                 kinds.push((Enemy::Spore, q.1 * 9.0, 0.0, 32.0));
             }

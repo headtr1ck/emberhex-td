@@ -30,7 +30,8 @@ pub enum Screen {
     Levels,
     Briefing,
     Workshop,
-    Codex,
+    Archive,
+    Story,
     Settings,
     Battle,
 }
@@ -63,6 +64,12 @@ pub enum Act {
     Master(Tower),
     Raise(Power),
     Set(Setting, i8),
+    /// The next line of a talk, or its end.
+    Hear,
+    Skip,
+    /// A talk from the archive.
+    Replay(usize),
+    Shelf(bool),
     ShowTower(Tower),
     ShowEnemy(Enemy),
     Close,

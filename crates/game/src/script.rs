@@ -145,10 +145,17 @@ fn play(
             }
         }
         "row" => {
-            // so many of one kind (its number), so many seconds apart
+            // so many of one kind (its number), so many seconds apart, and perhaps more kinds
             if let Some(mut b) = battle {
-                let group = Group { enemy: ENEMIES[number(1) as usize], count: number(2) as u32, gap: number(3), start: 0.0, entrance: 0 };
-                b.sim.setup.waves = vec![Wave(vec![group])];
+                let kinds = (0..).map(|i| 3 * i + 1).take_while(|i| words.get(*i).is_some());
+                let group = |i| Group {
+                    enemy: ENEMIES[number(i) as usize],
+                    count: number(i + 1) as u32,
+                    gap: number(i + 2),
+                    start: 0.0,
+                    entrance: 0,
+                };
+                b.sim.setup.waves = vec![Wave(kinds.map(group).collect())];
                 b.sim.call_wave();
             }
         }

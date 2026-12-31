@@ -203,3 +203,33 @@ All seven were named rightly. Changed afterwards: the frozen stand for a moment 
 break; flames go from white to red instead of mustard; lightning is jagged and has twigs; a blast
 shows a flash and a ring where it began; rings and light are no longer cut off by raised hexes; rays
 come to a point; the puddle is round; ember has a dark edge, so it is seen before fire too.
+
+## The hollow ones (31 December)
+
+Seven creatures under neutral names, two rounds, a new judge each time. "Sure" is after all pictures.
+
+| Model | Round | What the judge took it for | Sure | What was changed afterwards |
+|---|---|---|---|---|
+| `husk` | 1 | Crystal spider or beetle | 55 | Larger crystals instead of many small ones |
+| | 2 | Mineral husk with crystals grown on it | 70 | Nothing in the model |
+| `shard` | 1 | Fast runner | 50 | Larger eyes, crystals on the thighs, its light in front, so that it is plain which way it goes |
+| | 2 | Living crystal shard, fast runner | 65 | Nothing in the model |
+| `geode` | 1 | Armoured tank | 70 | A head with brow, eyes and tusks, as it had no face; plates down the back |
+| | 2 | Armoured brute, perhaps throws harm back | 70 | Nothing |
+| `warden` | 1 | Aura or shield for others | 65 | Thicker body and head, a crest, legs that lift higher, a ring that turns |
+| | 2 | Heals or shields those near it | 75 | Nothing |
+| `siphon` | 1 | Flier with a sting | 80 | Wings like blades, notched behind |
+| | 2 | The same | 90 | Nothing |
+| `hulk` | 1 | Heavy brute, boss | 65 | One ridge of great blades and two horns instead of lumps all over |
+| | 2 | The same | 80 | Nothing |
+| `hollow` | 1 | Spider boss that spawns | 60 | Legs that lift higher, a heart that beats harder |
+| | 2 | The same | 70 | Nothing |
+
+The second judge guessed the story from the pictures alone: a crystal growth that takes over its hosts.
+What it still held against them:
+
+- Deaths should shatter instead of falling over. The game now throws splinters of glass, which the
+  judge's pictures don't show; no judge has seen that yet.
+- `husk` and `hollow` are both pale spiders and differ mostly in size.
+- The husk's walk is weak, the geode looks softer than the others, and the siphon is the one most
+  like an insect from Earth.

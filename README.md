@@ -3,9 +3,9 @@
 A tower defense game for Android, on hexagons. No ads, nothing to buy.
 
 Your drill has come down on a world whose creatures carry **ember** in their bodies, the very ore
-you came for. They want the reactor; you want the ember. Fifty levels in five sectors, thirteen
-towers with two final forms each, and thirteen kinds of creatures that crawl, swarm, fly, heal,
-burst or burrow.
+you came for. They want the reactor; you want the ember. Seventy levels in seven sectors,
+thirteen towers with three final forms each, and twenty kinds of creatures that crawl, swarm, fly,
+heal, burst, burrow or get up again.
 
 ![Menu, a fight, the bloom and the codex](docs/screens.jpg)
 
@@ -14,7 +14,9 @@ burst or burrow.
 - **The bloom.** Touch a hex and your six towers open round it like petals. Slide onto one to see
   how far it reaches and which way the enemies would take, let go to build. Slide back, and nothing
   happened. Towers bloom the same way to be upgraded, aimed or sold.
-- **Six towers a mission,** chosen from those you have. Stars buy research that lasts.
+- **Six towers a mission,** chosen from those you have, and four powers for when they aren't enough.
+  Stars buy research that lasts, cinders buy mastery of your towers.
+- **A story,** told in short talks before some of the levels, and an archive to read more.
 
 ## On the phone
 
@@ -41,4 +43,5 @@ GAME3_SCRIPT="wait 3; shot menu.png; quit" cargo run --release   # pictures with
 ## License
 
 [MIT](LICENSE). The font is [Chakra Petch](https://github.com/m4rc1e/Chakra-Petch), under the
-[SIL Open Font License](assets/fonts/OFL.txt).
+[SIL Open Font License](assets/fonts/OFL.txt). Many sounds are made from
+[CC0 recordings](tools/samples/CREDITS.md) by Kenney, rubberduck and qubodup.

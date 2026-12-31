@@ -1,4 +1,4 @@
-//! The campaign: fifty levels in five sectors.
+//! The campaign: seventy levels in seven sectors.
 
 use crate::kinds::{ENEMIES, Enemy, TOWERS, Tower};
 use crate::maps::{self, MAPS};
@@ -6,12 +6,14 @@ use crate::perks::Perks;
 use crate::sim::{Group, Setup, Wave};
 use crate::strengths::STRENGTHS;
 
-pub const SECTORS: [(&str, &str); 5] = [
+pub const SECTORS: [(&str, &str); 7] = [
     ("Violet Canyons", "Where the drill came down."),
     ("The Ice Shelf", "Cold, white and wide open."),
     ("The Poison Marsh", "Nothing here dies easily."),
     ("The Ember Fields", "The ore lies open, and so do you."),
     ("The Hive", "This is where they come from."),
+    ("The Glass Desert", "What the hive was afraid of."),
+    ("The Root", "The oldest place on this moon."),
 ];
 
 pub const PER_SECTOR: usize = 10;
@@ -37,7 +39,7 @@ macro_rules! level {
 }
 
 #[rustfmt::skip]
-pub const LEVELS: [Level; 50] = [
+pub const LEVELS: [Level; 70] = [
     // ── 1 to 10: the violet canyons ──
     level!("First Contact", 0, 6, 200, "Something is coming up the canyon. Hold a hex to build beside its way.", [(Crawler, 1, 1)], []),
     level!("Quick Feet", 0, 8, 210, "These run. Slow them down where your guns can see them longest.", [(Crawler, 3, 1), (Skitterer, 2, 3)], []),
@@ -93,6 +95,28 @@ pub const LEVELS: [Level; 50] = [
     level!("The Whole Family", 13, 18, 480, "Every kind you have met, and all of them angry.", [(Crawler, 1, 1), (Skitterer, 1, 1), (Swarmling, 2, 2), (Shellback, 1, 2), (Spore, 1, 3), (Manta, 1, 4), (Mender, 1, 4), (Brood, 1, 5), (Wraith, 1, 6), (Magmite, 1, 7)], [(12, Queen, 1), (18, Burrower, 3)]),
     level!("Royal Guard", 14, 18, 490, "Two queens don't share a hive for long. Today they do.", [(Manta, 1, 1), (Shellback, 2, 1), (Wraith, 2, 2), (Magmite, 1, 3), (Mender, 1, 4)], [(10, Queen, 1), (18, Queen, 2)]),
     level!("The Titan", 13, 20, 550, "It was asleep under all of this. Send it back.", [(Crawler, 1, 1), (Skitterer, 1, 1), (Swarmling, 2, 2), (Shellback, 2, 3), (Manta, 1, 4), (Mender, 1, 5), (Brood, 1, 5), (Wraith, 1, 6), (Magmite, 1, 7)], [(8, Burrower, 2), (14, Queen, 1), (20, Titan, 2)]),
+    // ── 51 to 60: the glass desert ──
+    level!("White Sand", 15, 14, 460, "The titan's fall broke something open. These were crawlers once. Burn them, or kill them twice.", [(Husk, 3, 1), (Crawler, 1, 3)], []),
+    level!("Splinters", 15, 15, 460, "It breaks, and the pieces run. Light goes straight through them.", [(Husk, 2, 1), (Shard, 3, 2)], [(15, Shard, 90)]),
+    level!("Cracked Open", 16, 15, 470, "What is that rock doing on legs? Don't break it next to the reactor.", [(Husk, 2, 1), (Geode, 2, 3), (Shard, 1, 4)], [(15, Geode, 7)]),
+    level!("Crown of Glass", 17, 15, 480, "The tall ones give shields to the rest. Fire and poison don't care.", [(Husk, 3, 1), (Shard, 2, 2), (Warden, 1, 3)], [(15, Warden, 5)]),
+    level!("Power Cut", 15, 16, 490, "They drink from your towers as they fly by. Don't leave anything to a single gun.", [(Husk, 2, 1), (Siphon, 2, 3), (Shard, 2, 4)], [(10, Siphon, 9), (16, Siphon, 15)]),
+    level!("Both Banks", 16, 16, 480, "The hive runs too now, and not from you.", [(Skitterer, 3, 1), (Swarmling, 2, 2), (Husk, 3, 3), (Shard, 1, 5)], [(16, Skitterer, 50)]),
+    level!("Hourglass", 17, 16, 500, "Three basins, two narrow places. Sand runs down, and so do they.", [(Shard, 3, 1), (Geode, 2, 2), (Warden, 1, 4)], [(8, Shard, 80), (16, Geode, 11)]),
+    level!("Choir", 16, 17, 500, "They stand in rows and hum. Break the tall ones first.", [(Husk, 3, 1), (Warden, 2, 2), (Geode, 1, 4), (Siphon, 1, 5)], [(17, Warden, 10)]),
+    level!("Dead Calm", 15, 17, 510, "No wind, no sound, and the sky full of glass wings.", [(Siphon, 3, 1), (Manta, 2, 2), (Husk, 2, 2), (Warden, 1, 5)], [(17, Siphon, 24)]),
+    level!("The Hollowed", 17, 18, 560, "You killed this one. Something else is wearing it.", [(Husk, 3, 1), (Shard, 2, 2), (Geode, 1, 4), (Warden, 1, 5), (Siphon, 1, 6)], [(12, Geode, 8), (18, Hulk, 1)]),
+    // ── 61 to 70: the root ──
+    level!("Going Down", 18, 15, 500, "The hive has opened the way for you. It has never done that before.", [(Husk, 3, 1), (Shard, 2, 2), (Geode, 1, 4)], []),
+    level!("Four Doors", 19, 15, 540, "Four ways into one hall. Let them meet where you want them.", [(Husk, 3, 1), (Shard, 2, 2), (Warden, 1, 4)], [(15, Shard, 120)]),
+    level!("Dry Veins", 18, 16, 510, "Ember ran through here once. It has all been drunk.", [(Geode, 3, 1), (Warden, 2, 3), (Husk, 1, 2)], [(16, Geode, 15)]),
+    level!("Back to Back", 20, 15, 560, "The reactor stands in the middle of it. They come from both ends.", [(Husk, 3, 1), (Shard, 2, 2), (Siphon, 1, 4)], []),
+    level!("Their Own Dead", 19, 16, 550, "Look closely, and you know every one of these shells.", [(Husk, 5, 1), (Warden, 1, 3), (Wraith, 1, 4)], [(9, Husk, 45), (16, Husk, 80)]),
+    level!("Thirst", 20, 16, 580, "Twenty throats, and your cables full of current.", [(Siphon, 3, 1), (Shard, 3, 1), (Geode, 1, 4)], [(8, Siphon, 14), (16, Siphon, 26)]),
+    level!("Landslide", 18, 17, 530, "The walls get up and walk.", [(Geode, 4, 1), (Shard, 2, 2), (Magmite, 1, 4), (Warden, 1, 5)], [(17, Geode, 20)]),
+    level!("Two Coats", 19, 17, 580, "It has found the other titan as well.", [(Husk, 3, 1), (Shard, 2, 2), (Geode, 2, 3), (Siphon, 1, 5)], [(10, Hulk, 1), (17, Hulk, 1)]),
+    level!("Before the Door", 20, 18, 600, "Everything it has stands between you and it.", [(Husk, 3, 1), (Shard, 3, 1), (Geode, 2, 2), (Warden, 2, 3), (Siphon, 2, 4)], [(12, Warden, 9), (18, Geode, 22)]),
+    level!("The Hollow", 20, 20, 700, "It ate its own sun, and then it found ember. The hive has held this door since before you had fire. Hold it with them.", [(Husk, 3, 1), (Shard, 3, 2), (Geode, 2, 3), (Warden, 1, 4), (Siphon, 2, 5)], [(10, Hulk, 1), (20, Hollow, 1)]),
 ];
 
 /// The level (from 0) after which each tower is there; 0 for those there from the start.
@@ -118,6 +142,10 @@ const RISE: f32 = 1.1;
 const BOSS_EVERY: usize = 5;
 const NEW_EVERY: usize = 3;
 const BOSSES: [Enemy; 3] = [Burrower, Queen, Titan];
+/// Those of the last two sectors.
+pub const DEEP_BOSSES: [Enemy; 3] = [Hulk, Queen, Hollow];
+/// The first sector where the hollow ones are at home; before it nobody has heard of them.
+pub const DEEP: usize = 5;
 
 struct Luck(u32);
 
@@ -161,11 +189,17 @@ impl Level {
     /// The waves of the level, and then ever more: the kinds it didn't have join in, and bosses.
     pub fn endless(&self, which: usize) -> Vec<Wave> {
         let mut roster = self.roster.to_vec();
-        let others = ENEMIES.into_iter().filter(|e| !e.spec().boss && !self.roster.iter().any(|r| r.0 == *e));
-        roster.extend(others.enumerate().map(|(i, e)| (e, 1, self.waves + 2 + NEW_EVERY * i)));
+        let deep = Self::sector(which) >= DEEP;
+        let bosses = if deep { DEEP_BOSSES } else { BOSSES };
+        let mut others: Vec<Enemy> = ENEMIES.into_iter().filter(|e| !e.spec().boss && (deep || !e.hollow())).collect();
+        others.retain(|e| !self.roster.iter().any(|r| r.0 == *e));
+        // where they are at home, the hollow ones come first
+        others.sort_by_key(|e| !e.hollow());
+        let every = if deep { 2 } else { NEW_EVERY };
+        roster.extend(others.into_iter().enumerate().map(|(i, e)| (e, 1, self.waves + 2 + every * i)));
         let mut extra = self.extra.to_vec();
         for (i, w) in (self.waves + BOSS_EVERY..=ENDLESS).step_by(BOSS_EVERY).enumerate() {
-            extra.push((w, BOSSES[i % BOSSES.len()], 1 + (i / BOSSES.len()) as u32));
+            extra.push((w, bosses[i % bosses.len()], 1 + (i / bosses.len()) as u32));
         }
         self.make(which, ENDLESS, &roster, &extra)
     }
@@ -193,10 +227,10 @@ impl Level {
                     }
                     from[0].0
                 };
-                // (menders alone would have nobody to heal)
-                let new = new.filter(|r| r.0 != Mender);
+                // (menders alone would have nobody to heal, nor wardens to shield)
+                let new = new.filter(|r| r.0 != Mender && r.0 != Warden);
                 let main = new.map_or_else(|| draw(last, &mut luck), |r| r.0);
-                let main = if main == Mender { roster[0].0 } else { main };
+                let main = if main == Mender || main == Warden { roster[0].0 } else { main };
                 last = Some(main);
                 let mut whole = budget(w);
                 let extra: Vec<_> = extra.iter().filter(|x| x.0 == w + 1).collect();

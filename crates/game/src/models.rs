@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use bevy::world_serialization::WorldAsset;
 use game3_sim::kinds::{ENEMIES, Enemy, TOWERS};
 
-const OTHERS: [&str; 5] = ["drone", "mine", "rocket", "reactor", "nest"];
+const OTHERS: [&str; 6] = ["drone", "mine", "rocket", "reactor", "nest", "rift"];
 
 #[derive(Clone)]
 pub struct Moves {
@@ -16,6 +16,7 @@ pub struct Moves {
     pub walk: AnimationNodeIndex,
     pub death: AnimationNodeIndex,
     pub walk_time: f32,
+    pub death_time: f32,
 }
 
 pub struct Model {
@@ -52,7 +53,13 @@ pub fn stride(enemy: Enemy) -> f32 {
         Enemy::Magmite => 0.40,
         Enemy::Burrower => 1.0,
         Enemy::Queen => 0.6,
-        Enemy::Titan => 0.72,
+        Enemy::Titan | Enemy::Hulk => 0.72,
+        Enemy::Husk => 0.34,
+        Enemy::Shard => 0.30,
+        Enemy::Geode => 0.24,
+        Enemy::Warden => 0.36,
+        Enemy::Siphon => 0.8,
+        Enemy::Hollow => 0.60,
     }
 }
 
@@ -86,8 +93,9 @@ fn finish(
         let clip = |name: &str| gltf.named_animations.get(name).cloned();
         let moves = clip("walk").zip(clip("death")).map(|(walk, death)| {
             let walk_time = clips.get(&walk).map_or(1.0, |c| c.duration());
+            let death_time = clips.get(&death).map_or(1.0, |c| c.duration());
             let (graph, nodes) = AnimationGraph::from_clips([walk, death]);
-            Moves { graph: graphs.add(graph), walk: nodes[0], death: nodes[1], walk_time }
+            Moves { graph: graphs.add(graph), walk: nodes[0], death: nodes[1], walk_time, death_time }
         });
         let Some(scene) = gltf.default_scene.clone().or_else(|| gltf.scenes.first().cloned()) else { continue };
         models.ready.insert(id, Model { scene, moves });

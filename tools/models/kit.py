@@ -34,15 +34,22 @@ MATERIALS = {
     "green": ((0.20, 1.0, 0.36), (0.36, 1.0, 0.55), None, 0.0, 0.35, 24, 0, 1),
     "violet": ((0.46, 0.24, 1.0), (0.62, 0.42, 1.0), None, 0.0, 0.35, 24, 0, 1),
     "rock": ((0.060, 0.050, 0.056), (0.022, 0.018, 0.024), (0.17, 0.14, 0.14), 0.0, 0.86, 9, 1.0, 0),
+    # the hollow ones: chalk, glass, and nothing inside
+    "chalk": ((0.70, 0.66, 0.72), (0.42, 0.37, 0.47), (0.92, 0.90, 0.94), 0.0, 0.55, 12, 0.45, 0),
+    "glass": ((0.62, 0.34, 0.52), (0.34, 0.12, 0.32), (0.98, 0.90, 0.97), 0.1, 0.16, 7, 0.06, 0),
+    "void": ((0.020, 0.012, 0.026), (0.007, 0.004, 0.011), None, 0.0, 0.5, 20, 0.3, 0),
+    "rose": ((1.0, 0.02, 0.22), (1.0, 0.06, 0.32), None, 0.0, 0.3, 24, 0, 1),
     "veil": ((0.075, 0.050, 0.140), (0.030, 0.020, 0.070), None, 0.0, 0.45, 12, 0.25, 0),
 }
 # the veins that glow in a creature's skin: how fine, how wide, and how much of the skin has none
-VEINS = {"shell": (11, 0.055, 0.50), "flesh": (11, 0.055, 0.50), "horn": None, "rock": (6.5, 0.075, 0.30), "veil": (9, 0.05, 0.52)}
+VEINS = {"shell": (11, 0.055, 0.50), "flesh": (11, 0.055, 0.50), "horn": None, "rock": (6.5, 0.075, 0.30), "veil": (9, 0.05, 0.52), "chalk": (8, 0.045, 0.52), "glass": None, "void": (9, 0.05, 0.50)}
 LIGHTS = {  # what glows in a creature, and what it turns to where it is brightest
     "orange": ((1.0, 0.17, 0.0), (1.0, 0.46, 0.06)),
     "green": ((0.16, 1.0, 0.32), (0.62, 1.0, 0.70)),
     "violet": ((0.40, 0.18, 1.0), (0.74, 0.60, 1.0)),
+    "rose": ((1.0, 0.015, 0.20), (1.0, 0.22, 0.46)),
 }
+disguise = {}  # lets one creature's script make another of the same build: {"name", "more", ...}, see husk.py
 look = {"light": "orange", "veins": {}, "tones": {}}  # how the creature that is being made differs from the others
 
 
@@ -617,6 +624,25 @@ def boulder(at, size, seed=0, cuts=14, turn=0.0):
     return bm
 
 
+def crystal(at, way, long, thick, sides=6, turn=0.0, sharp=0.32):
+    """A crystal: a prism that widens a little and ends in a point."""
+    way = Vector(way).normalized()
+    bm = rings([(-thick * 0.5, thick * 0.72), (long * (1 - sharp), thick), (long, thick * 0.06)], sides, turn)
+    bm.transform(Matrix.Translation(at) @ way.to_track_quat("Z", "Y").to_matrix().to_4x4())
+    return bm
+
+
+def cluster(chance, at, way, long, thick, count, spread=0.6):
+    """Crystals that grow from one place, the largest in the middle."""
+    way = Vector(way).normalized()
+    side = way.orthogonal().normalized()
+    out = [crystal(at, way, long, thick, turn=chance.uniform(0, 1))]
+    for k in range(count - 1):
+        d = Quaternion(way, 2 * math.pi * (k + chance.uniform(-0.25, 0.25)) / (count - 1)) @ side
+        out.append(crystal(Vector(at) + d * thick * 0.9, way + d * spread * chance.uniform(0.7, 1.3), long * chance.uniform(0.42, 0.75), thick * chance.uniform(0.5, 0.75), turn=chance.uniform(0, 1)))
+    return out
+
+
 def follow(pose, bones, chain, way):
     """Lays a chain of bones along a curve. `way(point)` says where a point on the resting chain goes."""
     above = Matrix()
@@ -817,6 +843,10 @@ def make_creature(name, build, bones, weigh, ember, walk, death, budget, height,
     `light` is what glows in it, one of LIGHTS. `fade(part, stuff, point)`, if given, says how solid it
     is, from 0 to 1.
     """
+    if disguise:
+        name, light, veins, tones = disguise["name"], disguise["light"], disguise["veins"], disguise["tones"]
+        plain, budget = build, disguise.get("budget", budget)
+        build = lambda: plain() + disguise["more"]()
     start(texture, light, veins, tones)
     body, at = fuse(name, build(), ember, budget, voxel, uneven)
     if fade:

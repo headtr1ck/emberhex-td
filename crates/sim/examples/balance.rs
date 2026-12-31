@@ -13,7 +13,7 @@ use game3_sim::sim::Phase;
 
 /// How much of what the scripted player can bear a level asks for.
 fn asked(level: usize) -> f32 {
-    let far = level as f32 / 49.0;
+    let far = (level as f32 / 49.0).min(1.0) + (level as f32 - 49.0).max(0.0) / 140.0;
     let boss = if (level + 1).is_multiple_of(10) { 0.04 } else { 0.0 };
     // the first levels are there to learn on
     let gentle = if level < 5 { 0.12 * (5 - level) as f32 / 5.0 } else { 0.0 };
@@ -49,13 +49,13 @@ fn find(level: usize) -> Found {
 
 fn main() {
     let next = AtomicUsize::new(0);
-    let found: Mutex<Vec<Option<Found>>> = Mutex::new((0..50).map(|_| None).collect());
+    let found: Mutex<Vec<Option<Found>>> = Mutex::new((0..LEVELS.len()).map(|_| None).collect());
     std::thread::scope(|s| {
         for _ in 0..std::thread::available_parallelism().map_or(4, |n| n.get().saturating_sub(4).max(1)) {
             s.spawn(|| {
                 loop {
                     let level = next.fetch_add(1, Ordering::Relaxed);
-                    if level >= 50 {
+                    if level >= LEVELS.len() {
                         break;
                     }
                     let f = find(level);
@@ -66,7 +66,7 @@ fn main() {
     });
     let found = found.into_inner().unwrap();
     let mut out = String::from(
-        "//! How strong the creatures of each level are. Written by `examples/balance.rs`, not by hand.\n\n#[rustfmt::skip]\npub const STRENGTHS: [f32; 50] = [\n",
+        "//! How strong the creatures of each level are. Written by `examples/balance.rs`, not by hand.\n\n#[rustfmt::skip]\npub const STRENGTHS: [f32; 70] = [\n",
     );
     let mut advised = String::new();
     for (level, f) in found.iter().enumerate() {
@@ -91,7 +91,7 @@ fn main() {
         advised += &format!("    [{}],\n", (0..6).map(|n| format!("\"{}\"", six.get(n).unwrap_or(&""))).collect::<Vec<_>>().join(", "));
         out += &format!("    {strength:.3}, // {} {}\n", level + 1, LEVELS[level].name);
     }
-    out += "];\n\n/// The six towers the scripted player did best with.\n#[rustfmt::skip]\npub const ADVISED: [[&str; 6]; 50] = [\n";
+    out += "];\n\n/// The six towers the scripted player did best with.\n#[rustfmt::skip]\npub const ADVISED: [[&str; 6]; 70] = [\n";
     out += &advised;
     out += "];\n";
     if std::env::args().nth(1).as_deref() == Some("write") {

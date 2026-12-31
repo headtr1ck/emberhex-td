@@ -10,7 +10,7 @@ use game3_sim::hex::Pos;
 use game3_sim::kinds::{Enemy, Harm, TOP, Tower};
 use game3_sim::map::Cell;
 use game3_sim::powers::Power;
-use game3_sim::sim::{DT, Event, Phase, ShotKind};
+use game3_sim::sim::{DT, Event, Phase, RISING, ShotKind};
 
 use crate::battle::{Advance, Battle};
 use crate::board::{BIOMES, OnField, height, world};
@@ -61,6 +61,8 @@ struct CreatureView {
     deep: f32,
     player: Option<Entity>,
     dying: Option<Dying>,
+    /// A husk that is down for the first time.
+    lies: bool,
 }
 
 /// How a creature ends.
@@ -218,7 +220,7 @@ fn furnish(mut commands: Commands, battle: Option<Res<Battle>>, mut shown: ResMu
                 ))
                 .observe(find_parts);
         }
-        if let Some(m) = models.get("nest") {
+        if let Some(m) = models.get(if b.sector() >= game3_sim::levels::DEEP { "rift" } else { "nest" }) {
             for e in &map.entrances {
                 let way = b.sim.field.next(*e).map_or(Pos::new(0.0, 1.0), |n| n.centre() - e.centre());
                 let at = e.centre() - way * 0.62;
@@ -371,7 +373,7 @@ fn creatures(
         let low = if c.spec().flies { 0.0 } else { height(b.sim.setup.map.cell(c.here)).max(-0.14) };
         let Some(e) = shown.creatures.get(&c.id) else {
             let Some(m) = model_of(&models, c.kind) else { continue };
-            let view = CreatureView { id: c.id, kind: c.kind, yaw: yaw(way), deep: low, player: None, dying: None };
+            let view = CreatureView { id: c.id, kind: c.kind, yaw: yaw(way), deep: low, player: None, dying: None, lies: false };
             let place = Transform::from_translation(world(at, low)).with_rotation(Quat::from_rotation_y(view.yaw));
             let e = commands.spawn((OnField, view, WorldAssetRoot(m.scene.clone()), place)).observe(find_player).id();
             shown.creatures.insert(c.id, e);
@@ -401,7 +403,42 @@ fn creatures(
                 ..default()
             });
         }
-        if let (Some(p), Some(moves)) = (view.player, model_of(&models, c.kind).and_then(|m| m.moves.as_ref()))
+        let moves = model_of(&models, c.kind).and_then(|m| m.moves.as_ref());
+        // a husk dies, lies there, and does it all again backwards
+        if (c.rising > 0.0 || view.lies)
+            && let (Some(p), Some(moves)) = (view.player, moves)
+            && let Ok(mut player) = players.get_mut(p)
+        {
+            if c.rising <= 0.0 {
+                view.lies = false;
+                player.stop_all();
+                player.play(moves.walk).repeat();
+            } else {
+                if !view.lies {
+                    view.lies = true;
+                    player.stop_all();
+                    player.play(moves.death).set_speed(0.0);
+                }
+                let t = 1.0 - c.rising / RISING;
+                let down = (t / 0.4).min(1.0).min((1.0 - t) / 0.35);
+                if let Some(death) = player.animation_mut(moves.death) {
+                    death.seek_to(down.clamp(0.0, 0.99) * moves.death_time);
+                }
+                if t > 0.5 && fx.chance() < dt * 26.0 {
+                    let way = fx.any();
+                    let at = world(at, low + 0.05) + Vec3::new(way.x, 0.0, way.z) * 0.45;
+                    fx.bit(Bit {
+                        at,
+                        speed: Vec3::new(-way.x, 0.4, -way.z),
+                        life: 0.4,
+                        size: (0.09, 0.02),
+                        colour: ROSE * 1.8,
+                        ..default()
+                    });
+                }
+            }
+        }
+        if let (Some(p), Some(moves)) = (view.player, moves)
             && let Ok(mut player) = players.get_mut(p)
             && let Some(walk) = player.animation_mut(moves.walk)
         {
@@ -584,6 +621,7 @@ fn ichor(enemy: Enemy) -> LinearRgba {
         Enemy::Wraith => VIOLET,
         Enemy::Mender => HEAL,
         Enemy::Magmite => FIRE,
+        e if e.hollow() => ROSE,
         _ => EMBER,
     }
 }
@@ -593,7 +631,16 @@ fn start_of_end(fx: &mut Effects, enemy: Enemy, end: End, at: Vec3) {
     let (size, colour) = (enemy.spec().size, ichor(enemy));
     let ground = at.with_y(0.0);
     let n = 4.0 + size * 18.0;
-    let shell = LinearRgba::new(0.13, 0.075, 0.09, 1.0);
+    let shell = shell_of(enemy);
+    if enemy.hollow() && end != End::Huge {
+        // glass and chalk: it always breaks a little
+        fx.shards(at, 4 + (size * 20.0) as u32, 2.0, 0.07 + size * 0.14, LinearRgba::new(0.75, 0.28, 0.50, 0.95));
+        fx.bit(Bit { at, life: 0.16, size: (size * 1.9, size * 0.7), colour: ROSE * 2.0, look: Look::Star, ..default() });
+        if enemy == Enemy::Geode {
+            fx.shards(at, 14, 2.8, 0.17, shell);
+            fx.wave(ground, 0.1, 1.3, ROSE * 2.0, 0.35);
+        }
+    }
     // blood that glows, and goes out
     let blood = LinearRgba::new(colour.red * 0.30, colour.green * 0.22, colour.blue * 0.30, 0.75);
     match end {
@@ -644,6 +691,11 @@ fn start_of_end(fx: &mut Effects, enemy: Enemy, end: End, at: Vec3) {
             fx.finale(at, colour, BOSS_DIES);
         }
     }
+}
+
+/// What its splinters look like.
+fn shell_of(enemy: Enemy) -> LinearRgba {
+    if enemy.hollow() { LinearRgba::new(0.48, 0.44, 0.50, 1.0) } else { LinearRgba::new(0.13, 0.075, 0.09, 1.0) }
 }
 
 fn shatter(fx: &mut Effects, size: f32, at: Vec3) {
@@ -943,7 +995,52 @@ fn events(
             Event::Healed { at } => {
                 fx.wave(world(at, 0.1), 0.1, 1.2, HEAL * 1.2, 0.6);
             }
-            Event::Died { enemy, .. } => play(if enemy.spec().boss { "die_big" } else { "die" }),
+            Event::Shielded { at, radius } => {
+                fx.wave(world(at, 0.1), 0.2, radius, ROSE * 2.0, 0.5);
+                fx.flash(world(at, 0.1), radius * 1.2, ROSE * 0.5, 0.4);
+                play("shield");
+            }
+            Event::Drained { tower, from } => {
+                if let Some(t) = b.sim.tower(tower) {
+                    let (low, high) = (world(t.at, 0.55), world(from, HIGH));
+                    fx.bolt(low, high, 0.07, ROSE * 2.6, 0.35);
+                    fx.beam(vec![low, high], 0.12, ROSE * 0.9, 0.5);
+                    for _ in 0..10 {
+                        let at = low + fx.any() * 0.25;
+                        fx.bit(Bit { at, speed: (high - at) * 2.0, life: 0.5, size: (0.09, 0.03), colour: CYAN * 1.8, ..default() });
+                    }
+                }
+                play("drain");
+            }
+            Event::Rose { at } => {
+                fx.shards(world(at, 0.15), 6, 1.5, 0.09, LinearRgba::new(0.75, 0.28, 0.50, 0.95));
+                play("rise");
+            }
+            Event::Shed { at } => {
+                let at = world(at, 0.8);
+                fx.shards(at, 34, 3.4, 0.24, LinearRgba::new(0.75, 0.28, 0.50, 0.95));
+                fx.explosion(at, 0.9, ROSE);
+                fx.wave(at.with_y(0.05), 0.3, 2.6, ROSE * 2.4, 0.5);
+                fx.shake = fx.shake.max(0.7);
+                play("shed");
+            }
+            Event::Closed { at, closed } => {
+                let (from, to) = if closed { (3.2, 0.7) } else { (0.7, 3.2) };
+                fx.wave(world(at, 0.1), from, to, ROSE * 2.6, 0.6);
+                fx.flash(world(at, 0.1), 3.0, ROSE * 0.8, 0.5);
+                fx.shake = fx.shake.max(0.4);
+                play(if closed { "close" } else { "shed" });
+            }
+            Event::Died { enemy, .. } => {
+                play(if enemy.spec().boss {
+                    "die_big"
+                } else if enemy.hollow() {
+                    "die_glass"
+                } else {
+                    "die"
+                });
+                play("gather");
+            }
             Event::Leaked { bite, .. } => {
                 let at = world(b.sim.setup.map.reactor.centre(), 0.4);
                 fx.explosion(at, 0.7, LinearRgba::rgb(1.0, 0.08, 0.05));
@@ -1081,10 +1178,11 @@ fn draw(
         canvas.ring(true, heart + Vec3::Y * 0.12, 1.3, 0.16, VIOLET * 1.8 * left);
         canvas.pool(true, heart + Vec3::Y * 0.1, 1.9, VIOLET * 0.5 * left);
     }
+    let theirs = if b.sector() >= game3_sim::levels::DEEP { ROSE } else { EMBER };
     for e in &map.entrances {
         let t = (now * 0.5).fract();
-        canvas.ring(true, world(e.centre(), -0.1), 0.5 * t + 0.1, 0.08, EMBER * (1.0 - t));
-        canvas.pool(true, world(e.centre(), -0.1), 0.8, EMBER * 0.35);
+        canvas.ring(true, world(e.centre(), -0.1), 0.5 * t + 0.1, 0.08, theirs * (1.0 - t));
+        canvas.pool(true, world(e.centre(), -0.1), 0.8, theirs * 0.35);
     }
     let crystal = BIOMES[b.sector()].crystal;
     for (i, cell) in map.cells.iter().enumerate() {
@@ -1300,6 +1398,19 @@ fn draw(
                 let at = world(at, body + 0.15) + fx.any() * spec.size * 0.7;
                 fx.bit(Bit { at, life: 0.15, size: (0.07, 0.02), colour: VIOLET * 3.0, ..default() });
             }
+        }
+        if c.shield > 0.0 || c.closed {
+            // a skin of light: a rim, and bands that run up it
+            let size = spec.size * if spec.boss { 1.7 } else { 1.15 } + 0.08;
+            let full = if c.closed { 1.0 } else { (c.shield / (c.most * 0.30)).clamp(0.25, 1.0) };
+            let foot = world(at, if spec.flies { HIGH - size * 0.5 } else { low.max(0.0) + 0.03 });
+            let up = (now * 0.4 + c.id as f32 * 0.37).fract() * PI / 2.0;
+            canvas.ring(true, foot + Vec3::Y * up.sin() * size * 1.2, size * up.cos(), 0.04, ROSE * (0.8 * full * (1.0 - up / PI * 1.8)));
+            canvas.ring(true, foot, size, 0.05, ROSE * 0.7 * full);
+            canvas.pool(true, foot, size * 1.3, ROSE * 0.30 * full);
+        }
+        if c.kind == Enemy::Warden {
+            canvas.pool(true, world(at, low + 0.01), 1.1, ROSE * 0.16);
         }
         if c.kind == Enemy::Mender {
             canvas.pool(true, world(at, low + 0.01), 1.0, HEAL * 0.16);

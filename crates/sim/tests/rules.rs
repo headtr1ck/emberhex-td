@@ -2,8 +2,8 @@
 
 use game3_sim::bot::play;
 use game3_sim::hex::Hex;
-use game3_sim::kinds::{ENEMIES, Enemy, TOP, TOWERS, Tower};
-use game3_sim::levels::{LEVELS, reward, setup, setup_endless, unlocked};
+use game3_sim::kinds::{ENEMIES, Enemy, Harm, TOP, TOWERS, Tower};
+use game3_sim::levels::{DEEP, DEEP_BOSSES, LEVELS, Level, reward, setup, setup_endless, unlocked};
 use game3_sim::map::Cell;
 use game3_sim::maps::{self, MAPS};
 use game3_sim::perks::{MASTERY, Perks, THIRD};
@@ -33,7 +33,9 @@ fn every_map_leads_to_the_reactor() {
     for (n, map) in MAPS.iter().enumerate() {
         let sim = field(n, vec![group(Enemy::Crawler, 1)]);
         for e in &sim.setup.map.entrances {
-            assert!(sim.field.way(*e).len() >= 15, "{} is too short", map.name);
+            // in the last sector some doors are near, and it takes a maze to make up for it
+            let least = if n >= MAPS.len() - 3 { 8 } else { 15 };
+            assert!(sim.field.way(*e).len() >= least, "{} is too short", map.name);
             assert_eq!(sim.field.way(*e).last(), Some(&sim.setup.map.reactor));
         }
     }
@@ -228,6 +230,81 @@ fn a_titans_stamp_knocks_towers_out() {
     assert!(sim.towers.iter().any(|t| t.out > 0.0));
 }
 
+/// One creature of a kind, two seconds on its way.
+fn lone(enemy: Enemy) -> Sim {
+    let mut sim = field(0, vec![group(enemy, 1)]);
+    sim.call_wave();
+    run(&mut sim, 2);
+    sim
+}
+
+fn count(sim: &Sim, enemy: Enemy) -> usize {
+    sim.creatures.iter().filter(|c| c.kind == enemy).count()
+}
+
+#[test]
+fn husks_get_up_once_unless_burnt_or_blown_up() {
+    for (harm, again) in [(Harm::Shot, true), (Harm::Energy, true), (Harm::Fire, false), (Harm::Blast, false)] {
+        let mut sim = lone(Enemy::Husk);
+        (sim.creatures[0].health, sim.creatures[0].last) = (0.0, harm);
+        let events = run(&mut sim, 3);
+        assert_eq!(events.iter().any(|e| matches!(e, Event::Rose { .. })), again, "{harm:?}");
+        assert_eq!(count(&sim, Enemy::Husk), usize::from(again), "{harm:?}");
+        if again {
+            sim.creatures[0].health = 0.0;
+            run(&mut sim, 1);
+            assert_eq!(count(&sim, Enemy::Husk), 0, "only once");
+        }
+    }
+}
+
+#[test]
+fn geodes_burst_and_the_hollowed_sheds_with_every_quarter() {
+    let mut sim = lone(Enemy::Geode);
+    sim.creatures[0].health = 0.0;
+    run(&mut sim, 1);
+    assert_eq!(count(&sim, Enemy::Shard), 5);
+
+    let mut sim = lone(Enemy::Hulk);
+    let mut shed = 0;
+    for part in [0.7, 0.45, 0.2] {
+        sim.creatures[0].health = sim.creatures[0].most * part;
+        shed += run(&mut sim, 1).iter().filter(|e| matches!(e, Event::Shed { .. })).count();
+    }
+    assert_eq!((shed, count(&sim, Enemy::Shard)), (3, 24));
+}
+
+#[test]
+fn wardens_shield_the_others_and_siphons_stop_towers() {
+    let one = |enemy, start| Group { enemy, count: 1, gap: 1.0, start, entrance: 0 };
+    let mut sim = field(0, vec![Wave(vec![one(Enemy::Crawler, 0.0), one(Enemy::Warden, 0.3)])]);
+    sim.call_wave();
+    let events = run(&mut sim, 6);
+    assert!(events.iter().any(|e| matches!(e, Event::Shielded { .. })));
+    let shield = |kind| sim.creatures.iter().find(|c| c.kind == kind).unwrap().shield;
+    assert!(shield(Enemy::Crawler) > 0.0);
+    assert_eq!(shield(Enemy::Warden), 0.0, "never itself");
+
+    let mut sim = field(0, vec![group(Enemy::Siphon, 1)]);
+    for row in 1..5 {
+        for col in 0..9 {
+            let _ = sim.build(Tower::Relay, Hex::new(col, row));
+        }
+    }
+    sim.call_wave();
+    let events = run(&mut sim, 6);
+    assert!(events.iter().any(|e| matches!(e, Event::Drained { .. })));
+}
+
+#[test]
+fn the_hollow_closes_and_calls_the_dead() {
+    let mut sim = lone(Enemy::Hollow);
+    let events = run(&mut sim, 12);
+    let turns: Vec<bool> = events.iter().filter_map(|e| if let Event::Closed { closed, .. } = e { Some(*closed) } else { None }).collect();
+    assert_eq!(turns, [true, false]);
+    assert_eq!(count(&sim, Enemy::Husk), 4);
+}
+
 #[test]
 fn a_relay_boosts_only_its_neighbours() {
     let mut sim = field(0, vec![group(Enemy::Crawler, 1)]);
@@ -242,7 +319,7 @@ fn a_relay_boosts_only_its_neighbours() {
 #[test]
 fn everything_is_unlocked_in_time_and_everyone_shows_up() {
     assert!(TOWERS.iter().all(|t| unlocked(*t, 49)));
-    assert_eq!((0..50).filter_map(reward).count(), 10);
+    assert_eq!((0..LEVELS.len()).filter_map(reward).count(), 10);
     for e in ENEMIES {
         assert!(LEVELS.iter().any(|l| l.enemies().contains(&e)), "{e:?} never comes");
     }
@@ -291,6 +368,13 @@ fn endless_missions_begin_like_the_level_and_go_on() {
         let endless = level.endless(n);
         assert_eq!(endless[..level.waves], level.waves(n)[..], "level {}", n + 1);
         for kind in ENEMIES {
+            if kind.hollow() && Level::sector(n) < DEEP {
+                assert!(endless.iter().all(|w| w.count(kind) == 0), "{kind:?} comes too soon in level {}", n + 1);
+                continue;
+            }
+            if kind.spec().boss && Level::sector(n) >= DEEP && !DEEP_BOSSES.contains(&kind) {
+                continue;
+            }
             assert!(endless.iter().take(level.waves + 45).any(|w| w.count(kind) > 0), "{kind:?} never comes in level {}", n + 1);
         }
         assert!(endless.iter().all(|w| !w.0.is_empty()));

@@ -464,7 +464,7 @@ fn end(
                             "OVERRUN"
                         }
                     }
-                    (true, true) => "THE HIVE IS SILENT",
+                    (true, true) => "IT IS QUIET",
                     (true, false) => "HELD",
                     _ => "REACTOR LOST",
                 };
@@ -491,7 +491,10 @@ fn end(
                 if won {
                     p.spawn((Node { justify_content: JustifyContent::Center, ..row(10.0) }, Pickable::IGNORE)).with_children(|r| {
                         for i in 0..3 {
-                            r.spawn(art.picture("star", 50.0, if i < stars { GOLD } else { FAINT.with_alpha(0.4) }));
+                            let mut star = r.spawn(art.picture("star", 50.0, if i < stars { GOLD } else { FAINT.with_alpha(0.4) }));
+                            if i < stars {
+                                star.insert((Earned(-0.35 - 0.35 * f32::from(i)), UiTransform::from_scale(Vec2::ZERO)));
+                            }
                         }
                     });
                 }
@@ -537,10 +540,34 @@ fn end(
                     }
                     wide(p, &art, Act::Next, Kind::Main, "NEXT LEVEL");
                 }
+                if won && b.level + 1 == LEVELS.len() {
+                    wide(p, &art, Act::Next, Kind::Main, "AND THEN?");
+                }
                 wide(p, &art, Act::Again, if won { Kind::Plain } else { Kind::Main }, "PLAY AGAIN");
                 wide(p, &art, Act::Leave, Kind::Plain, "BACK TO THE MAP");
             });
     });
+}
+
+/// A star that is still to come, and when: it falls into its place.
+#[derive(Component)]
+struct Earned(f32);
+
+fn earned(mut stars: Query<(&mut Earned, &mut UiTransform)>, time: Res<Time<Real>>, mut sounds: ResMut<crate::sound::Sounds>) {
+    for (mut star, mut place) in &mut stars {
+        let before = star.0;
+        if before > 1.0 {
+            continue;
+        }
+        star.0 += time.delta_secs();
+        if before < 0.0 && star.0 >= 0.0 {
+            sounds.play("star");
+        }
+        let t = (star.0 / 0.35).clamp(0.0, 1.0);
+        let size = if star.0 < 0.0 { 0.0 } else { 1.0 + 1.6 * (1.0 - t).powi(3) - 0.25 * (t * std::f32::consts::PI).sin() };
+        place.scale = Vec2::splat(size);
+        place.rotation = Rot2::radians(0.9 * (1.0 - t).powi(2));
+    }
 }
 
 /// How much of a harm an enemy takes, in words, if it is out of the ordinary.
@@ -573,5 +600,5 @@ pub fn traits(enemy: Enemy) -> Vec<(String, Color)> {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, (numbers, boss, call_button, coming, info, pause, end).after(crate::battle::Advance));
+    app.add_systems(Update, (numbers, boss, call_button, coming, info, pause, end, earned).after(crate::battle::Advance));
 }

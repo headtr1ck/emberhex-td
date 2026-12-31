@@ -29,9 +29,16 @@ pub enum Enemy {
     Burrower,
     Queen,
     Titan,
+    Husk,
+    Shard,
+    Geode,
+    Warden,
+    Siphon,
+    Hulk,
+    Hollow,
 }
 
-pub const ENEMIES: [Enemy; 13] = [
+pub const ENEMIES: [Enemy; 20] = [
     Enemy::Crawler,
     Enemy::Skitterer,
     Enemy::Swarmling,
@@ -45,6 +52,13 @@ pub const ENEMIES: [Enemy; 13] = [
     Enemy::Burrower,
     Enemy::Queen,
     Enemy::Titan,
+    Enemy::Husk,
+    Enemy::Shard,
+    Enemy::Geode,
+    Enemy::Warden,
+    Enemy::Siphon,
+    Enemy::Hulk,
+    Enemy::Hollow,
 ];
 
 #[derive(Clone, Copy, Debug)]
@@ -96,7 +110,7 @@ const PLAIN: EnemySpec = EnemySpec {
 
 impl Enemy {
     pub fn spec(self) -> &'static EnemySpec {
-        const SPECS: [EnemySpec; 13] = [
+        const SPECS: [EnemySpec; 20] = [
             EnemySpec { id: "crawler", name: "Crawler", about: "The common sort. Nothing special, but there are many.", ..PLAIN },
             EnemySpec {
                 id: "skitterer",
@@ -269,8 +283,115 @@ impl Enemy {
                 size: 0.7,
                 ..PLAIN
             },
+            EnemySpec {
+                id: "husk",
+                name: "Husk",
+                about: "Gets up again after its first death, unless fire or a blast killed it.",
+                health: 85.0,
+                speed: 0.95,
+                ember: 8,
+                worth: 9.5,
+                gap: 1.0,
+                ..PLAIN
+            },
+            EnemySpec {
+                id: "shard",
+                name: "Shard",
+                about: "Splinters that run. Light goes through them, and cold hardly slows them.",
+                health: 24.0,
+                speed: 1.7,
+                takes: [1.0, 1.0, 0.5, 1.0, 1.0],
+                slowed: 0.3,
+                ember: 2,
+                worth: 2.4,
+                gap: 0.28,
+                size: 0.15,
+                ..PLAIN
+            },
+            EnemySpec {
+                id: "geode",
+                name: "Geode",
+                about: "Hard as rock, and poison finds nothing in it. Breaks into five shards.",
+                health: 250.0,
+                speed: 0.6,
+                armour: 10.0,
+                takes: [1.0, 1.0, 1.0, 0.8, 0.2],
+                ember: 13,
+                bite: 3,
+                worth: 26.0,
+                gap: 2.2,
+                size: 0.38,
+                ..PLAIN
+            },
+            EnemySpec {
+                id: "warden",
+                name: "Warden",
+                about: "Puts shields on everything near it. Fire and poison pass through a shield.",
+                health: 150.0,
+                speed: 0.8,
+                ember: 15,
+                bite: 2,
+                worth: 19.0,
+                gap: 2.4,
+                size: 0.3,
+                ..PLAIN
+            },
+            EnemySpec {
+                id: "siphon",
+                name: "Siphon",
+                about: "Flies, and drinks the current of the towers it passes until they stop.",
+                health: 100.0,
+                speed: 0.95,
+                flies: true,
+                ember: 11,
+                bite: 2,
+                worth: 13.0,
+                gap: 1.3,
+                size: 0.35,
+                ..PLAIN
+            },
+            EnemySpec {
+                id: "hulk",
+                name: "The Hollowed",
+                about: "A dead titan that walks. Shards burst from it with each quarter of its health.",
+                health: 4600.0,
+                speed: 0.36,
+                armour: 9.0,
+                takes: [1.0, 1.0, 1.0, 0.8, 0.6],
+                slowed: 0.4,
+                stunned: 0.0,
+                boss: true,
+                ember: 320,
+                bite: 20,
+                worth: 430.0,
+                gap: 9.0,
+                size: 0.7,
+                ..PLAIN
+            },
+            EnemySpec {
+                id: "hollow",
+                name: "The Hollow",
+                about: "It closes, and hardly anything hurts it. While it is closed, the dead get up around it.",
+                health: 5600.0,
+                speed: 0.27,
+                armour: 6.0,
+                slowed: 0.3,
+                stunned: 0.0,
+                boss: true,
+                ember: 500,
+                bite: 20,
+                worth: 650.0,
+                gap: 9.0,
+                size: 0.75,
+                ..PLAIN
+            },
         ];
         &SPECS[self as usize]
+    }
+
+    /// The pale ones from below, not the hive.
+    pub fn hollow(self) -> bool {
+        self as usize >= Enemy::Husk as usize
     }
 
     pub fn takes(self, harm: Harm) -> f32 {

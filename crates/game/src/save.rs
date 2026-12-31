@@ -1,6 +1,6 @@
 //! What is kept between plays: stars, research, the towers last taken along, settings.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use crate::battle::Battle;
@@ -55,6 +55,8 @@ pub struct Progress {
     pub perks: Perks,
     /// What the reactor leaves of the ember: buys mastery and powers.
     pub cinders: u32,
+    /// The talks that were heard, by their place among all.
+    pub heard: BTreeSet<usize>,
     /// How many of each creature were killed, by its id.
     pub kills: BTreeMap<String, u32>,
     pub loadout: Vec<Tower>,

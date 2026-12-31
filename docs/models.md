@@ -3,7 +3,7 @@
 Files are `assets/models/<id>.glb`, made by `tools/models/<id>.py` (see `tools/models/kit.py`). In
 Blender a model stands on z = 0, faces +y, and one hex of the map is 1 unit across its flats. Seen
 in the game from above at about 55 degrees and only 100 to 200 pixels large, so **outline and
-colour matter more than detail**. Yours is grey and cyan, hostile is dark and orange; a tower may
+colour matter more than detail**. Yours is grey and cyan, hostile is dark and orange, the hollow ones chalk white and rose; a tower may
 have a second accent colour of its own to be told apart by.
 
 ## Towers
@@ -70,7 +70,14 @@ feet don't slide. (Sizes count too: a creature shown at 1.2 times its size has 1
 | `magmite` | Body of cooling lava, a rocky hide; fire doesn't hurt it | 0.8 | 0.40 | 1.250 | 0.917 |
 | `burrower` | Boss: a giant armoured worm that dives underground | 1.6 | 1.00 | 2.000 | 0.958 |
 | `queen` | Boss: a giant flying mother that drops young | 1.7 | – | 1.167 | 0.958 |
-| `titan` | Last boss: a towering four-legged colossus | 2.0 | 0.72 | 2.500 | 0.958 |
+| `titan` | Boss: a towering four-legged colossus | 2.0 | 0.72 | 2.500 | 0.958 |
+| `husk` | A dead crawler grown through with crystal; `death` runs backwards when it gets up | 0.7 | 0.34 | 0.667 | 0.833 |
+| `shard` | A crystal splinter on thin legs, comes in crowds | 0.3 | 0.30 | 0.333 | 0.583 |
+| `geode` | A boulder cut open, crystals inside; bursts into shards | 0.7 | 0.24 | 1.167 | 0.917 |
+| `warden` | Shields others: a turning crown of crystal above it | 0.8 | 0.36 | 1.333 | 0.917 |
+| `siphon` | Flies: thin wings and a long sting, stops towers | 1.0 | – | 0.500 | 0.917 |
+| `hulk` | Boss: a dead titan, half of it crystal | 2.0 | 0.72 | 2.500 | 0.958 |
+| `hollow` | Last boss: a white spider round an empty, glowing middle | 1.9 | 0.60 | 2.333 | 0.958 |
 
 What has no stride touches no ground: play its `walk` at any speed. Flyers and the wraith need a
 shadow on the ground below them, or nobody sees how high they are. A creature that has died should
@@ -78,4 +85,5 @@ stop glowing: turn down `emissive` while `death` plays, on a copy of its materia
 
 `wraith` has two materials, the blended one being its veil; its transparency is in the vertex colours.
 
-Also: `nest`, where they come from (a still thing, up to 6,000 triangles, baked, 1.2 wide).
+Also: `nest`, where they come from (a still thing, up to 6,000 triangles, baked, 1.2 wide),
+and `rift`, a torn open crystal that takes its place from the sixth sector on.

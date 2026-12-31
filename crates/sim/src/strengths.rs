@@ -1,7 +1,7 @@
 //! How strong the creatures of each level are. Written by `examples/balance.rs`, not by hand.
 
 #[rustfmt::skip]
-pub const STRENGTHS: [f32; 50] = [
+pub const STRENGTHS: [f32; 70] = [
     0.544, // 1 First Contact
     0.643, // 2 Quick Feet
     0.878, // 3 Open Ground
@@ -52,11 +52,31 @@ pub const STRENGTHS: [f32; 50] = [
     0.763, // 48 The Whole Family
     0.787, // 49 Royal Guard
     0.414, // 50 The Titan
+    2.690, // 51 White Sand
+    2.199, // 52 Splinters
+    1.471, // 53 Cracked Open
+    2.293, // 54 Crown of Glass
+    1.287, // 55 Power Cut
+    2.513, // 56 Both Banks
+    1.245, // 57 Hourglass
+    1.258, // 58 Choir
+    1.567, // 59 Dead Calm
+    1.029, // 60 The Hollowed
+    1.618, // 61 Going Down
+    1.845, // 62 Four Doors
+    1.007, // 63 Dry Veins
+    0.869, // 64 Back to Back
+    1.538, // 65 Their Own Dead
+    0.777, // 66 Thirst
+    1.391, // 67 Landslide
+    0.813, // 68 Two Coats
+    0.969, // 69 Before the Door
+    0.362, // 70 The Hollow
 ];
 
 /// The six towers the scripted player did best with.
 #[rustfmt::skip]
-pub const ADVISED: [[&str; 6]; 50] = [
+pub const ADVISED: [[&str; 6]; 70] = [
     ["pulse", "mortar", "cryo", "", "", ""],
     ["pulse", "mortar", "cryo", "", "", ""],
     ["pulse", "mortar", "cryo", "flamer", "", ""],
@@ -107,4 +127,24 @@ pub const ADVISED: [[&str; 6]; 50] = [
     ["tesla", "relay", "cryo", "pulse", "railgun", "rockets"],
     ["relay", "dronepad", "cryo", "flak", "pulse", "mortar"],
     ["relay", "dronepad", "rockets", "cryo", "tesla", "pulse"],
+    ["minelayer", "cryo", "relay", "pulse", "mortar", "flamer"],
+    ["minelayer", "cryo", "relay", "pulse", "mortar", "flamer"],
+    ["minelayer", "relay", "cryo", "railgun", "pulse", "mortar"],
+    ["minelayer", "relay", "cryo", "railgun", "pulse", "mortar"],
+    ["railgun", "relay", "cryo", "pulse", "mortar", "flamer"],
+    ["minelayer", "cryo", "relay", "pulse", "mortar", "flamer"],
+    ["minelayer", "railgun", "cryo", "rockets", "pulse", "mortar"],
+    ["cryo", "relay", "railgun", "pulse", "mortar", "flamer"],
+    ["relay", "cryo", "flak", "railgun", "dronepad", "minelayer"],
+    ["relay", "rockets", "minelayer", "railgun", "cryo", "pulse"],
+    ["railgun", "relay", "minelayer", "cryo", "pulse", "mortar"],
+    ["minelayer", "relay", "cryo", "pulse", "mortar", "flamer"],
+    ["minelayer", "railgun", "relay", "cryo", "pulse", "mortar"],
+    ["railgun", "relay", "rockets", "cryo", "minelayer", "pulse"],
+    ["relay", "minelayer", "cryo", "dronepad", "rockets", "pulse"],
+    ["rockets", "relay", "cryo", "railgun", "pulse", "mortar"],
+    ["railgun", "relay", "cryo", "minelayer", "pulse", "mortar"],
+    ["relay", "pulse", "flamer", "flak", "cryo", "minelayer"],
+    ["railgun", "relay", "cryo", "rockets", "minelayer", "pulse"],
+    ["rockets", "relay", "cryo", "railgun", "tesla", "flamer"],
 ];

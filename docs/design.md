@@ -81,7 +81,17 @@ You start with three towers and win the others along the campaign. Six go along 
 | **Magmite** | Immune to fire, resists poison, has armour |
 | **The Burrower** | Boss. Dives, and can't be hit below ground |
 | **The Queen** | Boss. Flies, and drops spores all the way |
-| **The Titan** | Last boss. Its stamps knock out the towers near it |
+| **The Titan** | Boss. Its stamps knock out the towers near it |
+| **Husk** | Dead already: gets up again once, unless fire or a blast finishes it |
+| **Shard** | A splinter that runs: fast, and never alone |
+| **Geode** | Hard shell, and five shards inside |
+| **Warden** | Shields all others near it every few seconds; fire and poison pass through |
+| **Siphon** | Flies to the towers and stops the nearest one for two seconds |
+| **The Hollowed** | Boss. A dead titan; sheds shards with every quarter of its health |
+| **The Hollow** | Last boss. Closes up again and again, hardly to be hurt then, and calls husks |
+
+The last seven are the *hollow ones*, chalk and rose where the others are dark and orange. They come
+from the sixth sector on.
 
 Armour comes off every solid shot and half of it off a blast; energy, fire and poison ignore it.
 
@@ -98,14 +108,23 @@ You can build while paused, and play at one, two or three times the speed.
 
 ## The campaign
 
-Fifty levels in five sectors of ten, on fifteen maps, three to a sector: the Violet Canyons, the
-Ice Shelf, the Poison Marsh, the Ember Fields and the Hive. Nearly every level brings something
+Seventy levels in seven sectors of ten, on twenty-one maps, three to a sector: the Violet Canyons,
+the Ice Shelf, the Poison Marsh, the Ember Fields, the Hive, the Glass Desert and the Root. Nearly every level brings something
 new or puts a known thing in a new place, and says so in one line before it begins. Every tenth is
 a boss.
 
 A level that was won can be played **endless**: it begins the same, but the waves go on, the kinds
-it didn't have join in, bosses take turns, and each wave beyond the level's own is 10% tougher than
+it didn't have join in (the hollow ones only from the sixth sector on), bosses take turns, and each wave beyond the level's own is 10% tougher than
 the growth of the level alone would make it. The most waves held are kept for each level.
+
+The **story** is told in short talks before some of the levels, typed out line by line and skipped with
+one touch. The captain, the engineer and the biologist speak from the ship, where four thousand people
+sleep on batteries; Tally is the station's computer; later the Hive itself speaks, and what lies below
+it. In short: ember is what the creatures' dead remember, laid down in layers as a lid over a thing
+that once ate its sun. We burnt the lid. From the sixth sector on people and Hive fight side by side.
+The *archive* keeps every talk that was heard, and what the biologist found out about each creature,
+the second half of it only after enough of a kind were killed. All texts are in
+`crates/game/src/story.rs`.
 
 **Powers** are what the player does with their own hand, each with a time to charge: the *orbital
 lance* (level 3), the *stasis field* (8), the *ember surge* (14) and the *aegis* round the reactor
@@ -132,7 +151,7 @@ It is measured, not guessed:
   a part of that: 45% in the first, rising to over 80% in the last.
 - A careless player that builds anything anywhere should win the first levels mostly, and the later
   ones hardly ever.
-- A test plays all fifty levels with the scripted player and no research, and fails if one is lost.
+- A test plays all seventy levels with the scripted player and no research, and fails if one is lost.
 
 ## Touch
 
@@ -150,7 +169,7 @@ The petals are larger than the hexes, so that a thumb can hit them, and always s
 ## The look
 
 3D seen from a fixed, tilted camera. Dark rock, in the colour of its sector. Cyan for everything of yours, orange
-for everything hostile, so a glance tells you what is a threat.
+for everything hostile, rose for the hollow ones, so a glance tells you what is a threat.
 
 Towers and creatures are modelled by scripts in `tools/models`, run in Blender without a window.
 Each writes a glTF file for the game and pictures to judge it by.
@@ -168,7 +187,11 @@ Each writes a glTF file for the game and pictures to judge it by.
 - `crates/game`: what you see and touch, with Bevy.
 - All that glows, burns or hovers is drawn into two meshes made anew each frame
   (`crates/game/src/canvas.rs`): however much happens, that is two things to draw.
-- Sounds, music, icons and interface pictures come from scripts in `tools`, like the models.
+- Sounds, music, icons and interface pictures come from scripts in `tools`, like the models. What
+  hits, breaks or screams is layered from CC0 recordings (`tools/samples`) and tones; the six pieces of
+  music are computed, share one tune, and change with the sector and with bosses. What is heard often
+  exists in up to five versions, and all are brought to the same loudness; how loud each is among the
+  others stands in `crates/game/src/sound.rs`.
 - On Android, meshes are prepared without compute shaders (`crates/game/src/device.rs`): the driver
   of the Mali chips in Pixel phones is known to crash on one of those the engine compiles.
 - After a crash, `MainActivity` shows what Android recorded about it before it starts the game.

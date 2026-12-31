@@ -14,6 +14,7 @@ use crate::hud::{self, Hud, traits, wide};
 use crate::models::Models;
 use crate::save::Progress;
 use crate::sound::Sounds;
+use crate::story;
 use crate::ui::*;
 use crate::workshop::{self, Bench};
 
@@ -24,6 +25,12 @@ pub struct Nav {
     pub level: usize,
     bench: Bench,
     detail: Option<Detail>,
+    /// The talk that is shown, how far it has got, and where it leads.
+    note: usize,
+    line: usize,
+    after: Screen,
+    /// Whether the archive shows the talks, or else the creatures.
+    talks: bool,
     /// Drawn anew when set.
     pub dirty: bool,
     drawn: Option<Screen>,
@@ -47,6 +54,10 @@ impl Default for Nav {
             level: 0,
             bench: Bench::Towers,
             detail: None,
+            note: 0,
+            line: 0,
+            after: Screen::Menu,
+            talks: true,
             dirty: true,
             drawn: None,
             top: false,
@@ -70,6 +81,8 @@ pub fn sector_colour(sector: usize) -> Color {
         Color::srgb(0.56, 0.95, 0.42),
         Color::srgb(1.0, 0.55, 0.26),
         Color::srgb(1.0, 0.42, 0.68),
+        Color::srgb(0.90, 0.84, 1.0),
+        Color::srgb(1.0, 0.80, 0.42),
     ][sector]
 }
 
@@ -100,7 +113,7 @@ fn loaded(
 
 /// Something to look at behind the menu.
 fn demo(n: usize) -> Begin {
-    let level = demo_level([6, 23, 12, 33, 44][n % 5]);
+    let level = demo_level([6, 23, 12, 33, 44, 52, 64][n % 7]);
     let loadout = ADVISED[level].iter().filter_map(|id| Tower::from_id(id)).collect();
     Begin { level, loadout, demo: true, endless: false }
 }
@@ -116,6 +129,14 @@ fn fill_loadout(progress: &mut Progress, level: usize, anew: bool) {
     }
     six.sort_by_key(|t| *t as usize);
     progress.loadout = six;
+}
+
+/// To the briefing of a level, by way of what is said before it if that wasn't heard yet.
+fn towards(nav: &mut Nav, progress: &Progress) {
+    nav.screen = Screen::Briefing;
+    if let Some(note) = story::before(nav.level).filter(|n| !progress.heard.contains(n)) {
+        (nav.screen, nav.note, nav.line, nav.after) = (Screen::Story, note, 0, Screen::Briefing);
+    }
 }
 
 fn act(
@@ -145,7 +166,8 @@ fn act(
                 exit.write(AppExit::Success);
                 None
             }
-            Screen::Levels | Screen::Settings | Screen::Workshop | Screen::Codex => Some(Act::Go(Screen::Menu)),
+            Screen::Levels | Screen::Settings | Screen::Workshop | Screen::Archive => Some(Act::Go(Screen::Menu)),
+            Screen::Story => Some(Act::Skip),
             Screen::Briefing => Some(Act::Go(Screen::Levels)),
             Screen::Battle => Some(if battle.as_ref().is_some_and(|b| b.over > 0.0) { Act::Leave } else { Act::Pause }),
         };
@@ -163,13 +185,13 @@ fn act(
                 nav.level = progress.won().min(LEVELS.len() - 1);
                 nav.sector = Level::sector(nav.level);
                 fill_loadout(&mut progress, nav.level, false);
-                nav.screen = Screen::Briefing;
+                towards(&mut nav, &progress);
             }
             Act::Sector(n) => nav.sector = n,
             Act::Level(n) if progress.open(n) => {
                 nav.level = n;
                 fill_loadout(&mut progress, n, false);
-                nav.screen = Screen::Briefing;
+                towards(&mut nav, &progress);
             }
             Act::Level(_) => sounds.play("refuse"),
             Act::Pick(t) => {
@@ -266,11 +288,29 @@ fn act(
                     });
                 }
             }
+            Act::Hear | Act::Skip => {
+                nav.line += 1;
+                if act == Act::Skip || nav.line >= story::NOTES[nav.note].lines.len() {
+                    progress.heard.insert(nav.note);
+                    progress.save();
+                    nav.screen = nav.after;
+                }
+            }
+            Act::Replay(note) => (nav.screen, nav.note, nav.line, nav.after) = (Screen::Story, note, 0, Screen::Archive),
+            Act::Shelf(talks) => {
+                nav.talks = talks;
+                nav.top = true;
+            }
+            Act::Next if nav.level + 1 == LEVELS.len() => {
+                let note = story::before(LEVELS.len()).unwrap_or(0);
+                (nav.screen, nav.note, nav.line, nav.after) = (Screen::Story, note, 0, Screen::Menu);
+                commands.insert_resource(demo(nav.sector));
+            }
             Act::Next => {
                 nav.level = (nav.level + 1).min(LEVELS.len() - 1);
                 nav.sector = Level::sector(nav.level);
                 fill_loadout(&mut progress, nav.level, false);
-                nav.screen = Screen::Briefing;
+                towards(&mut nav, &progress);
                 commands.insert_resource(demo(nav.sector));
             }
             Act::Leave => {
@@ -286,9 +326,11 @@ fn tune(nav: Res<Nav>, battle: Option<Res<Battle>>, mut sounds: ResMut<Sounds>) 
     sounds.music = match (nav.screen, battle) {
         (Screen::Loading, _) => "",
         (Screen::Battle, Some(b)) if b.demo.is_none() => {
-            let boss = b.sim.creatures.iter().any(|c| c.spec().boss);
-            if boss {
-                "boss_music"
+            let boss = b.sim.creatures.iter().find(|c| c.spec().boss);
+            if let Some(boss) = boss {
+                if boss.kind == game3_sim::kinds::Enemy::Hollow { "finale" } else { "boss_music" }
+            } else if b.sector() >= game3_sim::levels::DEEP {
+                "cold"
             } else if b.sector() % 2 == 0 {
                 "field"
             } else {
@@ -332,7 +374,7 @@ fn draw(
     let veil = match nav.screen {
         Screen::Menu => Color::srgba(0.02, 0.015, 0.05, 0.18),
         Screen::Loading => NIGHT,
-        _ => Color::srgba(0.025, 0.02, 0.06, 0.86),
+        _ => Color::srgba(0.025, 0.02, 0.06, 0.93),
     };
     commands.spawn((Root, whole, BackgroundColor(veil))).with_children(|root| {
         let page = Node {
@@ -348,7 +390,8 @@ fn draw(
             Screen::Levels => levels(p, &art, &progress, &nav),
             Screen::Briefing => briefing(p, &art, &progress, &nav, at),
             Screen::Workshop => workshop::draw(p, &art, &progress, nav.bench, at),
-            Screen::Codex => codex(p, &art, &progress, at),
+            Screen::Archive => archive(p, &art, &progress, nav.talks, at),
+            Screen::Story => story::draw(p, &art, nav.note, nav.line),
             Screen::Settings => settings(p, &art, &progress, at),
             Screen::Battle => {}
         });
@@ -426,7 +469,7 @@ fn menu(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress) {
         for (screen, icon, text, news) in [
             (Screen::Levels, "map", "Sectors", false),
             (Screen::Workshop, "wrench", "Workshop", progress.can_buy()),
-            (Screen::Codex, "book", "Codex", false),
+            (Screen::Archive, "book", "Archive", false),
             (Screen::Settings, "gear", "Settings", false),
         ] {
             let node = Node { height: px(84), flex_grow: 1.0, flex_basis: px(0), ..column(5.0) };
@@ -462,7 +505,7 @@ fn levels(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, nav: &Na
                 .insert(BorderColor::all(if here { colour } else { EDGE }))
                 .with_children(|b| {
                     if open {
-                        b.spawn(art.strong(["I", "II", "III", "IV", "V"][s], 19.0, colour));
+                        b.spawn(art.strong(["I", "II", "III", "IV", "V", "VI", "VII"][s], 19.0, colour));
                     } else {
                         b.spawn(art.picture("lock", 18.0, FAINT));
                     }
@@ -662,8 +705,32 @@ fn map(p: &mut ChildSpawnerCommands, which: usize, sector: usize) {
     });
 }
 
-fn codex(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Vec2) {
-    title(p, art, Screen::Menu, "CODEX", vec![]);
+fn archive(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, talks: bool, at: Vec2) {
+    title(p, art, Screen::Menu, "ARCHIVE", vec![]);
+    tabs(p, art, [(Act::Shelf(true), "STORY", talks), (Act::Shelf(false), "CREATURES", !talks)]);
+    if talks {
+        list(p, at, 8.0).with_children(|l| {
+            let mut order: Vec<usize> = (0..story::NOTES.len()).filter(|n| story::known(*n, progress)).collect();
+            order.sort_by_key(|n| story::NOTES[*n].before);
+            if order.is_empty() {
+                l.spawn(art.text("What is said over the radio is kept here.", 16.0, DIM));
+            }
+            for n in order {
+                let note = &story::NOTES[n];
+                let node = fixed(Node { height: px(54), padding: UiRect::horizontal(px(16)), ..row(12.0) });
+                l.spawn(button(Act::Replay(n), Kind::Plain, node)).with_children(|b| {
+                    let (mark, colour) = match note.before {
+                        0 => ("-".into(), DIM),
+                        b if b <= LEVELS.len() => (b.to_string(), sector_colour(Level::sector(b - 1))),
+                        _ => ("*".into(), GOLD),
+                    };
+                    b.spawn((art.strong(mark, 17.0, colour), Node { width: px(26), ..default() }));
+                    b.spawn(art.strong(note.title, 18.0, INK));
+                });
+            }
+        });
+        return;
+    }
     list(p, at, 0.0).with_children(|l| {
         let grid = fixed(Node { flex_wrap: FlexWrap::Wrap, row_gap: px(10), justify_content: JustifyContent::Center, ..row(10.0) });
         l.spawn((grid, Pickable::IGNORE)).with_children(|g| {
@@ -700,6 +767,8 @@ fn detail(root: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, what:
 
 fn creature(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, e: Enemy) {
     let s = e.spec();
+    let killed = progress.kills(e);
+    let (seen, found) = story::lore(e);
     p.spawn((row(12.0), Pickable::IGNORE)).with_children(|r| {
         r.spawn(art.portrait(s.id, 116.0, Color::WHITE));
         r.spawn((Node { flex_grow: 1.0, flex_basis: px(0), ..column(4.0) }, Pickable::IGNORE)).with_children(|c| {
@@ -712,7 +781,7 @@ fn creature(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, e: Ene
         ("Speed", format!("{:.1} hexes/s", s.speed)),
         ("Ember", s.ember.to_string()),
         ("Costs the reactor", s.bite.to_string()),
-        ("Killed by you", progress.kills(e).to_string()),
+        ("Killed by you", killed.to_string()),
     ] {
         p.spawn((Node { justify_content: JustifyContent::SpaceBetween, ..row(8.0) }, Pickable::IGNORE)).with_children(|r| {
             r.spawn(art.text(name, 15.0, DIM));
@@ -725,6 +794,16 @@ fn creature(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, e: Ene
             r.spawn((node, BorderColor::all(colour), Pickable::IGNORE)).with_children(|c| {
                 c.spawn(art.text(text, 14.0, colour));
             });
+        }
+    });
+    let node = Node { padding: UiRect::top(px(6)), border: UiRect::top(px(1)), ..column(5.0) };
+    p.spawn((node, BorderColor::all(EDGE), Pickable::IGNORE)).with_children(|c| {
+        c.spawn(art.strong("DR. NWOSU'S NOTES", 13.0, GOOD));
+        c.spawn(art.text(seen, 15.0, INK));
+        if killed >= story::enough(e) {
+            c.spawn(art.text(found, 15.0, INK));
+        } else {
+            c.spawn(art.text(format!("More when {} of them are dead ({killed} so far).", story::enough(e)), 14.0, FAINT));
         }
     });
 }

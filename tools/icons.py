@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 wanted = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
 OUT = ROOT / "assets/icons"
 OUT.mkdir(exist_ok=True)
-SKIP = {"mine", "rocket", "nest", "drone"}
+SKIP = {"mine", "rocket", "nest", "rift", "drone"}
 
 for path in sorted((ROOT / "assets/models").glob("*.glb")):
     if path.stem in SKIP or (wanted and path.stem not in wanted):
