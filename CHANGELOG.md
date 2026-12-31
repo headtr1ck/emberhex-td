@@ -17,8 +17,8 @@ that of its release.
   where it was, and the notes that call a wave are in tune with it.
 - **The lance from the sky never hits twice the same way:** its fireball rises as a mushroom, shoots up as a
   column, runs over the ground, goes off blow by blow, or bursts into jets and burning lumps.
-- **Every pulse gun and every flak fires in its own way.** Slugs of plasma that really fly, one, two, or two
-  and a heavy one; the dashes of a gatling, coals that smoke, arrows from three sides, a jet that sways and
+- **Every pulse gun and every flak fires in its own way.** An arrow of light, two bolts on one string, or a
+  braided lance; the dashes of a gatling, coals that smoke, arrows from three sides, a jet that sways and
   turns to gold, a saw blade that jumps on and on, molten drops, small kegs with a burning fuse, and serpents
   that bite. The flak bursts in black puffs and glitter, throws splinters or a net, or walks up to those on
   the ground. Who dies burning by a Powder Keg goes up like one.
@@ -42,12 +42,21 @@ that of its release.
 - **The first bombs have a character of their own, too.** A new mortar throws iron balls with a burning fuse,
   later shells that wind two threads round each other, and heavy ones that leave rings in the air and a mushroom
   of smoke. Clusters whirl and crack like fireworks, and Sleepers come down on small parachutes.
-- **The pulse gun has a pulse.** Its beads of light push a bow before them and ring twice where they strike.
-  Powder kegs burst when they hit.
+- **The first pulse guns are no longer all alike.** Level 1 shoots an arrow with a wake. Level 2 fires its pods by
+  turns, and the two bolts of a pod whirl round each other on a string that wraps whoever it hits. At level 3 a charge
+  runs along all six barrels, meets in one point before them and leaves as a lance. What they hit splashes on in the
+  direction of the shot. Powder kegs come out of the middle of the bell, end first, and burst when they hit.
 
 ### Changed
 
-- Drones shoot from their guns, each level in its own way, and their bombs burst in a green ring.
+- Drones shoot from their guns, each level in its own way, and their bombs burst in a green ring. They keep some
+  distance and point their nose at whoever they shoot at, are thrown back a little, and a swarm stings by turns from
+  the left and the right.
+- **Mines are launched, not dropped.** The ramp kicks up, fire comes out at its sides, and the mine goes up in an arc
+  with its shadow below. Heavy ones go highest and come down hard: the ground jumps, and only then they are armed.
+- Rockets and bombs fly straight out of their tube before they turn, and flames stay behind what stands before them.
+  A Firestorm draws ribbons of gold; Hellfire comes in red with black smoke and raises a pillar and a ring of fire. The
+  Siege shell drags a long glowing tail, and the Earthshaker shakes the ground under itself, too.
 - Shock mines burst in violet lightning that runs round them, and the ground freezes where a cryo mine lands.
 - The rockets of a Salvo fan out, each along its tube to its own target.
 - **Shots hold together from the muzzle to whoever they hit.** Flames hang on their nozzle and swing after it, both
