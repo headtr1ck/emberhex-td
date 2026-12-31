@@ -53,8 +53,8 @@ def asked(what):
 
 STUFF = {
     # name: colour, its other tone, worn edges, metallic, roughness, grain, relief
-    "wall": ((0.105, 0.120, 0.155), (0.062, 0.074, 0.100), (0.30, 0.30, 0.30), 0.35, 0.50, 5, 0.12),
-    "rib": ((0.060, 0.070, 0.095), (0.034, 0.041, 0.058), (0.26, 0.25, 0.24), 0.5, 0.45, 9, 0.12),
+    "wall": ((0.100, 0.115, 0.150), (0.078, 0.091, 0.120), (0.30, 0.30, 0.30), 0.35, 0.50, 5, 0.12),
+    "rib": ((0.058, 0.068, 0.092), (0.042, 0.050, 0.070), (0.26, 0.25, 0.24), 0.5, 0.45, 9, 0.12),
     "orange": ((0.80, 0.22, 0.022), (0.55, 0.13, 0.014), (0.34, 0.30, 0.27), 0.1, 0.42, 8, 0.10),
     "cream": ((0.55, 0.50, 0.40), (0.42, 0.37, 0.28), (0.20, 0.17, 0.14), 0.0, 0.38, 9, 0.05),
     "steel": ((0.42, 0.42, 0.43), (0.33, 0.33, 0.35), (0.72, 0.71, 0.68), 0.95, 0.34, 16, 0.05),
@@ -76,7 +76,7 @@ STUFF = {
     "skin": ((0.30, 0.30, 0.31), (0.28, 0.28, 0.29), None, 0.0, 0.7, 3, 0),
 }
 GLOWS = {  # colour and strength
-    "lampy": ((1.0, 0.62, 0.16), 5),
+    "lampy": ((1.0, 0.55, 0.12), 2.4),
     "tube": ((1.0, 0.72, 0.42), 9),
     "cyan": ((0.10, 0.75, 1.0), 2.6),
     "pale": ((0.45, 0.80, 1.0), 5),
@@ -569,7 +569,7 @@ def outside():
         links.new(mix.outputs[0], nodes["Material Output"].inputs[0])
         if shine:
             shader.inputs["Emission Color"].default_value = (*shine, 1)
-            shader.inputs["Emission Strength"].default_value = 5
+            shader.inputs["Emission Strength"].default_value = 1.5
         return m
 
     stone = [ground("stone", (0.080, 0.050, 0.105)), ground("stone", (0.055, 0.034, 0.075)), ground("ember", (0.02, 0.01, 0.01), (1.0, 0.22, 0.02))]
@@ -594,20 +594,27 @@ def outside():
             x, y = (i + (j % 2) / 2) * 2.0, 8 + j * 1.74
             if abs(x) > 8 + y * 0.62:
                 continue
-            path = math.sin(y * 0.055) * 9 - 3
+            path = math.sin(y * 0.055) * 9 - 0.5
             off = abs(x - path)
             high = min(1, max(0, (off - 5) / 9))
             h = -15.5 + high * (6.5 + 5.0 * hills(Vector((x * 0.05, y * 0.05, 3)))) + 1.6 * hills(Vector((x * 0.21, y * 0.21, 0))) + luck.random() * 0.9
             if high > 0.9 and hills(Vector((x * 0.09, y * 0.09, 9))) > 0.30:
                 h += 4 + 9 * (hills(Vector((x * 0.09, y * 0.09, 9))) - 0.30) * 3
-            glows = high < 0.75 and luck.random() < 0.055
+            glows = high < 0.75 and luck.random() < 0.075
             column(x, y, h - (0.5 if glows else 0), 1.13, stone[2] if glows else luck.choice(stone[:2]))
             if glows and y < 90:
                 lit.append((x, y, h + 1.2))
-    for x, y, h, r_ in ((-19, 62, 15, 5.2), (-30, 78, 10, 7), (5.4, 60, 14.5, 4.4), (10.5, 66, 6, 4.0), (22, 72, 13, 5.5), (-3.5, 105, 9, 6), (31, 95, 17, 8), (-7, 120, 7, 8), (-52, 110, 18, 9), (-10.5, 44, 1.5, 3.0), (22, 45, 3, 4.0)):  # towers of rock
-        for k in range(14):
-            a, far = luck.random() * math.tau, r_ * math.sqrt(luck.random())
-            column(x + far * math.cos(a), y + far * math.sin(a), h * (1 - 0.75 * (far / r_) ** 1.3) - 6 * (far / r_) + luck.random() * 1.6, 1.4 + 0.05 * r_, luck.choice(stone[:2]), 0.86)
+    for x, y, h, r_ in ((-19, 62, 15, 5.2), (-30, 78, 10, 7), (10.4, 60, 12.5, 4.4), (15.5, 66, 6, 4.0), (22, 72, 13, 5.5), (-3.5, 105, 9, 6), (31, 95, 17, 8), (-7, 120, 7, 8), (-52, 110, 18, 9), (-10.5, 44, -3, 3.6), (22, 45, 0, 5.0), (13, 118, 12, 7), (47, 120, 16, 9)):  # towers of rock
+        size = 0.62 + 0.10 * r_
+        n = int(r_ / size) + 1
+        lean = luck.uniform(-0.5, 0.5)
+        for j in range(-n, n + 1):
+            for i in range(-n, n + 1):
+                dx, dy = (i + (j % 2) / 2) * size * 1.73, j * size * 1.5
+                far = math.hypot(dx * 0.85 - lean * r_ * 0.4, dy) / (r_ * 1.25)
+                if far < 1:  # steep at the top, a skirt of rubble at the foot
+                    fall = min(1, far * (1.0 + 0.5 * hills(Vector((dx * 0.35, dy * 0.35, x)))))
+                    column(x + dx, y + dy, -13 + (h + 13) * (1 - fall) ** 1.55 + luck.uniform(-0.9, 0.9), size, luck.choice(stone[:2]), 0.95)
     for p in lit[:90]:
         data = bpy.data.lights.new("ember", "POINT")
         data.energy, data.color, data.shadow_soft_size = 260, (1.0, 0.25, 0.04), 0.5
@@ -655,7 +662,7 @@ def outside():
     nodes["Background"].inputs[1].default_value = 0.85
     camera = bpy.data.objects.new("c", bpy.data.cameras.new("c"))
     camera.data.sensor_fit, camera.data.angle = "HORIZONTAL", math.radians(52)
-    camera.rotation_euler = (math.radians(90 + 3.5), 0, 0)
+    camera.rotation_euler = (math.radians(90 - 7), 0, 0)
     scene.collection.objects.link(camera)
     scene.camera = camera
     scene.render.engine = "CYCLES"
@@ -763,9 +770,9 @@ def hall():
         a, b = Vector((xa, y - 0.215, za)), Vector((xb, y - 0.215, zb))
         n = Vector((-(b - a).z, 0, (b - a).x)).normalized() * 0.085
         beam_(a.lerp(b, 0.12) + n, a.lerp(b, 0.88) + n, 0.035, "tube", 0.03)
-    for x, z in ((g0 + 1.6, top + 0.44), ((g0 + g1) / 2, top + 0.44), (g1 - 1.3, top + 0.44)):
-        crate((0.95, 0.16, 0.17), (x, y - 0.16, z), "iron")
-        crate((0.85, 0.05, 0.09), (x, y - 0.25, z), "lampy")
+    for x, z in ((g0 + 1.6, top + 0.12), ((g0 + g1) / 2, top + 0.12), (g1 - 1.4, top + 0.12)):
+        crate((0.95, 0.16, 0.17), (x, y - 0.26, z), "iron")
+        crate((0.85, 0.05, 0.09), (x, y - 0.35, z), "lampy")
     # the sill, with stripes, and a low wall outside
     crate((g1 - g0 + 0.8, 0.8, 0.12), ((g0 + g1) / 2, y + 0.35, 0.02), "iron", piece=2)
     for i in range(18):
@@ -1088,7 +1095,7 @@ def workbench():
     crate((2.1, 0.05, 0.62), (xm, y + 0.02, 1.27), "rib")
     crate((2.0, 0.02, 0.52), (xm, y - 0.012, 1.27), "wall")
     for x in (x0 + 0.03, x1 - 0.03):
-        crate((0.06, 0.09, 0.70), (x, y + 0.02, 1.27), "orange")
+        crate((0.06, 0.09, 0.66), (x, y + 0.02, 1.26), "rib")
     f = y - 0.035
     for i in range(3):
         wrench(at(x1 - 0.13 - 0.085 * i, f, 1.30 - 0.012 * i) @ turn(y=2 * i - 2), 0.15 + 0.018 * i)
@@ -1220,7 +1227,7 @@ def lights():
         for x in (LEFT + 5.0, LEFT + 9.0):
             light("AREA", (x, y, ROOF + 0.40), (x, y, 0), 330 * k, cool, 1.7, 2.9)
     # dusk through the gate
-    light("AREA", (-3.1, 16.9, 2.6), (-1.5, 7.0, 1.2), 520, dusk, 4.6, 3.8)
+    light("AREA", (-3.1, 16.9, 2.6), (-1.2, 7.0, 0.0), 430, dusk, 4.6, 3.8)
     light("AREA", (-3.1, 16.7, 0.6), (-2.5, 10.0, 1.5), 170, (1.0, 0.36, 0.34), 4.6, 0.8)
     # warm lamps: on the platform, on the wall, on the tower that hangs, on the bench
     light("SPOT", (3.6, 3.6, 4.9), (PLACE.x, PLACE.y, 1.0), 800, warm, 0.12, 62)
@@ -1497,8 +1504,8 @@ def air():
     painted("haze", [disc((g, BACK - 0.35, 1.7), 5.0, dusk, 0.13, eye, 28, 1.3, 0.75), disc((1.9, 13.6, 2.4), 4.2, (0.030, 0.075, 0.190), 0.62, eye, 28, 0.9)])
     painted("shafts", [beam((x, y, ROOF + 0.25), (x - 0.9, y - 0.5, 0.6), 0.85, 1.25, cool, k, eye) for x, y, k in ((LEFT + 9.0, 12.8, 0.08), (LEFT + 5.0, 10.4, 0.13), (LEFT + 5.0, 9.3, 0.08))])
     halos = [disc((FAN[0], BACK - 0.6, FAN[1]), 1.25, ember, 0.20, eye), disc((-2.10, 10.4, 2.75), 0.95, (0.70, 0.28, 1.0), 0.16, eye)]
-    for x in (GATE[0] + 1.6, g, GATE[1] - 1.3):
-        halos.append(disc((x, BACK - 0.7, GATE[2] + 0.44), 0.62, warm, 0.30, eye, 16, 2.0, 0.5))
+    for x in (GATE[0] + 1.6, g, GATE[1] - 1.4):
+        halos.append(disc((x, BACK - 0.42, GATE[2] + 0.12), 0.70, warm, 0.24, eye, 16, 2.2, 0.45))
     for x in (0.62, 2.88, 4.2):
         halos.append(disc((x, BACK - 0.6, 3.55), 0.50, warm, 0.24, eye, 16, 2.2))
     for a in (0.7, 2.0, 3.4, 4.6, 5.6):
@@ -1888,8 +1895,8 @@ def animate(moving):
 
 LAMPS = (  # for him, then the tower from the front and from behind, and an edge of violet on him: where, colour, watts
     ((0.95, -1.75, 2.30), (1.0, 0.78, 0.56), 95),
-    ((3.10, 3.70, 4.00), (1.0, 0.76, 0.50), 950),
-    ((-0.90, 8.60, 4.20), (0.42, 0.50, 1.0), 800),
+    ((2.90, 2.90, 3.90), (1.0, 0.77, 0.52), 1350),
+    ((-0.90, 8.60, 4.20), (0.42, 0.48, 1.0), 1100),
     ((-1.00, 0.85, 1.85), (0.72, 0.42, 1.0), 20),
 )
 
@@ -2025,7 +2032,7 @@ def main():
     if asked("draft"):
         draft()
         return
-    rooms, moving = bake(64 if asked("quick") else 128 if asked("half") else 400)
+    rooms, moving = bake(64 if asked("quick") else 128 if asked("half") else 192)
     moving.update(air())
     animate(moving)
     points(tips)

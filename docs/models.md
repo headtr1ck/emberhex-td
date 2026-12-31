@@ -160,3 +160,20 @@ Also where they come from, still things, baked, up to 8,000 triangles:
 - `nest`, the mound of the Hive, stands on its three hexes at 1.75 times its size.
 
 The `reactor` stands on three hexes as well: its origin is the one in front, the two others are at -y.
+
+## The tech lab
+
+`room_tech.glb`, made by `tools/models/room_tech.py` in metres, is the hangar in which Reyes works. All its light is baked
+into three pictures on materials without lighting; the game shows them as they are, without tone mapping. Everything in it
+is made by the script, and the towers that stand and hang about come from their own files: run it again when those have
+changed. `-- quick` bakes small in a minute or two, `-- look` only takes pictures of the finished file (`target/scratch/tech`).
+
+| Name | What it is |
+|---|---|
+| `camera`, `camera_near` | Where the camera is, looking along its -z in the file; vertical field of view 45 degrees |
+| `stand` | Where he stands, a little turned towards the platform |
+| `bench` | The middle of the platform, with the scale of the tower on it |
+| `fx_0`, `fx_1` | The tips of the two robot arms, when they rest |
+| `lamp_0` … `lamp_3` | Lights (`r g b`, `power` in watts): for him, for the tower from the front, for it from behind, and an edge of violet on him that can be left out |
+
+The animation `room` repeats after 12 s: the fan, the arms and their welding, the tower on its hook, the drawings of light, dust.
