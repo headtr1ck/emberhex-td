@@ -555,7 +555,12 @@ pub fn draw(p: &mut ChildSpawnerCommands, art: &Art, voice: &Voice, note: usize,
                 ))
                 .with_children(|f| {
                     if !again {
-                        f.spawn(art.picture(icon, 38.0, colour.with_alpha(if now { 1.0 } else { 0.5 })));
+                        // whoever has a face is seen as they are, the others have a sign
+                        let face = !matches!(who, Hive | Hollow);
+                        let (size, colour) = if face { (52.0, Color::WHITE) } else { (38.0, colour) };
+                        let whole =
+                            Node { width: px(size), height: px(size), border_radius: cut(if face { 11.0 } else { 0.0 }), ..default() };
+                        f.spawn(art.picture(icon, size, colour.with_alpha(if now { 1.0 } else { 0.5 }))).insert(whole);
                     }
                 });
                 r.spawn((Node { flex_grow: 1.0, flex_basis: px(0), ..column(1.0) }, Pickable::IGNORE)).with_children(|c| {
