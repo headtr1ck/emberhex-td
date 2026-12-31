@@ -17,7 +17,8 @@ use bevy::world_serialization::WorldInstanceReady;
 use game3_sim::kinds::{Enemy, LAST, Tower};
 use game3_sim::powers::Power;
 
-use crate::effects::{Effects, rgb};
+use crate::canvas::Look;
+use crate::effects::{Bit, Effects, rgb};
 use crate::models::Models;
 use crate::story::{Voice, Who};
 use crate::ui::NIGHT;
@@ -431,8 +432,11 @@ fn act(
     station.time += dt;
     let cheer = std::mem::take(&mut station.cheer);
     if cheer && let Some(set) = sets.iter().find(|s| s.who == show.who.seen()) {
-        for at in ["fx_0", "fx_1"].iter().filter_map(|p| places.get(*set.points.get(*p)?).ok()) {
-            weld(&mut fx, at.translation(), show.who);
+        let point = |name: &str| places.get(*set.points.get(name)?).ok().map(GlobalTransform::compute_transform);
+        let bench = point("bench").unwrap_or_default();
+        lift(&mut fx, bench.translation, bench.scale.x, show.who.is().3.to_linear());
+        if show.who == Who::Reyes {
+            ["fx_0", "fx_1"].iter().filter_map(|p| point(p)).for_each(|at| weld(&mut fx, at.translation, bench.scale.x * 0.5));
         }
     }
     let speaks = voice.speaks();
@@ -497,15 +501,34 @@ fn act(
     }
 }
 
-/// What flies when something has been made better: sparks of the welder, light from the table.
-fn weld(fx: &mut Effects, at: Vec3, who: Who) {
-    let colour = match who {
-        Who::Reyes => rgb(3.0, 1.5, 0.4),
-        Who::Nwosu => rgb(0.5, 2.4, 1.6),
-        _ => rgb(0.4, 1.8, 3.0),
-    };
-    for n in 0..4u8 {
-        fx.after(f32::from(n) * 0.17, move |fx| fx.sparks(at, 9, 1.5, colour));
+/// Something has been made better: a ring of light goes up round it, `wide` as it is.
+fn lift(fx: &mut Effects, at: Vec3, wide: f32, colour: LinearRgba) {
+    for n in 0..3u8 {
+        fx.after(f32::from(n) * 0.22, move |fx| {
+            fx.show(1.0, move |canvas, part| {
+                let fade = (part * 8.0).min(1.0) * (1.0 - part);
+                let radius = wide * (0.62 - 0.12 * part);
+                canvas.ring(true, at + Vec3::Y * wide * 1.15 * part, radius, wide * 0.09, colour * (fade * 1.6));
+            });
+        });
+    }
+}
+
+/// And in the workshop the arms weld on it, blow by blow.
+fn weld(fx: &mut Effects, at: Vec3, size: f32) {
+    let hot = rgb(3.4, 1.9, 0.7);
+    for n in 0..6u8 {
+        fx.after(f32::from(n) * 0.13, move |fx| {
+            let turn = fx.between(0.0, TAU);
+            fx.bit(Bit { at, life: 0.12, size: (0.5 * size, 0.3 * size), colour: hot * 1.4, look: Look::Star, turn, ..default() });
+            fx.bit(Bit { at, life: 0.18, size: (0.9 * size, 0.7 * size), colour: hot * 0.35, ..default() });
+            for _ in 0..7 {
+                let speed = (fx.any() + Vec3::Y * 0.4) * 1.9 * size;
+                let life = fx.between(0.35, 0.8);
+                let size = (0.05 * size, 0.015 * size);
+                fx.bit(Bit { at, speed, fall: 5.0, life, size, colour: hot, to: Some(rgb(1.6, 0.3, 0.05)), streak: 0.05, ..default() });
+            }
+        });
     }
 }
 
