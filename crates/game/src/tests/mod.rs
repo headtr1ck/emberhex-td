@@ -6,6 +6,7 @@
 mod archive;
 mod battle;
 mod briefing;
+mod clouds;
 mod corpses;
 mod device;
 mod dress;

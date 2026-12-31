@@ -173,6 +173,12 @@ impl Effects {
         *self = Self { luck: self.luck, ..default() };
     }
 
+    /// How many bits there are now, and how many that draw themselves.
+    #[cfg(test)]
+    pub fn load(&self) -> (usize, usize) {
+        (self.bits.len(), self.shows.len())
+    }
+
     pub fn chance(&mut self) -> f32 {
         self.luck ^= self.luck << 13;
         self.luck ^= self.luck >> 17;

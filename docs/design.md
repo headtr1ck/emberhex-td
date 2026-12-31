@@ -247,6 +247,12 @@ Each writes a glTF file for the game and pictures to judge it by.
 - **Creatures:** at most about 4,000 triangles, since there can be hundreds. One skin on a skeleton,
   with its animations in the file. The finer detail is baked into textures from a detailed version.
 
+**What burns, freezes and boils** has a beginning and an end. A flamethrower builds up from the small flame at its
+mouth and dies back to it; a cryo emitter breathes out every three seconds, and frost grows over the ground behind
+the front of its breath; poison swells at the nozzle before it is shot. Their forms differ in shape and movement
+first and in colour second. A relay stays faint, since it only helps: a rim of light at the foot of whoever is
+better for it, and a spark now and then.
+
 **The dead** are thrown by what killed them, and fall limp. From the moment one
 lies still it is an empty shell, which fades within 45 seconds: it turns grey, then takes the colour
 of the ground, sinks in and breaks up. The next wave sweeps away what is left; after the last wave all

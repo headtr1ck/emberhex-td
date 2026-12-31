@@ -9,6 +9,12 @@ that of its release.
 
 - **New music** for the menu, the deep, the ice and the bosses. After a boss the music of the place goes on
   where it was, and the notes that call a wave are in tune with it.
+- **Fire, frost and poison come alive.** A small flame waits at every flamethrower. The fire builds up from
+  there and dies back again. The dragon breathes, the furnace rolls fire over the ground, wildfire is seen to leap,
+  and the blue flame really is one. Cryo emitters breathe slowly: frost grows over the ground, crystals stand up in
+  it and shatter, and a deep freeze covers everything with ice at once. Poison is wet, drips and boils, and acid,
+  plague and nerve gas each look like themselves. A relay sends calm sparks to its neighbours, which answer when
+  they fire.
 
 ## 0.2.0 - 2026-12-31
 
