@@ -112,12 +112,86 @@ for name, draw in {
 }.items():
     shape(name, draw, 96)
 
-# a soft spot: for sparks, beams and smoke
-n = 64
-y, x = np.mgrid[0:n, 0:n]
-r = np.hypot(x - (n - 1) / 2, y - (n - 1) / 2) / (n / 2)
-soft = np.clip(1 - r, 0, 1) ** 1.6
-Image.fromarray(np.dstack([np.full((n, n, 3), 255, np.uint8), (soft * 255).astype(np.uint8)])).save(OUT / "soft.png")
+
+
+# what effects are drawn with, on one sheet of four by two: see `Look` in crates/game/src/canvas.rs
+def effects():
+    n = 256
+    rng = np.random.default_rng(11)
+    y, x = np.mgrid[0:n, 0:n]
+    x, y = (x - (n - 1) / 2) / (n / 2), (y - (n - 1) / 2) / (n / 2)
+    r, a = np.hypot(x, y), np.arctan2(y, x)
+
+    def noise(*cells):
+        all = np.zeros((n, n))
+        for c in cells:
+            grid = (rng.random((c + 3, c + 3)) * 255).astype(np.uint8)
+            all += np.array(Image.fromarray(grid).resize((n, n), Image.BICUBIC), float) / 255 / c**0.75
+        return (all - all.min()) / (all.max() - all.min())
+
+    def cell(alpha, bright=1.0):
+        # nothing touches the edge, or it would show in the neighbour
+        alpha = np.clip(alpha, 0, 1) * np.clip((1 - np.maximum(abs(x), abs(y))) * 24, 0, 1)
+        bright = np.broadcast_to(np.clip(bright, 0, 1), (n, n))
+        return np.dstack([bright * 255] * 3 + [alpha * 255]).astype(np.uint8)
+
+    def smoothly(low, high, v):
+        t = np.clip((v - low) / (high - low), 0, 1)
+        return t * t * (3 - 2 * t)
+
+    def blurred(v, by):
+        return np.array(Image.fromarray((np.clip(v, 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(by)), float) / 255
+
+    def billow():
+        """A cloud of round lumps that run into each other, lit from above on the left."""
+        high = np.zeros((n, n))
+        for _ in range(22):
+            way, far, big = rng.random() * 2 * math.pi, rng.random() ** 0.6 * 0.50, 0.20 + 0.16 * rng.random()
+            dx, dy = (x - far * math.cos(way)) / big, (y - far * math.sin(way)) / big
+            high += np.exp(-(dx * dx + dy * dy) * 1.6) * 0.34
+        high = blurred(1 - np.exp(-high * 1.5), 3) + (noise(5, 10, 20, 40) - 0.5) * 0.42
+        soft = blurred(high, 4)
+        dy, dx = np.gradient(soft, 2 / n)
+        light = 0.70 + 0.09 * np.clip(-(-0.5 * dx - 0.85 * dy), -3, 3)
+        return cell(smoothly(0.10, 0.95, high) * np.clip((1 - r) * 3, 0, 1), light)
+
+    soft = cell(np.clip(1 - r, 0, 1) ** 1.6)
+    smoke = [billow(), billow()]
+    curl = noise(4, 8, 16, 32)
+    flame = smoothly(0.10, 0.60, (1 - r) * 1.0 + (curl - 0.5) * 0.95) * np.clip((1 - r) * 5, 0, 1)
+    veins = 1 - np.abs(noise(5, 10, 20) - 0.5) * 2
+    fire = cell(flame, 0.42 + 0.42 * smoothly(0.35, 1.0, veins) + 0.45 * np.clip(0.55 - r, 0, 1))
+    ray = np.exp(-np.abs(x) * 26) * np.clip(1 - abs(y), 0, 1) ** 2 + np.exp(-np.abs(y) * 26) * np.clip(1 - abs(x), 0, 1) ** 2
+    star = cell(ray + np.clip(1 - r * 2.6, 0, 1) ** 1.5)
+
+    # a splinter with three faces, each lit its own way
+    image = Image.new("RGBA", (n * 2, n * 2), (255, 255, 255, 0))
+    d = ImageDraw.Draw(image)
+    p = lambda u, v: ((0.5 + u) * n * 2, (0.5 + v) * n * 2)
+    d.polygon([p(-0.10, -0.42), p(0.24, -0.02), p(0.02, 0.06)], fill=(255, 255, 255, 255))
+    d.polygon([p(-0.10, -0.42), p(0.02, 0.06), p(-0.26, 0.14)], fill=(170, 170, 170, 255))
+    d.polygon([p(-0.26, 0.14), p(0.02, 0.06), p(0.06, 0.40)], fill=(80, 80, 80, 255))
+    d.polygon([p(0.02, 0.06), p(0.24, -0.02), p(0.06, 0.40)], fill=(125, 125, 125, 255))
+    shard = np.array(image.resize((n, n), Image.LANCZOS))
+
+    # a splash: a pool with arms, and drops beyond them
+    edge = 0.46 + 0.09 * np.sin(a * 3 + 0.7) + 0.06 * np.sin(a * 5 + 2.0) + 0.05 * np.sin(a * 8 + 4.0)
+    wet = smoothly(0.03, -0.03, r - edge)
+    for _ in range(26):
+        way, far, big = rng.random() * 2 * math.pi, 0.5 + 0.4 * rng.random(), 0.012 + 0.045 * rng.random() ** 2
+        wet = np.maximum(wet, smoothly(0.02, -0.02, np.hypot(x - far * math.cos(way), y - far * math.sin(way)) - big))
+    shine = np.clip(1 - np.hypot(x + 0.16, y + 0.20) / 0.20, 0, 1) ** 0.7 + 0.35 * smoothly(-0.10, -0.02, r - edge)
+    splash = cell(wet, 0.50 + 0.15 * noise(6, 12) + 0.5 * shine)
+
+    # soot: burnt in the middle, thrown outwards in streaks
+    streaks = np.interp(a, np.linspace(-math.pi, math.pi, 73), np.append(s := rng.random(72), s[0]))
+    soot = cell(np.clip(1.15 - r / (0.55 + 0.42 * streaks), 0, 1) ** 0.8 * (0.7 + 0.4 * noise(8, 16, 32)))
+
+    sheet = np.vstack([np.hstack([soft, smoke[0], smoke[1], fire]), np.hstack([star, shard, splash, soot])])
+    Image.fromarray(sheet).save(OUT / "effects.png")
+
+
+effects()
 
 # the night sky behind the menus: stars and a violet haze, drawn once
 rng = np.random.default_rng(5)

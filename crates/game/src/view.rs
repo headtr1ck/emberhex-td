@@ -13,7 +13,7 @@ use game3_sim::sim::{DT, Event, Phase, ShotKind};
 
 use crate::battle::{Advance, Battle};
 use crate::board::{BIOMES, OnField, height, world};
-use crate::canvas::Canvas;
+use crate::canvas::{Canvas, Look};
 use crate::effects::*;
 use crate::models::{Models, stride};
 use crate::save::Progress;
@@ -59,8 +59,69 @@ struct CreatureView {
     yaw: f32,
     deep: f32,
     player: Option<Entity>,
-    dying: Option<f32>,
+    dying: Option<Dying>,
 }
+
+/// How a creature ends.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum End {
+    /// Shot: it falls over.
+    Falls,
+    /// Blown up: what is left of it is thrown away.
+    Thrown,
+    /// Shot through with current until it goes up in light.
+    Shocked,
+    /// Black, and then ash.
+    Burnt,
+    /// Runs into a puddle.
+    Melts,
+    /// Frozen through, and to pieces.
+    Shatters,
+    /// A boss.
+    Huge,
+}
+
+struct Dying {
+    age: f32,
+    end: End,
+    push: Vec3,
+    spin: f32,
+    from: Transform,
+}
+
+impl End {
+    fn of(enemy: Enemy, harm: Harm, cold: bool) -> Self {
+        if enemy.spec().boss {
+            return End::Huge;
+        }
+        match harm {
+            Harm::Fire => End::Burnt,
+            _ if cold => End::Shatters,
+            Harm::Shot => End::Falls,
+            Harm::Blast => End::Thrown,
+            Harm::Energy => End::Shocked,
+            Harm::Toxin => End::Melts,
+        }
+    }
+    /// How long the body is seen, in seconds.
+    fn time(self) -> f32 {
+        match self {
+            End::Falls => 1.5,
+            End::Thrown => 0.75,
+            End::Shocked => 0.5,
+            End::Burnt => 1.3,
+            End::Melts => 1.1,
+            End::Shatters => FROZEN,
+            End::Huge => BOSS_DIES,
+        }
+    }
+}
+
+/// So long it stands there as ice before it breaks.
+const FROZEN: f32 = 0.28;
+
+/// So long a boss takes to die.
+const BOSS_DIES: f32 = 2.2;
 
 /// Its spinning parts turn by themselves, this fast.
 #[derive(Component)]
@@ -347,20 +408,38 @@ fn creatures(
             walk.set_speed(pace.min(5.0) * speed);
         }
     }
-    // the dead fall, lie a moment and sink away; what got through is simply gone
+    // the dead have an end of their own; what got through is simply gone
     for event in &b.events {
-        if let Event::Died { id, enemy, at, .. } = event {
+        if let Event::Died { id, enemy, at, ember, harm, cold, way } = event {
+            let end = End::of(*enemy, *harm, *cold);
+            let body = world(*at, if enemy.spec().flies { HIGH } else { 0.15 });
+            start_of_end(&mut fx, *enemy, end, body);
+            if b.demo.is_none() {
+                fx.ember(body, (*ember / 4).clamp(1, 6));
+            }
             let Some(e) = shown.creatures.remove(id) else { continue };
-            if let Ok((_, mut view, _)) = views.get_mut(e) {
-                view.dying = Some(0.0);
+            if let Ok((_, mut view, place)) = views.get_mut(e) {
+                let side = fx.any();
+                let push = match end {
+                    // thrown back the way it came, more or less
+                    End::Thrown => Vec3::new(side.x * 1.4 - way.x, 2.6 + 1.2 * side.y.abs(), side.z * 1.4 - way.y),
+                    _ => Vec3::ZERO,
+                };
+                view.dying = Some(Dying { age: 0.0, end, push, spin: (side.x + side.z) * 7.0, from: *place });
                 if let (Some(p), Some(moves)) = (view.player, model_of(&models, *enemy).and_then(|m| m.moves.as_ref()))
                     && let Ok(mut player) = players.get_mut(p)
                 {
                     player.stop_all();
-                    player.play(moves.death).set_speed(if enemy.spec().boss { 0.5 } else { 1.2 });
+                    let pace = match end {
+                        End::Huge => 0.6,
+                        End::Thrown => 2.6,
+                        End::Shocked => 0.35,
+                        End::Shatters => 0.0,
+                        _ => 1.2,
+                    };
+                    player.play(moves.death).set_speed(pace);
                 }
             }
-            splash(&mut fx, *enemy, world(*at, 0.0));
         }
     }
     shown.creatures.retain(|id, e| {
@@ -371,66 +450,283 @@ fn creatures(
         there
     });
     for (e, mut view, mut place) in &mut views {
-        let Some(age) = &mut view.dying else { continue };
-        *age += dt * speed.max(1.0);
-        let stay = if view.kind.spec().boss { 2.4 } else { 0.85 };
-        let age = view.dying.unwrap_or(0.0);
-        if age > stay {
-            place.translation.y -= dt * 0.8;
-            place.scale *= 1.0 - (dt * 3.0).min(0.5);
-        }
-        if age > stay + 0.7 {
+        let (id, spec) = (view.id, view.kind.spec());
+        let Some(d) = &mut view.dying else { continue };
+        let step = if b.paused { 0.0 } else { dt * speed.max(1.0) };
+        d.age += step;
+        let (t, size) = (d.age / d.end.time(), spec.size);
+        if t >= 1.0 {
+            if d.end == End::Shatters {
+                shatter(&mut fx, spec.size, place.translation + Vec3::Y * if spec.flies { HIGH } else { 0.15 });
+            }
             commands.entity(e).try_despawn();
+            continue;
+        }
+        let body = place.translation + Vec3::Y * if spec.flies { HIGH } else { 0.12 };
+        let often = |n: f32| n * step;
+        match d.end {
+            End::Falls => {
+                // flyers come down
+                if spec.flies {
+                    let down = (d.age * 2.4).min(1.0);
+                    place.translation.y = d.from.translation.y - (HIGH - 0.1) * down * down;
+                }
+                if t > 0.65 {
+                    let sink = (t - 0.65) / 0.35;
+                    place.translation.y -= step * 0.7;
+                    place.scale = d.from.scale * (1.0 - 0.8 * sink * sink);
+                }
+            }
+            End::Thrown => {
+                d.push.y -= 9.0 * step;
+                place.translation += d.push * step;
+                place.translation.y = place.translation.y.max(-0.05);
+                place.rotate_local_x(d.spin * step);
+                place.rotate_local_z(d.spin * 0.6 * step);
+                place.scale = d.from.scale * (1.0 - t * t * t);
+                if fx.chance() < often(34.0) {
+                    fx.bit(Bit { at: body, life: 0.35, size: (0.13, 0.03), colour: ichor(view.kind) * 1.4, look: Look::Fire, ..default() });
+                }
+            }
+            End::Shocked => {
+                let now = time.elapsed_secs() * 90.0 + id as f32;
+                place.translation = d.from.translation + Vec3::new(now.sin(), 0.0, (now * 1.3).cos()) * 0.03;
+                place.translation.y += 0.22 * t;
+                // it is all there until it goes up
+                place.scale = d.from.scale * (1.0 + 0.10 * (now * 0.7).sin()) * if t > 0.9 { (1.0 - t) * 10.0 } else { 1.0 };
+                if fx.chance() < often(30.0) {
+                    let (from, to) = (fx.any() * size * 0.8, fx.any() * size * 1.1);
+                    fx.bolt(body + from, body + to, 0.035, VIOLET * 3.5, 0.12);
+                }
+                if d.age + dt >= d.end.time() || t > 0.92 && fx.chance() < 0.5 {
+                    fx.bit(Bit { at: body, life: 0.16, size: (size * 1.6, 0.1), colour: VIOLET * 2.6, look: Look::Star, ..default() });
+                    fx.sparks(body, 5, 2.0, VIOLET);
+                }
+            }
+            End::Burnt => {
+                if spec.flies {
+                    let down = (d.age * 2.0).min(1.0);
+                    place.translation.y = d.from.translation.y - (HIGH - 0.1) * down * down;
+                }
+                // it crumbles from the top
+                let gone = ((t - 0.35) / 0.65).clamp(0.0, 1.0);
+                place.scale = d.from.scale * Vec3::new(1.0 - 0.25 * gone, 1.0 - 0.92 * gone, 1.0 - 0.25 * gone);
+                if fx.chance() < often(24.0 * (1.0 - t)) {
+                    let (at, turn) = (body + fx.any() * size * 0.55, fx.chance() * TAU);
+                    let speed = Vec3::Y * 1.7;
+                    let colour = rgb(1.0, 0.30, 0.03) * 2.2;
+                    fx.bit(Bit {
+                        at,
+                        speed,
+                        life: 0.42,
+                        size: (0.20, 0.06),
+                        colour,
+                        to: Some(rgb(0.7, 0.06, 0.01)),
+                        look: Look::Fire,
+                        turn,
+                        spin: 2.0,
+                        ..default()
+                    });
+                }
+                if fx.chance() < often(26.0) {
+                    // ash
+                    let at = body + fx.any() * size * 0.6;
+                    let speed = Vec3::Y * 0.7 + fx.any() * 0.4;
+                    let colour = LinearRgba::new(0.02, 0.018, 0.02, 1.0);
+                    fx.bit(Bit {
+                        at,
+                        speed,
+                        life: 0.9,
+                        size: (0.045, 0.02),
+                        colour,
+                        light: false,
+                        look: Look::Shard,
+                        spin: 9.0,
+                        ..default()
+                    });
+                }
+            }
+            End::Melts => {
+                if spec.flies {
+                    let down = (d.age * 2.4).min(1.0);
+                    place.translation.y = d.from.translation.y - (HIGH - 0.05) * down * down;
+                }
+                let flat = (t * 1.25).min(1.0);
+                let wide = 1.0 + 0.45 * flat;
+                place.scale =
+                    d.from.scale * Vec3::new(wide, 1.0 - 0.95 * flat * flat, wide) * if t > 0.85 { (1.0 - t) / 0.15 } else { 1.0 };
+                if fx.chance() < often(24.0) {
+                    let way = fx.any();
+                    let at = body.with_y(0.08) + Vec3::new(way.x, 0.0, way.z) * size * 0.7;
+                    fx.bit(Bit { at, speed: Vec3::Y * 0.5, life: 0.45, size: (0.03, 0.10), colour: POISON * 0.8, ..default() });
+                }
+            }
+            End::Huge => {
+                // it rears, shakes and glows, until it can't hold together
+                let shake = (time.elapsed_secs() * 60.0).sin() * 0.03 * (1.0 + 2.0 * t);
+                place.translation = d.from.translation + Vec3::new(shake, 0.0, -shake);
+                place.scale = d.from.scale * (1.0 + 0.10 * t * t);
+                if fx.chance() < often(10.0 + 30.0 * t) {
+                    // light breaks out of it
+                    let to = fx.any() * Vec3::new(1.6, 1.0, 1.6) + Vec3::Y * 0.5;
+                    fx.ray(body, body + to, 0.16 + 0.26 * t, ichor(view.kind) * 1.5, 0.22);
+                }
+            }
+            End::Shatters => {}
         }
     }
 }
 
-fn splash(fx: &mut Effects, enemy: Enemy, at: Vec3) {
-    let spec = enemy.spec();
-    let up = if spec.flies { HIGH } else { 0.15 };
-    let colour = match enemy {
+/// What runs in its veins.
+fn ichor(enemy: Enemy) -> LinearRgba {
+    match enemy {
         Enemy::Wraith => VIOLET,
         Enemy::Mender => HEAL,
         Enemy::Magmite => FIRE,
         _ => EMBER,
-    };
-    let n = if spec.boss { 60 } else { (5.0 + spec.size * 26.0) as u32 };
-    let at = at + Vec3::Y * up;
-    fx.sparks(at, n, 1.0 + spec.size * 3.0, colour);
-    fx.bit(Bit { at, life: 0.3, size: (spec.size * 1.4, spec.size * 0.4), colour: colour * 1.6, ..default() });
-    if spec.boss {
-        fx.explosion(at, 1.6, colour);
-        fx.wave(at.with_y(0.0), 0.3, 4.0, colour * 2.0, 0.9);
-        fx.shake = 1.0;
     }
 }
 
-/// The glow of the dead goes out: they get a darker copy of their material, made once for each.
+/// What is seen at the moment of death.
+fn start_of_end(fx: &mut Effects, enemy: Enemy, end: End, at: Vec3) {
+    let (size, colour) = (enemy.spec().size, ichor(enemy));
+    let ground = at.with_y(0.0);
+    let n = 4.0 + size * 18.0;
+    let shell = LinearRgba::new(0.13, 0.075, 0.09, 1.0);
+    // blood that glows, and goes out
+    let blood = LinearRgba::new(colour.red * 0.30, colour.green * 0.22, colour.blue * 0.30, 0.75);
+    match end {
+        End::Falls => {
+            fx.sparks(at, n as u32, 1.0 + size * 3.0, colour);
+            fx.bit(Bit { at, life: 0.25, size: (size * 1.3, size * 0.4), colour: colour * 1.4, ..default() });
+            fx.shards(at, 3 + (size * 5.0) as u32, 1.6, 0.06 + size * 0.10, shell);
+            fx.mark(Look::Splash, ground, size * 0.75, blood, 4.0);
+        }
+        End::Thrown => {
+            fx.sparks(at, n as u32, 2.0 + size * 3.0, colour);
+            let turn = fx.chance() * TAU;
+            fx.bit(Bit {
+                at,
+                life: 0.14,
+                size: (size * 2.4, size * 1.2),
+                colour: rgb(1.0, 0.6, 0.25) * 2.4,
+                look: Look::Star,
+                turn,
+                ..default()
+            });
+            fx.wave(ground, 0.1, size * 2.2, FIRE * 1.6, 0.25);
+            fx.shards(at, 7 + (size * 16.0) as u32, 2.6, 0.08 + size * 0.14, shell);
+            fx.mark(Look::Splash, ground, size * 1.15, blood, 5.0);
+        }
+        End::Shocked => {
+            fx.bit(Bit { at, life: 0.18, size: (size * 1.8, size), colour: VIOLET * 2.0, look: Look::Star, ..default() });
+            fx.flash(ground, size * 2.6, VIOLET * 0.9, 0.35);
+        }
+        End::Burnt => {
+            fx.flames(at, 3 + (size * 6.0) as u32, size * 0.8, FIRE);
+            fx.smoke(at, 1 + (size * 3.0) as u32, size * 0.8, LinearRgba::new(0.03, 0.027, 0.03, 0.6));
+            fx.mark(Look::Soot, ground, size * 0.9, LinearRgba::new(0.006, 0.005, 0.006, 0.85), 6.0);
+        }
+        End::Melts => {
+            fx.mark(Look::Splash, ground, size * 1.25, LinearRgba::new(0.07, 0.30, 0.02, 0.85), 5.0);
+            fx.smoke(at, 2, size * 0.7, LinearRgba::new(0.10, 0.32, 0.05, 0.4));
+        }
+        // it breaks a moment later
+        End::Shatters => {
+            fx.bit(Bit { at, life: 0.3, size: (size * 0.9, size * 1.3), colour: FROST * 0.8, ..default() });
+            fx.flash(ground, size * 2.0, FROST * 0.5, 0.35);
+        }
+        End::Huge => {
+            fx.sparks(at, 60, 4.0, colour);
+            fx.wave(ground, 0.3, 3.0, colour * 2.0, 0.6);
+            fx.shake = 0.6;
+            fx.finale(at, colour, BOSS_DIES);
+        }
+    }
+}
+
+fn shatter(fx: &mut Effects, size: f32, at: Vec3) {
+    let ground = at.with_y(0.0);
+    let shell = LinearRgba::new(0.13, 0.075, 0.09, 1.0);
+    fx.shards(at, 9 + (size * 24.0) as u32, 2.2, 0.09 + size * 0.17, LinearRgba::new(0.42, 0.75, 0.95, 0.95));
+    fx.shards(at, 3 + (size * 6.0) as u32, 1.6, 0.08 + size * 0.15, shell);
+    fx.bit(Bit { at, life: 0.2, size: (size * 1.5, size * 0.8), colour: FROST * 1.8, look: Look::Star, ..default() });
+    fx.smoke(at, 2, size * 0.9, LinearRgba::new(0.55, 0.75, 0.9, 0.3));
+    fx.mark(Look::Splash, ground, size, LinearRgba::new(0.30, 0.55, 0.70, 0.45), 3.0);
+}
+
+/// The dead look different: burnt black, glowing green, or simply gone out. They get a copy of
+/// their material, made once for each way.
 fn dim(
     views: Query<(Entity, &CreatureView)>,
     children: Query<&Children>,
     mut worn: Query<&mut MeshMaterial3d<StandardMaterial>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut dark: Local<HashMap<AssetId<StandardMaterial>, Handle<StandardMaterial>>>,
+    mut made: Local<HashMap<(AssetId<StandardMaterial>, Worn), Handle<StandardMaterial>>>,
     mut done: Local<Vec<Entity>>,
 ) {
     done.retain(|e| views.contains(*e));
     for (e, view) in &views {
-        if view.dying.is_none_or(|age| age < 0.3) || done.contains(&e) {
+        let Some(d) = &view.dying else { continue };
+        let (after, how) = match d.end {
+            End::Burnt => (0.05, Worn::Black),
+            End::Melts => (0.0, Worn::Green),
+            End::Shocked => (0.0, Worn::Lit),
+            End::Shatters => (0.0, Worn::Ice),
+            End::Huge => (BOSS_DIES * 0.6, Worn::Hot),
+            _ => (0.3, Worn::Out),
+        };
+        if d.age < after || done.contains(&e) {
             continue;
         }
         done.push(e);
         for part in children.iter_descendants(e) {
             let Ok(mut m) = worn.get_mut(part) else { continue };
             let id = m.0.id();
-            if let Entry::Vacant(e) = dark.entry(id) {
+            if let Entry::Vacant(e) = made.entry((id, how)) {
                 let Some(mut copy) = materials.get(id).cloned() else { continue };
-                copy.emissive *= 0.12;
+                match how {
+                    Worn::Out => copy.emissive *= 0.12,
+                    Worn::Black => {
+                        copy.base_color = Color::linear_rgb(0.015, 0.013, 0.014);
+                        copy.base_color_texture = None;
+                        copy.emissive *= 0.25;
+                        copy.perceptual_roughness = 1.0;
+                    }
+                    Worn::Green => {
+                        copy.base_color = Color::linear_rgb(0.30, 0.62, 0.16);
+                        copy.emissive = LinearRgba::rgb(0.012, 0.07, 0.003);
+                        copy.emissive_texture = None;
+                        copy.perceptual_roughness = 0.2;
+                    }
+                    Worn::Lit => {
+                        copy.emissive = LinearRgba::rgb(0.42, 0.20, 1.0) * 0.9;
+                        copy.emissive_texture = None;
+                    }
+                    Worn::Ice => {
+                        copy.base_color = Color::linear_rgb(0.50, 0.85, 1.0);
+                        copy.base_color_texture = None;
+                        copy.emissive = LinearRgba::rgb(0.05, 0.16, 0.24);
+                        copy.emissive_texture = None;
+                        copy.perceptual_roughness = 0.12;
+                    }
+                    Worn::Hot => copy.emissive *= 5.0,
+                }
                 e.insert(materials.add(copy));
             }
-            m.0 = dark[&id].clone();
+            m.0 = made[&(id, how)].clone();
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Worn {
+    Out,
+    Black,
+    Green,
+    Lit,
+    Ice,
+    Hot,
 }
 
 /// Rockets, mines and drones have models of their own.
@@ -449,7 +745,7 @@ fn others(
     let sim = &b.sim;
     let ahead = b.part * DT;
     let mut seen: Vec<(u32, &str, Transform)> = vec![];
-    for s in sim.shots.iter().filter(|s| s.kind == ShotKind::Rocket && s.flown > 0.0) {
+    for s in sim.shots.iter().filter(|s| s.kind == ShotKind::Rocket && s.flown > 0.0 && sim.phase == Phase::Fighting) {
         let to = (s.goal - s.at).unit();
         let high = if s.high { HIGH } else { 0.15 };
         let up = 0.6 + (high - 0.6) * s.flown + 0.5 * (s.flown * PI).sin();
@@ -618,11 +914,7 @@ fn events(
                 let mut last = from;
                 for p in &points[1..] {
                     let to = aim(*p);
-                    let n = ((to - last).length() * 5.0) as u32 + 2;
-                    let bolt: Vec<Vec3> = (0..=n)
-                        .map(|i| last.lerp(to, i as f32 / n as f32) + if i == 0 || i == n { Vec3::ZERO } else { fx.any() * 0.09 })
-                        .collect();
-                    fx.beam(bolt, 0.06, VIOLET * 3.5, 0.16);
+                    fx.bolt(last, to, 0.06, VIOLET * 3.5, 0.16);
                     fx.sparks(to, 3, 1.2, VIOLET);
                     last = to;
                 }
@@ -700,6 +992,7 @@ fn draw(
 
     // the reactor's light, and the entrances'
     let heart = world(map.reactor.centre(), 0.03);
+    fx.home = heart;
     let hurt = b.hurt / 0.6;
     let beat = 0.75 + 0.25 * (now * 2.0).sin();
     let mix = CYAN * (0.35 * beat * (1.0 - hurt)) + LinearRgba::rgb(1.0, 0.05, 0.03) * hurt;
@@ -838,7 +1131,8 @@ fn draw(
         }
     }
 
-    for s in sim.shots.iter().filter(|s| s.kind != ShotKind::Rocket) {
+    // what is still in the air when it is all over is not left hanging there
+    for s in sim.shots.iter().filter(|s| s.kind != ShotKind::Rocket && sim.phase == Phase::Fighting) {
         let far = s.from.distance(s.goal);
         let up = 0.6 * (1.0 - s.flown) + (s.flown * PI).sin() * (0.7 + far * 0.32);
         let at = world(s.at, up);
@@ -863,7 +1157,7 @@ fn draw(
         canvas.spot(true, world(m.at, 0.06), 0.1, LinearRgba::rgb(1.0, 0.1, 0.05) * (0.3 + 1.4 * blink));
     }
 
-    for c in sim.creatures.iter().filter(|c| !c.under) {
+    for c in sim.creatures.iter().filter(|c| !c.under && c.health > 0.0) {
         let spec = c.spec();
         let ground = height(map.cell(c.here));
         let at = b.at(c.id, c.at);

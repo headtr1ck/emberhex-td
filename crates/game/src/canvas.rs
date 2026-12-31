@@ -14,11 +14,33 @@ pub struct Sheet {
     index: Vec<u32>,
 }
 
+/// The pictures on the sheet `effects.png`, four beside each other in two rows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Look {
+    #[default]
+    Soft,
+    Smoke,
+    Smoke2,
+    Fire,
+    Star,
+    Shard,
+    Splash,
+    Soot,
+}
+
+impl Look {
+    fn corners(self) -> [[f32; 2]; 4] {
+        let n = self as u32;
+        let (u, v) = ((n % 4) as f32 / 4.0, (n / 4) as f32 / 2.0);
+        let (w, h) = (0.25, 0.5);
+        [[u, v + h], [u + w, v + h], [u + w, v], [u, v]]
+    }
+}
+
 /// The middle of the soft spot, where it is solid.
-const SOLID: [[f32; 2]; 4] = [[0.5, 0.5]; 4];
-const SPOT: [[f32; 2]; 4] = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
+const SOLID: [[f32; 2]; 4] = [[0.125, 0.25]; 4];
 /// Soft to the sides only.
-const BAND: [[f32; 2]; 4] = [[0.5, 0.0], [0.5, 0.0], [0.5, 1.0], [0.5, 1.0]];
+const BAND: [[f32; 2]; 4] = [[0.125, 0.002], [0.125, 0.002], [0.125, 0.498], [0.125, 0.498]];
 
 impl Sheet {
     fn quad(&mut self, corners: [Vec3; 4], uv: [[f32; 2]; 4], colours: [LinearRgba; 4]) {
@@ -58,13 +80,28 @@ impl Canvas {
         let (r, u) = (self.right * size, self.up * size);
         // pulled out of the ground, which would cut it off in a straight line
         let at = at + (self.eye - at).normalize_or_zero() * size * 0.9;
-        self.sheet(light).quad([at - r - u, at + r - u, at + r + u, at - r + u], SPOT, [colour; 4]);
+        self.sheet(light).quad([at - r - u, at + r - u, at + r + u, at - r + u], Look::Soft.corners(), [colour; 4]);
     }
 
     /// A soft spot lying on the ground.
     pub fn pool(&mut self, light: bool, at: Vec3, size: f32, colour: LinearRgba) {
         let (r, u) = (Vec3::X * size, Vec3::NEG_Z * size);
-        self.sheet(light).quad([at - r - u, at + r - u, at + r + u, at - r + u], SPOT, [colour; 4]);
+        self.sheet(light).quad([at - r - u, at + r - u, at + r + u, at - r + u], Look::Soft.corners(), [colour; 4]);
+    }
+
+    /// A picture that faces the eye, turned.
+    pub fn stamp(&mut self, light: bool, look: Look, at: Vec3, size: f32, turn: f32, colour: LinearRgba) {
+        let (sin, cos) = turn.sin_cos();
+        let (r, u) = ((self.right * cos + self.up * sin) * size, (self.up * cos - self.right * sin) * size);
+        let at = at + (self.eye - at).normalize_or_zero() * size * 0.9;
+        self.sheet(light).quad([at - r - u, at + r - u, at + r + u, at - r + u], look.corners(), [colour; 4]);
+    }
+
+    /// A picture lying on the ground, turned.
+    pub fn decal(&mut self, light: bool, look: Look, at: Vec3, size: f32, turn: f32, colour: LinearRgba) {
+        let (sin, cos) = turn.sin_cos();
+        let (r, u) = (Vec3::new(cos, 0.0, sin) * size, Vec3::new(sin, 0.0, -cos) * size);
+        self.sheet(light).quad([at - r - u, at + r - u, at + r + u, at - r + u], look.corners(), [colour; 4]);
     }
 
     /// A line whose broad side faces the eye.
@@ -74,6 +111,15 @@ impl Canvas {
         let (a, b) = (near(a), near(b));
         let side = (b - a).cross(self.eye - (a + b) * 0.5).normalize_or_zero() * width * 0.5;
         self.sheet(light).quad([a - side, b - side, b + side, a + side], BAND, [from, to, to, from]);
+    }
+
+    /// Like a line, but it comes to a point.
+    pub fn ray(&mut self, a: Vec3, b: Vec3, width: f32, colour: LinearRgba) {
+        let near = |p: Vec3| p + (self.eye - p).normalize_or_zero() * 1.3;
+        let (a, b) = (near(a), near(b));
+        let side = (b - a).cross(self.eye - (a + b) * 0.5).normalize_or_zero() * width * 0.5;
+        let out = LinearRgba::BLACK;
+        self.sheet(true).quad([a - side, b - side * 0.05, b + side * 0.05, a + side], BAND, [colour, out, out, colour]);
     }
 
     /// A line lying on the ground.
@@ -132,7 +178,7 @@ fn setup(
             Shown(light),
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(materials.add(StandardMaterial {
-                base_color_texture: Some(assets.load("ui/soft.png")),
+                base_color_texture: Some(assets.load("ui/effects.png")),
                 unlit: true,
                 alpha_mode: if light { AlphaMode::Add } else { AlphaMode::Blend },
                 cull_mode: None,

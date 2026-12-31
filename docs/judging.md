@@ -184,3 +184,22 @@ What the judges kept saying, and is still true:
   magmite a stock golem. The wraith's violet stands out little against violet ground.
 - Black and orange everywhere means that only the outline tells the creatures apart. No two were
   seriously mixed up in the end; shellback and magmite, and burrower and titan, come closest.
+
+## Deaths and explosions (31 December)
+
+Film strips of eight moments each, neutral names, one judge who knew nothing.
+
+| What it is | What the judge saw | Sure | Marks |
+|---|---|---|---|
+| Lightning | electric or arcane beam | 60% | 5 |
+| Cold | ice weapon, shattered | 90% | 7 |
+| Fire | flamethrower, burns to char | 80% | 5 |
+| Blast | bomb, rocket or cannon | 70% | 6 |
+| Poison | poison or acid, melts | 92% | 6 |
+| Shot | a plain hit, falls dead | 60% | 4 |
+| A boss | blows up from the inside | 85% | 8 |
+
+All seven were named rightly. Changed afterwards: the frozen stand for a moment as ice before they
+break; flames go from white to red instead of mustard; lightning is jagged and has twigs; a blast
+shows a flash and a ring where it began; rings and light are no longer cut off by raised hexes; rays
+come to a point; the puddle is round; ember has a dark edge, so it is seen before fire too.

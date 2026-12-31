@@ -11,7 +11,7 @@ use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::window::{PrimaryWindow, WindowEvent};
 use game3_sim::bot::Bot;
 use game3_sim::hex::Hex;
-use game3_sim::kinds::{ENEMIES, Enemy, Tower};
+use game3_sim::kinds::{ENEMIES, Enemy, HARMS, Tower};
 use game3_sim::sim::{Group, Wave};
 use game3_sim::strengths::ADVISED;
 
@@ -42,6 +42,7 @@ fn play(
     mut events: MessageWriter<WindowEvent>,
     mut exit: MessageWriter<AppExit>,
     time: Res<Time<Real>>,
+    mut pace: ResMut<Time<Virtual>>,
 ) {
     script.frames += 1;
     script.time += time.delta_secs();
@@ -124,6 +125,24 @@ fn play(
                 b.sim.ember += number(1) as u32;
             }
         }
+        "kill" => {
+            // whoever is furthest dies: of which harm, and whether of cold
+            if let Some(mut b) = battle
+                && let Some(c) = b.sim.creatures.iter_mut().filter(|c| c.health > 0.0).min_by(|a, b| a.left.total_cmp(&b.left))
+            {
+                c.health = 0.0;
+                c.last = HARMS[number(1) as usize];
+                c.slow = number(2);
+            }
+        }
+        "row" => {
+            // so many of one kind (its number), so many seconds apart
+            if let Some(mut b) = battle {
+                let group = Group { enemy: ENEMIES[number(1) as usize], count: number(2) as u32, gap: number(3), start: 0.0, entrance: 0 };
+                b.sim.setup.waves = vec![Wave(vec![group])];
+                b.sim.call_wave();
+            }
+        }
         "parade" => {
             // one of each kind, one after the other
             if let Some(mut b) = battle {
@@ -148,6 +167,8 @@ fn play(
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(String::from(words[1])));
             script.wait = 0.4;
         }
+        // the game runs so much slower: the script itself doesn't
+        "slow" => pace.set_relative_speed(number(1)),
         "fps" => {
             info!("{:.0} frames a second, {} creatures", script.frames as f32 / script.time, battle.map_or(0, |b| b.sim.creatures.len()));
             (script.frames, script.time) = (0, 0.0);

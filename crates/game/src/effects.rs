@@ -1,8 +1,10 @@
-//! Sparks, smoke, beams and waves of light, all drawn on the canvas.
+//! Sparks, smoke, fire, splinters, beams and marks on the ground, all drawn on the canvas.
+
+use std::f32::consts::TAU;
 
 use bevy::prelude::*;
 
-use crate::canvas::Canvas;
+use crate::canvas::{Canvas, Look};
 
 pub fn rgb(r: f32, g: f32, b: f32) -> LinearRgba {
     LinearRgba::rgb(r, g, b)
@@ -25,9 +27,16 @@ pub struct Bit {
     pub life: f32,
     pub size: (f32, f32),
     pub colour: LinearRgba,
+    /// What the colour turns into.
+    pub to: Option<LinearRgba>,
     pub light: bool,
+    pub look: Look,
+    pub turn: f32,
+    pub spin: f32,
     /// Drawn as a streak along its way this long, in seconds of travel.
     pub streak: f32,
+    /// How much the air slows it.
+    pub drag: f32,
 }
 
 impl Default for Bit {
@@ -40,14 +49,21 @@ impl Default for Bit {
             life: 0.5,
             size: (0.1, 0.0),
             colour: LinearRgba::WHITE,
+            to: None,
             light: true,
+            look: Look::Soft,
+            turn: 0.0,
+            spin: 0.0,
             streak: 0.0,
+            drag: 1.8,
         }
     }
 }
 
 struct Beam {
     points: Vec<Vec3>,
+    /// It comes to a point.
+    ray: bool,
     width: f32,
     colour: LinearRgba,
     age: f32,
@@ -58,35 +74,79 @@ struct Wave {
     at: Vec3,
     from: f32,
     to: f32,
+    width: f32,
     colour: LinearRgba,
     age: f32,
     life: f32,
 }
 
-/// More than this many bits at once and new ones are left out.
-const MOST: usize = 900;
+/// Something left on the ground, or a light that falls on it.
+struct Mark {
+    at: Vec3,
+    look: Look,
+    size: f32,
+    turn: f32,
+    colour: LinearRgba,
+    light: bool,
+    age: f32,
+    life: f32,
+}
+
+/// Ember on its way from a dead creature to the reactor.
+struct Mote {
+    at: Vec3,
+    speed: Vec3,
+    age: f32,
+}
+
+/// Light on the ground is drawn this high up: over the raised hexes, which would cut it off.
+const OVER: f32 = 0.24;
+
+/// More than this many at once and new ones are left out.
+const MOST: usize = 1300;
+const MOST_MARKS: usize = 70;
+const MOST_MOTES: usize = 90;
 
 #[derive(Resource)]
 pub struct Effects {
     bits: Vec<Bit>,
     beams: Vec<Beam>,
     waves: Vec<Wave>,
+    marks: Vec<Mark>,
+    motes: Vec<Mote>,
+    /// Where ember goes.
+    pub home: Vec3,
+    /// Something will happen in so many seconds.
+    later: Vec<(f32, Later)>,
     luck: u32,
     pub shake: f32,
 }
 
+#[derive(Clone, Copy)]
+enum Later {
+    Explosion(Vec3, f32, LinearRgba),
+    End(Vec3, LinearRgba),
+}
+
 impl Default for Effects {
     fn default() -> Self {
-        Self { bits: vec![], beams: vec![], waves: vec![], luck: 0x1234_5678, shake: 0.0 }
+        Self {
+            bits: vec![],
+            beams: vec![],
+            waves: vec![],
+            marks: vec![],
+            motes: vec![],
+            home: Vec3::ZERO,
+            later: vec![],
+            luck: 0x1234_5678,
+            shake: 0.0,
+        }
     }
 }
 
 impl Effects {
     pub fn clear(&mut self) {
-        self.bits.clear();
-        self.beams.clear();
-        self.waves.clear();
-        self.shake = 0.0;
+        *self = Self { luck: self.luck, ..default() };
     }
 
     pub fn chance(&mut self) -> f32 {
@@ -100,6 +160,10 @@ impl Effects {
         Vec3::new(self.chance() - 0.5, self.chance() - 0.5, self.chance() - 0.5) * 2.0
     }
 
+    pub fn between(&mut self, low: f32, high: f32) -> f32 {
+        low + (high - low) * self.chance()
+    }
+
     pub fn bit(&mut self, bit: Bit) {
         if self.bits.len() < MOST {
             self.bits.push(bit);
@@ -107,11 +171,57 @@ impl Effects {
     }
 
     pub fn beam(&mut self, points: Vec<Vec3>, width: f32, colour: LinearRgba, life: f32) {
-        self.beams.push(Beam { points, width, colour, age: 0.0, life });
+        self.beams.push(Beam { points, ray: false, width, colour, age: 0.0, life });
+    }
+
+    pub fn ray(&mut self, from: Vec3, to: Vec3, width: f32, colour: LinearRgba, life: f32) {
+        self.beams.push(Beam { points: vec![from, to], ray: true, width, colour, age: 0.0, life });
+    }
+
+    /// Lightning from here to there.
+    pub fn bolt(&mut self, from: Vec3, to: Vec3, width: f32, colour: LinearRgba, life: f32) {
+        let n = ((to - from).length() * 9.0) as u32 + 3;
+        let wild = (to - from).length() * 0.10 + 0.03;
+        let mut points = vec![from];
+        for i in 1..n {
+            let off = self.any() * wild;
+            points.push(from.lerp(to, i as f32 / n as f32) + off);
+        }
+        points.push(to);
+        // and a twig
+        let (i, way) = ((self.chance() * n as f32) as usize, self.any() * 0.25);
+        let twig = vec![points[i], points[i] + way * 0.6 + self.any() * 0.05, points[i] + way * 1.3];
+        self.beam(twig, width * 0.6, colour, life);
+        self.beam(points, width, colour, life);
     }
 
     pub fn wave(&mut self, at: Vec3, from: f32, to: f32, colour: LinearRgba, life: f32) {
-        self.waves.push(Wave { at, from, to, colour, age: 0.0, life });
+        self.waves.push(Wave { at, from, to, width: 0.16, colour, age: 0.0, life });
+    }
+
+    pub fn mark(&mut self, look: Look, at: Vec3, size: f32, colour: LinearRgba, life: f32) {
+        if self.marks.len() >= MOST_MARKS {
+            self.marks.remove(0);
+        }
+        let turn = self.chance() * TAU;
+        // each a little higher than the last, or they flicker
+        let at = at + Vec3::Y * (0.012 + 0.008 * self.chance());
+        self.marks.push(Mark { at, look, size, turn, colour, light: false, age: 0.0, life });
+    }
+
+    /// Light that falls on the ground for a moment.
+    pub fn flash(&mut self, at: Vec3, size: f32, colour: LinearRgba, life: f32) {
+        self.marks.push(Mark { at: at.with_y(at.y.max(OVER)), look: Look::Soft, size, turn: 0.0, colour, light: true, age: 0.0, life });
+    }
+
+    pub fn ember(&mut self, at: Vec3, n: u32) {
+        for _ in 0..n {
+            if self.motes.len() < MOST_MOTES {
+                let speed = self.any() * 1.3 + Vec3::Y * 2.2;
+                let age = -0.25 * self.chance();
+                self.motes.push(Mote { at, speed, age });
+            }
+        }
     }
 
     pub fn sparks(&mut self, at: Vec3, n: u32, speed: f32, colour: LinearRgba) {
@@ -122,41 +232,128 @@ impl Effects {
         }
     }
 
+    /// Splinters that fly, tumble and come to rest.
+    pub fn shards(&mut self, at: Vec3, n: u32, speed: f32, size: f32, colour: LinearRgba) {
+        for _ in 0..n {
+            let way = self.any();
+            let (turn, spin) = (self.chance() * TAU, (self.chance() - 0.5) * 26.0);
+            let (big, life) = (size * self.between(0.5, 1.3), self.between(0.7, 1.4));
+            self.bit(Bit {
+                at: at + way * size,
+                speed: Vec3::new(way.x, way.y.abs() * 1.1 + 0.7, way.z) * speed,
+                fall: 8.0,
+                life,
+                size: (big, big * 0.7),
+                colour,
+                light: false,
+                look: Look::Shard,
+                turn,
+                spin,
+                drag: 0.7,
+                ..default()
+            });
+        }
+    }
+
+    pub fn smoke(&mut self, at: Vec3, n: u32, radius: f32, colour: LinearRgba) {
+        for i in 0..n {
+            let way = self.any();
+            let (turn, spin) = (self.chance() * TAU, (self.chance() - 0.5) * 1.4);
+            let (life, rise) = (self.between(0.8, 1.6), self.between(0.4, 0.9));
+            self.bit(Bit {
+                at: at + way * radius * 0.4 + Vec3::Y * 0.1,
+                speed: way * radius * 0.6 + Vec3::Y * rise,
+                life,
+                size: (radius * 0.35, radius * 0.85),
+                colour,
+                light: false,
+                look: if i % 2 == 0 { Look::Smoke } else { Look::Smoke2 },
+                turn,
+                spin,
+                ..default()
+            });
+        }
+    }
+
+    /// Flames that roll outwards and cool: white, then `colour`, then a dark red of it.
+    pub fn flames(&mut self, at: Vec3, n: u32, radius: f32, colour: LinearRgba) {
+        for _ in 0..n {
+            let way = self.any();
+            let (turn, spin) = (self.chance() * TAU, (self.chance() - 0.5) * 5.0);
+            let life = self.between(0.28, 0.62);
+            self.bit(Bit {
+                at: at + way * radius * 0.22,
+                speed: Vec3::new(way.x, way.y.abs() * 0.9 + 0.35, way.z) * radius * 2.3,
+                life,
+                size: (radius * 0.30, radius * 0.72),
+                colour: (colour + rgb(0.35, 0.22, 0.08)) * 2.6,
+                to: Some(rgb(colour.red * 0.7, colour.green * 0.28, colour.blue * 0.4)),
+                look: Look::Fire,
+                turn,
+                spin,
+                drag: 3.4,
+                ..default()
+            });
+        }
+    }
+
+    /// `at` is where it goes off; the ground under it burns if it is near enough.
     pub fn explosion(&mut self, at: Vec3, radius: f32, colour: LinearRgba) {
+        let turn = self.chance() * TAU;
         self.bit(Bit {
             at: at + Vec3::Y * 0.1,
-            life: 0.16,
-            size: (radius * 1.5, radius * 0.7),
-            colour: (colour + rgb(0.35, 0.22, 0.12)) * 1.8,
+            life: 0.13,
+            size: (radius * 1.7, radius * 1.0),
+            colour: (colour + rgb(0.5, 0.4, 0.3)) * 2.2,
+            look: Look::Star,
+            turn,
             ..default()
         });
-        for _ in 0..(5.0 + radius * 7.0) as u32 {
-            let way = self.any();
-            let life = 0.25 + 0.3 * self.chance();
-            self.bit(Bit {
-                at: at + way * radius * 0.2,
-                speed: Vec3::new(way.x, way.y.abs() * 0.8 + 0.2, way.z) * radius * 2.4,
-                life,
-                size: (radius * 0.38, radius * 0.1),
-                colour: colour * 2.6,
-                ..default()
-            });
+        self.bit(Bit { at, life: 0.2, size: (radius * 1.3, radius * 0.6), colour: (colour + rgb(0.35, 0.22, 0.12)) * 1.3, ..default() });
+        self.smoke(at, (2.0 + radius * 3.0) as u32, radius, LinearRgba::new(0.075, 0.065, 0.08, 0.7));
+        self.flames(at, (5.0 + radius * 7.0) as u32, radius, colour);
+        self.shards(at, (radius * 5.0) as u32, 1.4 + radius * 1.5, 0.05 + radius * 0.025, LinearRgba::new(0.05, 0.04, 0.055, 1.0));
+        self.sparks(at, (radius * 9.0) as u32, 1.4 + radius * 1.7, colour);
+        self.wave(at, radius * 0.2, radius * 1.15, colour * 2.0, 0.3);
+        if at.y < 0.5 {
+            let ground = at.with_y(at.y.min(0.05));
+            self.flash(ground, radius * 2.4, colour * 1.1, 0.35);
+            self.mark(Look::Soot, ground, radius * 0.95, LinearRgba::new(0.006, 0.005, 0.008, 0.8), 9.0);
         }
-        for _ in 0..(3.0 + radius * 3.0) as u32 {
-            let way = self.any();
-            let life = 0.6 + 0.5 * self.chance();
-            self.bit(Bit {
-                at: at + way * radius * 0.35 + Vec3::Y * 0.1,
-                speed: way * 0.3 + Vec3::Y * 0.6,
-                life,
-                size: (radius * 0.35, radius * 0.75),
-                colour: LinearRgba::new(0.03, 0.025, 0.035, 0.5),
-                light: false,
-                ..default()
-            });
+    }
+
+    /// Something very large comes apart: one explosion after the other, and then all of it.
+    pub fn finale(&mut self, at: Vec3, colour: LinearRgba, time: f32) {
+        let mut when = 0.15;
+        while when < time - 0.25 {
+            let off = self.any() * Vec3::new(0.7, 0.35, 0.7);
+            let radius = self.between(0.35, 0.7);
+            self.later.push((when, Later::Explosion(at + off, radius, colour)));
+            when += self.between(0.10, 0.28);
         }
-        self.sparks(at, (radius * 7.0) as u32, 1.2 + radius * 1.4, colour);
-        self.wave(at, radius * 0.2, radius, colour * 2.0, 0.28);
+        self.later.push((time, Later::End(at, colour)));
+    }
+
+    fn end(&mut self, at: Vec3, colour: LinearRgba) {
+        self.explosion(at, 2.3, colour);
+        self.flames(at, 16, 1.4, rgb(1.0, 0.55, 0.15));
+        self.shards(at, 34, 5.0, 0.15, LinearRgba::new(0.09, 0.06, 0.08, 1.0));
+        self.smoke(at, 12, 2.2, LinearRgba::new(0.06, 0.05, 0.065, 0.75));
+        let ground = at.with_y(0.02);
+        for (n, wide) in [(0.0, 3.2), (0.12, 5.0), (0.3, 7.0)] {
+            self.waves.push(Wave { at: ground, from: 0.3, to: wide, width: 0.34, colour: colour * 2.6, age: -n, life: 0.8 });
+        }
+        for i in 0..14 {
+            let a = i as f32 / 14.0 * TAU + self.chance() * 0.3;
+            let far = self.between(2.0, 4.5);
+            let to = at + Vec3::new(a.cos(), self.between(0.0, 0.5), a.sin()) * far;
+            let width = self.between(0.10, 0.45);
+            self.ray(at, to, width, colour * 1.8, 0.5);
+        }
+        self.flash(ground, 8.0, colour * 1.4, 0.7);
+        self.mark(Look::Soot, ground, 2.4, LinearRgba::new(0.004, 0.003, 0.006, 0.9), 20.0);
+        self.ember(at, 40);
+        self.shake = 1.4;
     }
 }
 
@@ -164,33 +361,100 @@ fn run(mut fx: ResMut<Effects>, mut canvas: ResMut<Canvas>, time: Res<Time>) {
     let dt = time.delta_secs();
     let fx = &mut *fx;
     fx.shake = (fx.shake - dt * 2.4).max(0.0);
+
+    let mut now = vec![];
+    fx.later.retain_mut(|(left, what)| {
+        *left -= dt;
+        if *left <= 0.0 {
+            now.push(*what);
+        }
+        *left > 0.0
+    });
+    for what in now {
+        match what {
+            Later::Explosion(at, radius, colour) => {
+                fx.explosion(at, radius, colour);
+                fx.shake = fx.shake.max(0.35);
+            }
+            Later::End(at, colour) => fx.end(at, colour),
+        }
+    }
+
+    fx.marks.retain_mut(|m| {
+        m.age += dt;
+        let t = m.age / m.life;
+        if t >= 1.0 {
+            return false;
+        }
+        if m.light {
+            canvas.decal(true, m.look, m.at, m.size, m.turn, (m.colour * ((1.0 - t) * (1.0 - t))).with_alpha(1.0));
+        } else {
+            let there = (m.age * 9.0).min(1.0) * ((1.0 - t) * 3.0).min(1.0);
+            canvas.decal(false, m.look, m.at, m.size, m.turn, m.colour.with_alpha(m.colour.alpha * there));
+        }
+        true
+    });
     fx.bits.retain_mut(|b| {
         b.age += dt;
         b.speed.y -= b.fall * dt;
-        b.speed *= 1.0 - (1.8 * dt).min(0.5);
+        b.speed *= 1.0 - (b.drag * dt).min(0.5);
         b.at += b.speed * dt;
         if b.at.y < 0.02 && b.fall > 0.0 {
             b.at.y = 0.02;
-            b.speed.y = b.speed.y.abs() * 0.4;
+            b.speed = Vec3::new(b.speed.x * 0.6, b.speed.y.abs() * 0.4, b.speed.z * 0.6);
+            b.spin *= 0.5;
         }
+        b.turn += b.spin * dt;
         let t = b.age / b.life;
         if t >= 1.0 {
             return false;
         }
-        let size = b.size.0 + (b.size.1 - b.size.0) * t;
-        let out = (1.0 - t) * (1.0 - t).sqrt();
+        // things thrown out are fast at first: they also grow fast at first
+        let size = b.size.0 + (b.size.1 - b.size.0) * if b.look == Look::Soft { t } else { 1.0 - (1.0 - t) * (1.0 - t) };
+        let colour = b.to.map_or(b.colour, |to| b.colour.mix(&to, (t * 1.5).min(1.0)));
         if b.light {
-            let colour = (b.colour * out).with_alpha(1.0);
+            let out = (1.0 - t) * (1.0 - t).sqrt();
+            let colour = (colour * out).with_alpha(1.0);
             if b.streak > 0.0 {
                 canvas.line(true, b.at - b.speed * b.streak, b.at, size, colour * 0.1, colour);
             } else {
-                canvas.spot(true, b.at, size, colour);
+                canvas.stamp(true, b.look, b.at, size, b.turn, colour);
             }
         } else {
-            canvas.spot(false, b.at, size, b.colour.with_alpha(b.colour.alpha * (1.0 - t)));
+            // splinters stay whole until the end, smoke thins all the time
+            let there = if b.look == Look::Shard { ((1.0 - t) * 5.0).min(1.0) } else { (1.0 - t) * (t * 12.0).min(1.0) };
+            canvas.stamp(false, b.look, b.at, size, b.turn, colour.with_alpha(colour.alpha * there));
         }
         true
     });
+    let home = fx.home;
+    let mut arrived = 0;
+    fx.motes.retain_mut(|m| {
+        m.age += dt;
+        if m.age < 0.0 {
+            return true;
+        }
+        let to = home + Vec3::Y * 0.4 - m.at;
+        // first they float, then they are drawn in
+        let pull = ((m.age - 0.35) * 2.2).clamp(0.0, 1.0);
+        let want = to.normalize_or_zero() * (3.0 + 7.0 * pull);
+        m.speed = m.speed.lerp(want, (pull * dt * 7.0).min(1.0)) * (1.0 - (1.0 - pull) * (2.4 * dt).min(0.5));
+        m.at += m.speed * dt;
+        if to.length() < 0.3 || m.age > 4.0 {
+            arrived += 1;
+            return false;
+        }
+        canvas.line(true, m.at - m.speed * 0.045, m.at, 0.05, EMBER * 0.1, rgb(1.0, 0.45, 0.08) * 1.8);
+        canvas.spot(true, m.at, 0.13, EMBER * 0.45);
+        // a dark edge, so that it is seen before fire too
+        canvas.stamp(false, Look::Shard, m.at, 0.125, m.age * 5.0, rgb(0.03, 0.01, 0.0).with_alpha(1.0));
+        canvas.stamp(false, Look::Shard, m.at, 0.092, m.age * 5.0, rgb(1.6, 0.85, 0.22).with_alpha(1.0));
+        true
+    });
+    for _ in 0..arrived {
+        let at = home + Vec3::Y * 0.4;
+        fx.bit(Bit { at, life: 0.22, size: (0.32, 0.12), colour: rgb(1.0, 0.5, 0.12) * 0.7, look: Look::Star, ..default() });
+    }
     fx.beams.retain_mut(|b| {
         b.age += dt;
         let t = b.age / b.life;
@@ -198,6 +462,11 @@ fn run(mut fx: ResMut<Effects>, mut canvas: ResMut<Canvas>, time: Res<Time>) {
             return false;
         }
         let out = (1.0 - t) * (1.0 - t);
+        if b.ray {
+            canvas.ray(b.points[0], b.points[1], b.width * (1.0 + t), b.colour * out);
+            canvas.ray(b.points[0], b.points[1], b.width * 0.4, LinearRgba::WHITE * out * 2.0);
+            return true;
+        }
         for w in b.points.windows(2) {
             canvas.line(true, w[0], w[1], b.width * (1.0 + t), b.colour * out, b.colour * out);
             canvas.line(true, w[0], w[1], b.width * 0.35, LinearRgba::WHITE * out * 3.0, LinearRgba::WHITE * out * 3.0);
@@ -210,8 +479,10 @@ fn run(mut fx: ResMut<Effects>, mut canvas: ResMut<Canvas>, time: Res<Time>) {
         if t >= 1.0 {
             return false;
         }
-        let eased = 1.0 - (1.0 - t) * (1.0 - t);
-        canvas.ring(true, w.at + Vec3::Y * 0.04, w.from + (w.to - w.from) * eased, 0.16, w.colour * (1.0 - t));
+        if t > 0.0 {
+            let eased = 1.0 - (1.0 - t) * (1.0 - t);
+            canvas.ring(true, w.at.with_y(w.at.y.max(OVER)), w.from + (w.to - w.from) * eased, w.width, w.colour * (1.0 - t));
+        }
         true
     });
 }

@@ -91,16 +91,52 @@ pub const AIMS: [(Aim, &str); 4] = [(Aim::First, "First"), (Aim::Last, "Last"), 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     WaveStarted(usize),
-    WaveCleared { bonus: u32 },
-    Fired { tower: u32, at: Pos },
-    Ray { tower: u32, to: Pos },
-    Arc { tower: u32, points: Vec<Pos> },
-    Burst { at: Pos, high: bool, radius: f32, harm: Harm },
-    Frozen { at: Pos, radius: f32 },
-    Healed { at: Pos },
-    Died { id: u32, enemy: Enemy, at: Pos, ember: u32 },
-    Leaked { enemy: Enemy, bite: u32 },
-    Stamp { at: Pos, radius: f32 },
+    WaveCleared {
+        bonus: u32,
+    },
+    Fired {
+        tower: u32,
+        at: Pos,
+    },
+    Ray {
+        tower: u32,
+        to: Pos,
+    },
+    Arc {
+        tower: u32,
+        points: Vec<Pos>,
+    },
+    Burst {
+        at: Pos,
+        high: bool,
+        radius: f32,
+        harm: Harm,
+    },
+    Frozen {
+        at: Pos,
+        radius: f32,
+    },
+    Healed {
+        at: Pos,
+    },
+    /// `harm` is what killed it, `cold` whether it was slowed by frost, `way` where it was going.
+    Died {
+        id: u32,
+        enemy: Enemy,
+        at: Pos,
+        ember: u32,
+        harm: Harm,
+        cold: bool,
+        way: Pos,
+    },
+    Leaked {
+        enemy: Enemy,
+        bite: u32,
+    },
+    Stamp {
+        at: Pos,
+        radius: f32,
+    },
     Boss(Enemy),
     Won,
     Lost,
@@ -139,6 +175,8 @@ pub struct Creature {
     pub under: bool,
     clock: f32,
     gone: bool,
+    /// What hurt it last.
+    pub last: Harm,
 }
 
 impl Creature {
@@ -179,6 +217,9 @@ impl Creature {
         let more = if self.brittle_time > 0.0 { 1.0 + self.brittle } else { 1.0 };
         let done = (through * self.kind.takes(harm) * more).min(self.health);
         self.health -= done;
+        if done > 0.0 {
+            self.last = harm;
+        }
         done
     }
 }
@@ -676,6 +717,7 @@ impl Sim {
             under: false,
             clock: 0.0,
             gone: false,
+            last: Harm::Shot,
         }
     }
 
@@ -1300,7 +1342,15 @@ impl Sim {
                 let ember = exact as u32;
                 self.part_ember = exact - ember as f32;
                 self.ember += ember;
-                self.events.push(Event::Died { id: c.id, enemy: c.kind, at: c.at, ember });
+                self.events.push(Event::Died {
+                    id: c.id,
+                    enemy: c.kind,
+                    at: c.at,
+                    ember,
+                    harm: c.last,
+                    cold: c.slow > 0.25 || c.brittle_time > 0.0,
+                    way: c.way,
+                });
                 if c.plague && c.poison_time > 0.0 {
                     plague.push((c.at, c.poison, c.poison_time));
                 }

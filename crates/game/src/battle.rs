@@ -33,7 +33,7 @@ pub struct Battle {
     pub before: HashMap<u32, (Pos, Pos)>,
     /// What happened since the last picture.
     pub events: Vec<Event>,
-    /// Seconds since it was won or lost.
+    /// Seconds since it was won or lost; less than nothing while the last boss is still dying.
     pub over: f32,
     pub counted: bool,
     pub boss: Option<(Enemy, f32)>,
@@ -151,6 +151,10 @@ fn advance(battle: Option<ResMut<Battle>>, time: Res<Time>) {
         }
     }
     b.events.append(&mut b.sim.events);
+    // a boss takes its time to die, and all shall see it
+    if b.sim.phase == Phase::Won && b.events.iter().any(|e| matches!(e, Event::Died { enemy, .. } if enemy.spec().boss)) {
+        b.over = -1.6;
+    }
 }
 
 /// The next demonstration when one is over; stars when a mission is won.
