@@ -1,6 +1,8 @@
 name: Check
 
-# Lints and tests every change, above all those that Dependabot proposes.
+# Lints and tests every change, above all those that Dependabot proposes. `nextest` gives each test a
+# process of its own and so keeps all cores of a runner busy; the rules, of which there are most, are
+# spread over several runners as well.
 on:
   pull_request:
   push:
@@ -14,10 +16,13 @@ concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
-  rust:
+  lint:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/cache@v6
@@ -25,15 +30,49 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: check-${{ hashFiles('Cargo.lock') }}
-          restore-keys: check-
+          key: lint-${{ hashFiles('Cargo.lock') }}
+          restore-keys: lint-
       - name: What Bevy needs on Linux
         run: |
           sudo apt-get update -q
           sudo apt-get install -qy libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
-      - run: cargo test --locked
+
+  rules:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - run: cargo nextest run --release --locked --no-fail-fast -p game3-sim --partition hash:${{ matrix.part }}/4
+
+  game:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: game-${{ hashFiles('Cargo.lock') }}
+          restore-keys: game-
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: What Bevy needs on Linux
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
+      - run: cargo nextest run --locked --no-fail-fast -p game3
 
   android:
     runs-on: ubuntu-24.04
