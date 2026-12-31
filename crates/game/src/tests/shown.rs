@@ -127,8 +127,9 @@ fn all_die(level: usize, harm: Harm, cold: bool) -> Game {
     assert!(g.get::<Battle>().sim.creatures.is_empty());
     let progress = g.get::<Progress>();
     ENEMIES.iter().for_each(|e| assert!(progress.kills(*e) > 0, "{e:?} didn't die of {harm:?}"));
-    g.seconds(1.5);
-    assert_eq!(models(&mut g), empty, "the dead are gone");
+    send(&mut g, &[]);
+    g.seconds(crate::corpses::LINGERS + 5.0);
+    assert_eq!(models(&mut g), empty, "the dead are gone when the next wave has come");
     g
 }
 
@@ -175,6 +176,9 @@ fn who_dies_at_once_is_not_left_standing() {
     g.frames(3);
     assert_eq!(models(&mut g), empty + 2, "they are seen falling");
     g.seconds(3.0);
+    assert_eq!(models(&mut g), empty + 2, "and lie there");
+    send(&mut g, &[]);
+    g.seconds(crate::corpses::LINGERS + 5.0);
     assert_eq!(models(&mut g), empty);
 }
 
