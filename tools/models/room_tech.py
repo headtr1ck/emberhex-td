@@ -683,7 +683,7 @@ def beam_(a, b, size, material, deep=None, up=(0, 0, 1)):
     """A straight bar with square corners from a to b."""
     a, b = Vector(a), Vector(b)
     q = (b - a).to_track_quat("Y", "Z").to_matrix().to_4x4()
-    return crate((size, (b - a).length, deep or size), Matrix.Translation((a + b) / 2) @ q, material, piece=2.5)
+    return crate((size, (b - a).length, deep or size), Matrix.Translation((a + b) / 2) @ q, material, piece=1.1)
 
 
 def truss(a, b, high, wide, material, bar=0.07, bay=0.62):
@@ -771,7 +771,7 @@ def hall():
         bm = box((0.16, 0.012, 0.11))
         put(bm, "yellow", at(g0 + 0.15 + i * 0.31, y - 0.055, 0.02))
     rail((g0, y + 0.6, 0.08), (g1, y + 0.6, 0.08), 0.85, 6)
-    sheet(14.5, 13.4, at(-6.2, 31.0, 3.9), "outside", (6, 6))
+    sheet(15.4, 14.2, at(-6.0, 31.0, 5.75), "outside", (8, 8))
     # the steel frames that carry the roof
     for y in (0.6, 4.4, 8.2, 12.0):
         for x, s in ((LEFT + 0.35, 1), (RIGHT - 0.35, -1)):
@@ -1053,14 +1053,14 @@ def others():
     stand(-4.6, 12.0, 0.4, 1.1)
     piece("cryo", built("cryo", 5, 0), at(-4.6, 12.0, 0.4), 2.2, "foot")
     # the rockets stand on a lift of steel beside the gate
-    x, y, z = -0.02, 11.4, 2.02
+    x, y, z = 0.42, 11.5, 2.02
     crate((1.75, 1.6, 0.14), (x, y, z - 0.07), "iron", piece=1)
     crate((1.79, 0.05, 0.18), (x, y - 0.82, z - 0.07), "yellow", piece=1)
     for sx in (-1, 1):
         for sy in (-1, 1):
             beam_((x + sx * 0.75, y + sy * 0.65, 0), (x + sx * 0.75, y + sy * 0.65, z - 0.14), 0.13, "orange")
         beam_((x + sx * 0.75, y - 0.65, 0.1), (x - sx * 0.75, y - 0.65, z - 0.2), 0.07, "orange")
-    piece("rockets", built("rockets", 5, 0, 1), at(x, y, z) @ turn(z=125), 1.55, "foot")
+    piece("rockets", built("rockets", 5, 0, 1), at(x, y, z) @ turn(z=158), 1.6, "foot")
 
 
 def workbench():
@@ -1116,9 +1116,9 @@ def workbench():
 def console():
     """In front at the right: the edge of a desk of screens and keys."""
     w = at(0.90, -0.35, 0) @ turn(z=-24)
-    put(profile([(-0.34, 0), (0.30, 0), (0.30, 1.04), (0.20, 1.06), (-0.34, 0.86)], 1.0), "wall", w)
-    put(profile([(-0.36, 0.80), (-0.36, 0.875), (0.20, 1.080), (0.22, 1.00)], 1.04), "rib", w)
-    slope = w @ at(0, -0.075, 0.966) @ turn(x=20.3)
+    put(profile([(-0.34, 0), (0.30, 0), (0.30, 0.94), (0.20, 0.96), (-0.34, 0.76)], 1.0), "wall", w)
+    put(profile([(-0.36, 0.70), (-0.36, 0.775), (0.20, 0.980), (0.22, 0.90)], 1.04), "rib", w)
+    slope = w @ at(0, -0.075, 0.879) @ turn(x=20.1)
     crate((0.42, 0.34, 0.016), slope @ at(-0.24, 0, 0.012), "rubber")
     sheet(0.38, 0.30, slope @ at(-0.24, 0, 0.0215) @ turn(x=-90), "screen_a")
     for i in range(6):
@@ -1219,7 +1219,7 @@ def lights():
     light("SPOT", (3.6, 3.6, 4.9), (PLACE.x, PLACE.y, 1.0), 800, warm, 0.12, 62)
     light("SPOT", (2.4, 10.2, 5.0), (1.6, 13.2, 3.0), 260, warm, 0.15, 95)
     light("SPOT", (-3.6, 6.6, 3.9), tuple(HANG + Vector((0, 0, 0.6))), 700, warm, 0.12, 48)
-    light("SPOT", (1.4, 8.6, 4.6), (-0.02, 11.4, 2.6), 420, warm, 0.12, 48)
+    light("SPOT", (1.4, 8.6, 4.6), (0.42, 11.5, 2.6), 420, warm, 0.12, 48)
     light("AREA", (-1.57, 1.14, 1.62), (-1.57, 1.25, 1.1), 14, warm, 1.2, 0.07)
     light("AREA", (1.6, -2.6, 3.6), (0.2, 1.2, 0.8), 34, (1.0, 0.80, 0.62), 1.2)
     light("POINT", (1.55, 12.6, 3.6), (0, 0, 0), 90, ember, 0.4)
@@ -1385,26 +1385,29 @@ def beam(top, bottom, wide, wider, colour, strength, facing):
     return points, colours, faces
 
 
-def wires(name, which, where, colour, strength, thick=0.0008, longest=0.05, fill=0.05):
-    """A part of a tower as a drawing of light: its edges, and a breath of colour on its faces."""
+def wires(name, which, where, colour, strength, view, thick=0.0005, longest=0.055, fill=0.10):
+    """A tower as a flat drawing of light: seen from -y after `view`, only what faces the viewer, then put `where`."""
     out = []
     for each in which:
         mesh, world, _ = model(name)[each]
         bm = bmesh.new()
         bm.from_mesh(mesh)
-        bm.transform(where @ world)
-        k = where.to_scale()[0]
-        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0008 * k)
+        bm.transform(view @ world)
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0008)
+        bmesh.ops.dissolve_limit(bm, angle_limit=0.12, verts=bm.verts, edges=bm.edges)
+        bm.normal_update()
         for e in bm.edges:
-            if e.calc_length() > longest * k and (len(e.link_faces) != 2 or e.calc_face_angle() > 0.45):
-                a, b = (v.co.copy() for v in e.verts)
-                q = (b - a).to_track_quat("Z", "Y")
-                ring_ = [q @ Vector((thick * math.cos(t), thick * math.sin(t), 0)) for t in (0, 2.094, 4.189)]
-                out.append(([a + r for r in ring_] + [b + r for r in ring_], [(*colour, strength)] * 6, [(i, (i + 1) % 3, 3 + (i + 1) % 3, 3 + i) for i in range(3)]))
-        if fill:
-            bmesh.ops.dissolve_limit(bm, angle_limit=0.2, verts=bm.verts, edges=bm.edges)
-            bm.verts.index_update()
-            out.append(([v.co.copy() for v in bm.verts], [(*colour, fill)] * len(bm.verts), [tuple(v.index for v in f.verts) for f in bm.faces]))
+            sharp = len(e.link_faces) != 2 or e.calc_face_angle() > 0.45 or (e.link_faces[0].normal.y < 0) != (e.link_faces[1].normal.y < 0)
+            if e.calc_length() > longest and sharp and any(f.normal.y < -0.02 for f in e.link_faces):
+                a, b = (where @ v.co for v in e.verts)
+                n = (b - a).cross(Vector((0, 1, 0)))
+                if n.length > 1e-7:
+                    n = n.normalized() * thick
+                    out.append(([a - n, b - n, b + n, a + n], [(*colour, strength)] * 4, [(0, 1, 2, 3)]))
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.normal.y > -0.02], context="FACES")
+        bm.verts.index_update()
+        points = [where @ v.co for v in bm.verts]
+        out.append((points, [(*colour, fill)] * len(points), [tuple(v.index for v in f.verts) for f in bm.faces]))
         bm.free()
     return out
 
@@ -1449,8 +1452,8 @@ def floating(name, where, wide, high, tower, parts_, view, boxes=3):
         line((-w + 0.004, -h + i * high / 7), (w - 0.004, -h + i * high / 7), 0.0006, cyan, 0.16, -0.001)
     for i in range(1, 9):
         line((-w + i * wide / 9, -h + 0.004), (-w + i * wide / 9, h - 0.004), 0.0006, cyan, 0.16, -0.001)
-    k = high * 0.72
-    out.extend(wires(tower, parts_, at(-w * 0.36, -0.004, -h * 0.72) @ Matrix.Diagonal((k, k * 0.004, k, 1)) @ view, cyan, 0.85, 0.00055, 0.065, 0.045))
+    k = high * 0.78
+    out.extend(wires(tower, parts_, at(-w * (0.36 if boxes else 0.0), -0.004, -h * 0.72) @ Matrix.Diagonal((k, k * 0.004, k, 1)), cyan, 0.90, view))
     for i in range(boxes):  # notes, each with a line to what it is about
         z = h * (0.42 - 0.52 * i)
         x0, x1 = w * 0.40, w * 0.90
@@ -1488,7 +1491,7 @@ def air():
     painted("haze", [disc((g, 13.0, 1.5), 4.6, dusk, 0.20, eye, 28, 1.3, 0.75), disc((1.9, 12.2, 2.6), 3.6, (0.20, 0.32, 0.50), 0.10, eye, 24, 1.2)])
     shafts = []
     for x, y in ((LEFT + 9.0, 10.0), (LEFT + 5.0, 10.0), (LEFT + 9.0, 8.9), (LEFT + 5.0, 9.4)):
-        shafts.append(beam((x, y, ROOF + 0.25), (x - 0.9, y - 0.5, 0.6), 0.85, 1.25, cool, 0.085, eye))
+        shafts.append(beam((x, y, ROOF + 0.25), (x - 0.9, y - 0.5, 0.6), 0.85, 1.25, cool, 0.13, eye))
     painted("shafts", shafts)
     halos = [disc((1.55, 12.7, 3.62), 1.15, ember, 0.16, eye), disc((-2.05, 10.4, 2.5), 0.95, (0.70, 0.28, 1.0), 0.14, eye)]
     for x in (GATE[0] + 1.6, g, GATE[1] - 1.3):
@@ -1505,8 +1508,8 @@ def air():
         o.location = tip
         moves[o.name] = o
     view = turn(x=14) @ turn(z=-38)
-    moves["screen_left"] = floating("screen_left", picture_point(0.095, 0.415, 2.30), 0.150, 0.150, "railgun", built("railgun", 3), turn(x=14) @ turn(z=-60), 0)
-    moves["screen_right"] = floating("screen_right", picture_point(0.80, 0.555, 2.45), 0.30, 0.20, "pulse", built("pulse", 3), view)
+    moves["screen_left"] = floating("screen_left", picture_point(0.105, 0.42, 2.25), 0.140, 0.135, "railgun", built("railgun", 3), turn(x=14) @ turn(z=-60), 0)
+    moves["screen_right"] = floating("screen_right", picture_point(0.795, 0.545, 2.0), 0.255, 0.165, "pulse", built("pulse", 3), view)
     motes = []
     for i in range(60):
         u, v, d = chance.uniform(-0.3, 1.3), chance.uniform(0.02, 0.55), chance.uniform(1.6, 9)
@@ -1881,8 +1884,8 @@ def animate(moving):
 
 
 LAMPS = (  # for him and the tower: where, colour, watts
-    ((1.05, -1.55, 2.35), (1.0, 0.76, 0.52), 46),
-    ((-0.55, 3.30, 4.10), (0.66, 0.84, 1.0), 620),
+    ((0.95, -1.75, 2.30), (1.0, 0.78, 0.56), 95),
+    ((-0.30, 3.90, 4.10), (0.70, 0.86, 1.0), 480),
     ((-1.00, 0.85, 1.85), (0.72, 0.42, 1.0), 26),
 )
 
