@@ -145,13 +145,15 @@ def build():
     # ── level 2: four long barrels wide apart, a drum on each side ──
     on = grown(2, early)
     add(between((-0.20, 0, 0), (0.20, 0, 0), 0.034, 0.034, 16), "steel", on, smooth="round")
-    for i, (x, z) in enumerate(((-0.170, 0.065), (0.170, 0.065), (-0.170, -0.065), (0.170, -0.065))):
-        gun(on, move(x, 0.02, z), 0.56, 0.026)
-        pivot(f"level_2_muzzle_{i}", (x, 0.58, z), on)
-    for x in (-1, 1):
-        add(box((0.080, 0.16, 0.210), (x * 0.170, -0.01, 0)), "hull", on, bevel=0.009)
-        add(box((0.072, 0.026, 0.190), (x * 0.170, 0.27, 0)), "dark", on, bevel=0.005)
-        drum(on, move(x * 0.265, -0.03, 0.0), 0.115, 0.085)
+    sides = [arm(f"level_2_arm_{i}", move(x), on) for i, x in enumerate((-0.170, 0.170))]  # (they turn inwards, to where both aim)
+    for i, z in enumerate((0.065, 0.065, -0.065, -0.065)):
+        side = sides[i % 2]
+        gun(side, move(0, 0.02, z), 0.56, 0.026)
+        pivot(f"level_2_muzzle_{i}", (0, 0.58, z), side)
+    for x, side in zip((-1, 1), sides):
+        add(box((0.080, 0.16, 0.210), (0, -0.01, 0)), "hull", side, bevel=0.009)
+        add(box((0.072, 0.026, 0.190), (0, 0.27, 0)), "dark", side, bevel=0.005)
+        drum(side, move(x * 0.095, -0.03, 0.0), 0.115, 0.085)
     sight(on, move(0, 0.20, 0.085))
     add(between((0, 0.10, 0.03), (0, 0.20, 0.030), 0.008, 0.006, 8), "dark", on)
 
@@ -167,13 +169,14 @@ def build():
     on = grown(3, until(4, barrels))
     add(between((-0.30, 0, 0), (0.30, 0, 0), 0.040, 0.040, 16), "steel", on, smooth="round")
     for x in (-1, 1):
-        add(box((0.175, 0.20, 0.190), (x * 0.215, 0.01, 0)), "hull", on, bevel=0.012)
-        add(box((0.155, 0.028, 0.170), (x * 0.215, 0.30, 0)), "dark", on, bevel=0.005)
-        add(box((0.120, 0.075, 0.012), (x * 0.215, 0.0, 0.097)), "yellow", on, bevel=0.003)
-        drum(on, move(x * 0.355, -0.02, 0.0), 0.125, 0.085)
+        side = arm(f"level_3_arm_{(x + 1) // 2}", move(x * 0.215), on)
+        add(box((0.175, 0.20, 0.190), (0, 0.01, 0)), "hull", side, bevel=0.012)
+        add(box((0.155, 0.028, 0.170), (0, 0.30, 0)), "dark", side, bevel=0.005)
+        add(box((0.120, 0.075, 0.012), (0, 0.0, 0.097)), "yellow", side, bevel=0.003)
+        drum(side, move(x * 0.140, -0.02, 0.0), 0.125, 0.085)
         for i, (u, z) in enumerate(((-0.045, 0.050), (0.045, 0.050), (-0.045, -0.050), (0.045, -0.050))):
-            gun(on, move(x * 0.215 + u, 0.05, z), 0.56, 0.024)
-            pivot(f"level_3_muzzle_{2 * i + (x > 0)}", (x * 0.215 + u, 0.61, z), on)
+            gun(side, move(u, 0.05, z), 0.56, 0.024)
+            pivot(f"level_3_muzzle_{2 * i + (x > 0)}", (u, 0.61, z), side)
 
     # ── form 0, Shrapnel: two guns as thick as trees, their shells on the ring ──
     on = form(0)
@@ -189,8 +192,9 @@ def build():
     at = tilt(-4)
     add(between((-0.27, 0, 0), (0.27, 0, 0), 0.050, 0.050, 16), "steel", on, smooth="round", matrix=at)
     for i, x in enumerate((-0.130, 0.130)):
-        heavy(on, at @ move(x, 0, 0))
-        pivot(f"form_0_muzzle_{i}", at @ Vector((x, 0.68, 0)), on)
+        side = arm(f"form_0_arm_{i}", at @ move(x, 0, 0), on)
+        heavy(side, move())
+        pivot(f"form_0_muzzle_{i}", (0, 0.68, 0), side)
 
     # ── form 1, Wingbreaker: four barrels leaning outwards, a net of ice between their mouths ──
     on = form(1)
@@ -203,11 +207,13 @@ def build():
     upright = tilt(-62 + 84)
     add(ball(0.105, detail=(16, 10)), "dark", on, smooth=True, matrix=upright)
     lean = 40
-    for i, turn in enumerate(around(4, 45)):
+    for turn in around(4, 45):
         at = upright @ tilt(-90) @ turn @ tilt(90 - lean)
         gun(on, at @ move(0, 0.10, 0), 0.52, 0.030, "ice")
         add(lathe([(0.30, 0.040), (0.38, 0.040)], 14), "snow", on, smooth="round", matrix=at)
-        pivot(f"form_1_muzzle_{i}", at @ Vector((0, 0.64, 0)), on)
+    # (they point elsewhere: together they throw what they shoot out of the net)
+    muzzle("form_1_muzzle_0", upright @ move(0, 0.46, 0), on)
+    hinges("form_1_", on, front=0.12, at=upright)
     net(on, upright, math.sin(math.radians(lean)) * 0.60, math.cos(math.radians(lean)) * 0.60)
 
     # ── form 2, Low Fuse: one great rotary gun that aims level through a broad shield; a pair at its sides looks up ──
@@ -223,7 +229,8 @@ def build():
     on = form(2, barrels)
     level = tilt(-52)
     rotary(on, level @ move(0, 0.03, 0.045), "form_2_spin")
-    pivot("form_2_muzzle_0", level @ Vector((0, 0.75, 0.045)), on)
+    muzzle("form_2_muzzle_0", level @ move(0, 0.75, 0.045), on)
+    hinges("form_2_", on, rear=0.20, at=level)
     for x in (-1, 1):
         drum(on, level @ move(x * 0.215, -0.13, 0.0), 0.140, 0.120)
         gun(on, move(x * 0.330, 0.04, 0.05), 0.30, 0.024)

@@ -48,8 +48,13 @@ def boom(parent, wide, at, nozzles, k=1.6):
     for x in (-wide, wide):
         add(ball(0.036, (x, 0, 0), (12, 8)), "dark", parent, smooth=True, matrix=at)
     for i in range(nozzles):
-        x = (2 * i / (nozzles - 1) - 1) * wide * 0.86
-        spout(parent, at @ move(x) @ spin_z(-x * 80), k)
+        spout(parent, at @ fanned(wide, 2 * i / (nozzles - 1) - 1), k)
+
+
+def fanned(wide, x):
+    """Where a nozzle sits on a boom: -1 and 1 are those at its ends."""
+    x *= wide * 0.86
+    return move(x) @ spin_z(-x * 80)
 
 
 def trunk(parent, wide, up=0.0, size=0.205):
@@ -108,7 +113,7 @@ def build():
     boom(spray, 0.265, move(0, 0.12, 0), 3, 1.9)
     for x in (-1, 1):  # hoses, full of green
         add(cable([(x * 0.10, -0.06, 0.12), (x * 0.185, -0.03, 0.19), (x * 0.205, 0.10, 0.215), (x * 0.150, 0.235, 0.180)], 0.018, 10, 6), "acid", two, smooth=True)
-        pivot(f"level_2_muzzle_{(x + 1) // 2}", (x * 0.26, 0.33, 0), barrels)
+        muzzle(f"level_2_muzzle_{(x + 1) // 2}", move(0, 0.12) @ fanned(0.265, x) @ move(0, 0.118 * 1.9), barrels)
     pivot("level_2_muzzle_2", (0, 0.35, 0), barrels)
     more = grown(2, until(4))
     pots(more, 180, 1, lambda at: globe(more, at, 0.088))
@@ -125,8 +130,9 @@ def build():
         add(box((0.14, 0.08, 0.05), (x * 0.16, -0.06, 0.06)), "dark", three, bevel=0.007)
         jar(three, move(x * 0.235, -0.07, 0.03), 0.082, 0.36)
         add(cable([(x * 0.235, -0.07, 0.43), (x * 0.235, 0.02, 0.47), (x * 0.20, 0.17, 0.40), (x * 0.16, 0.245, 0.29)], 0.020, 10, 6), "acid", three, smooth=True)
-        pivot(f"level_3_muzzle_{(x + 1) // 2}", (x * 0.32, 0.33, 0.10), barrels)
+        muzzle(f"level_3_muzzle_{(x + 1) // 2}", move(0, 0.12, 0.10) @ fanned(0.37, x) @ move(0, 0.118 * 1.7), barrels)
     pivot("level_3_muzzle_2", (0, 0.54, 0.175), barrels)
+    hinges("level_3_", barrels, rear=0.15)
 
     corrosion(head, barrels)
     plague(head, barrels)
@@ -159,6 +165,7 @@ def corrosion(head, barrels):
     add(lathe([(0.445, 0.042), (0.475, 0.042)], 16), "slime", syringe, smooth="round", matrix=at)
     add(ball(0.026, (0, 0.725, -0.016), (10, 8)), "slime", syringe, smooth=True, matrix=at)
     pivot("form_0_muzzle_0", (0, 0.60, 0.085), syringe)
+    hinges("form_0_", syringe, rear=0.24)
     # what it is filled from
     more = form(0)
     pots(more, 180, 1, lambda at: globe(more, at, 0.088))
@@ -210,7 +217,8 @@ def nerve_gas(head, barrels):
         add(lathe([(0.12, 0.092), (0.125, 0.092)], 22), "slime", blowers, matrix=mouth)
         for a, b, c, k in ((0.0, 0.17, -0.01, 0.105), (0.075, 0.21, -0.05, 0.075), (-0.07, 0.22, -0.045, 0.070), (0.01, 0.265, -0.055, 0.080)):
             add(ball(k, (a, b, c), (12, 8)), "gas", blowers, smooth=True, matrix=mouth)
-        pivot(f"form_2_muzzle_{i}", (x, 0.36, -0.06), blowers)
+        muzzle(f"form_2_muzzle_{i}", mouth @ move(0, 0.22), blowers)
+    hinges("form_2_", blowers, rear=0.19)
     # the gas: heaps that run into each other
     ground = form(2)
     for start, heap in ((180, 1.0), (128, 0.85), (232, 0.9), (75, 0.75), (290, 0.8)):
