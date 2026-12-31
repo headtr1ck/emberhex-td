@@ -89,3 +89,15 @@ fn a_crowd_comes_that_nobody_can_stop() {
     let sim = &g.get::<Battle>().sim;
     assert_eq!((sim.phase, sim.lost()), (Phase::Fighting, 0));
 }
+
+#[test]
+fn a_script_sends_one_kind_and_waits_for_a_shot_and_a_blast() {
+    let script = "level 1; wait 0.3; put mortar 5 8 1 0; crowd 20 0; fired; slow 0.5; bursts; slow 0.25";
+    let mut g = told(script, &veteran(5));
+    let speed = |g: &Game| g.get::<Time<Virtual>>().relative_speed();
+    g.until("the shot", |g| speed(g) == 0.5);
+    let sim = &g.get::<Battle>().sim;
+    assert!(sim.creatures.iter().all(|c| c.kind == Enemy::Crawler) && !sim.creatures.is_empty());
+    assert!(!sim.shots.is_empty());
+    g.until("the blast", |g| speed(g) == 0.25);
+}
