@@ -19,9 +19,9 @@ for k in range(6):
     long = chance.uniform(0.85, 1.15)
     TENDRILS.append([
         BAG + d * 0.060 + Vector((0, 0, -0.165)),
-        BAG + d * 0.150 + Vector((0, -0.02, -0.165 - 0.120 * long)),
-        BAG + d * 0.185 + Vector((0, -0.07, -0.165 - 0.250 * long)),
-        BAG + d * 0.165 + Vector((0, -0.16, -0.165 - 0.370 * long)),
+        BAG + d * 0.130 + Vector((0, -0.05, -0.165 - 0.120 * long)),
+        BAG + d * 0.150 + Vector((0, -0.17, -0.165 - 0.230 * long)),
+        BAG + d * 0.120 + Vector((0, -0.33, -0.165 - 0.300 * long)),
     ])
 
 
@@ -33,7 +33,7 @@ def build():
 
     put("bag", "flesh", lump(BAG, SIZE, detail=(48, 32)))
     # lesser bladders grow out of it, all of one side
-    for x, y, z, r in ((0.150, -0.110, -0.045, 0.082), (0.075, -0.185, -0.020, 0.066), (-0.150, -0.105, -0.075, 0.060), (0.185, 0.035, -0.085, 0.052)):
+    for x, y, z, r in ((0.120, -0.100, -0.115, 0.062), (-0.135, -0.070, -0.110, 0.055), (0.020, 0.140, -0.110, 0.058)):
         put("bag", "flesh", lump(BAG + Vector((x, y, z)), r))
     # ribs, from the crown to the mouth
     for k in range(9):
@@ -52,9 +52,9 @@ def build():
         out = Vector((math.sin(a), math.cos(a), 0))
 
         def shape(u, v, a=a, k=k):
-            b = 1.60 - v * (0.72 + 0.16 * noise.noise(Vector((k * 3.1, u, 0))) - 0.25 * u * u)
-            w = a + u * 0.62 * (1 - 0.35 * v)
-            r = 1.05 + 0.05 * v
+            b = 1.60 - v * (1.02 + 0.20 * noise.noise(Vector((k * 3.1, u, 0))) - 0.38 * u * u)
+            w = a + u * 0.60 * (1 - 0.30 * v)
+            r = 1.05 + 0.09 * v * v
             return BAG + Vector((SIZE.x * r * math.cos(b) * math.sin(w), SIZE.y * r * math.cos(b) * math.cos(w), SIZE.z * r * math.sin(b)))
         put("bag", "shell", grown(shape, 24, 16, 0.016))
         put("bag", "horn", thorn(BAG + Vector((SIZE.x * 0.55 * out.x, SIZE.y * 0.55 * out.y, SIZE.z * 0.92)), out * 0.6 + Vector((0, 0, 1)), 0.055 * chance.uniform(0.7, 1.2), 0.014))
@@ -63,7 +63,7 @@ def build():
     ring = [BAG + Vector((0.092 * math.cos(a), 0.095 * math.sin(a), -0.160)) for a in (2 * math.pi * i / 8 for i in range(9))]
     put("core", "shell", cable(ring, 0.020, 12, 6))
     for n, points in enumerate(TENDRILS):
-        put(f"tendril_{n}", "shell", cable(points, [0.021, 0.015, 0.011, 0.006], 12, 12))
+        put(f"tendril_{n}", "shell", cable(points, [0.018, 0.013, 0.010, 0.006], 12, 12))
         for q, r in ((points[2], 0.017), (points[3], 0.021)):
             put(f"tendril_{n}", "flesh", lump(q, r))
     return lumps
@@ -91,10 +91,10 @@ def weigh(part, p):
 def ember(part, stuff, p):
     if stuff == "flesh" and part == "bag":
         # brightest at the bottom, where the fire is, with dark spores floating in it
-        low = 1 - smooth_step(-0.9, 0.9, (p.z - BAG.z) / SIZE.z)
+        low = 1 - smooth_step(-0.9, 0.35, (p.z - BAG.z) / SIZE.z)
         spots = smooth_step(0.10, 0.34, noise.noise(p * 24))
         cloud = 0.5 + noise.noise(p * 11) + 0.4 * noise.noise(p * 31)
-        return (0.10 + 0.40 * low + 0.45 * max(0, cloud)) * (1 - 0.9 * spots)
+        return (0.12 + 0.95 * low) * (0.30 + 0.7 * max(0, cloud)) * (1 - 0.9 * spots)
     if stuff == "flesh" and part != "core":
         return 0.35 + 0.8 * max(0, noise.noise(p * 60) + 0.3)
     if stuff == "flesh":
