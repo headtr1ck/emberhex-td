@@ -308,7 +308,7 @@ EYE = math.radians(80)  # how far round from the front an eye is made
 IRIS = math.radians(25.5)
 
 
-def eye_picture(size, iris, rim, glow, seed=1):
+def eye_picture(size, iris, rim, glow, light=1.0, seed=1):
     """An eye seen from the front, unrolled: pupil, fibres, the dark rim, and white that isn't white."""
     chance = np.random.default_rng(seed)
     y, x = (np.mgrid[0:size, 0:size] + 0.5) / size * 2 - 1
@@ -334,7 +334,7 @@ def eye_picture(size, iris, rim, glow, seed=1):
     edge = step(0.95, 1.10, q)[..., None]
     c = c * (1 - edge) + white * edge
     # a lamp far off, that is always there
-    spot = np.exp(-(((x + 0.115) / 0.040) ** 2 + ((y - 0.135) / 0.034) ** 2) ** 1.6)
+    spot = np.exp(-(((x + 0.115) / (0.040 * light)) ** 2 + ((y - 0.135) / (0.034 * light)) ** 2) ** 1.6)
     c = c + (np.array([1.0, 0.97, 0.92]) - c) * (0.85 * spot)[..., None]
     return np.clip(c, 0, 1)
 
@@ -955,7 +955,7 @@ def area(o):
 STRIP = 0.125  # of the picture, at its top, is painted and not baked: eyes, strands of hair
 KINDS = {  # roughness, metallic. Each is a material in the game, and all share the two pictures
     "skin": (0.55, 0.0),
-    "wet": (0.30, 0.0),
+    "wet": (0.55, 0.0),  # duller than wet: teeth that gleam look like metal
     "eye": (0.07, 0.0),
     "hair": (0.88, 0.0),
     "cloth": (0.82, 0.0),
@@ -1192,7 +1192,7 @@ class Person:
         rough, metal = KINDS[kind]
         m = plain(f"{self.name}_{kind}", (1, 1, 1), rough, metal, colour)
         nodes, links = m.node_tree.nodes, m.node_tree.links
-        if kind not in ("eye", "glass"):
+        if kind not in ("eye", "glass", "wet"):
             t, n = nodes.new("ShaderNodeTexImage"), nodes.new("ShaderNodeNormalMap")
             t.image = relief
             links.new(t.outputs[0], n.inputs["Color"])
@@ -1351,10 +1351,10 @@ def settle(h, lids=0.17, warm=0.10, speech=1.0, shut=0.0):
     h.cage, h.shut = h.v, shut
     h.on = smooth(h.v)
     blink = both("eyeBlink")
-    # so far that the lids just meet
+    # so far that the lids meet, and a little further: they are not equally far apart everywhere
     up, down = UPPER[0][6], LOWER[0][5]
     need = h.v[up, 2] - h.v[down, 2] - 0.0002
-    blink = blink * np.clip(need / -blink[up, 2], 0.8, 1.5)
+    blink = blink * np.clip(1.18 * need / -blink[up, 2], 0.8, 1.5)
     keys = {
         "open": tongue_up(h) + h.unit("jawOpen") * 0.62 * speech + (both("mouthLowerDown") * 0.18 + both("mouthUpperUp") * 0.12) * speech**2,
         "wide": both("mouthStretch") * 0.42 * speech + (both("mouthSmile") * 0.30 + both("mouthLowerDown") * 0.40 + both("mouthUpperUp") * 0.25) * speech**2.5 + h.unit("jawOpen") * 0.10,
@@ -1695,27 +1695,39 @@ def mouth(h):
     for name, k in (("upper", ~below), ("lower", below)):
         new = np.cumsum(k) - 1
         part = [tuple(new[i] for i in q) for q in f if all(k[i] for i in q)]
-        o = arch(v[k], part, moves, name, 72 - 50 * h.shut)  # shorter, or the lamp from behind gleams on its ends in the corners of closed lips
+        o = arch(v[k], part, moves, name, 72 - 20 * h.shut)  # shorter, or the lamp from behind gleams on its ends in the corners of closed lips
         shift = [0, -0.0008, -0.0020] if name == "upper" else [0, -0.0010, -0.0006]  # the upper ones show a little below the lip
         b = Skin(v[k], part).bind(points(o))
         row = high.copy()
         row.data = high.data.copy()
         bpy.context.collection.objects.link(row)
-        narrow, back = [1 - 0.5 * h.shut, 1, 1], [0, 0.018 * h.shut, 0]  # lips that close need teeth that don't stand in their corners
+        narrow, back = [1 - 0.2 * h.shut, 1, 1], [0, 0.006 * h.shut, 0]  # lips that close need teeth that don't stand in their corners
         if h.shut:  # and it is dark at the sides
             c, have = np.ones((len(row.data.vertices), 4), np.float32), row.data.color_attributes.get("tint")
             if have:
                 have.data.foreach_get("color", c.ravel())
-            tinted(row, c[:, :3] * (1 - 0.85 * step(0.0, 0.009, np.abs(points(row)[:, 0]) - 0.0265 + 0.035 * h.shut))[:, None])
+            tinted(row, c[:, :3] * (1 - 0.85 * step(0.0, 0.009, np.abs(points(row)[:, 0]) - 0.0265 + 0.02 * h.shut))[:, None])
         moved(row, points(row) * narrow - back + shift)
         moved(o, points(o) * narrow - back + shift)
         out.append((o, row, {n: Skin.carry(b, d[k]) for n, d in moves.items()}))
     bpy.data.objects.remove(high)
+    # what is dark behind them, or one looks through the head: a bag open to the front, whose floor goes with the jaw
+    c = np.array([0, v[:, 1].max() - 0.009, v[:, 2].mean()])
+    turns, deep = np.linspace(0, 2 * math.pi, 11)[:-1], np.radians([0, 30, 58, 84])
+    bag = np.array([[c + [0.034 * math.cos(a) * math.cos(t), -0.040 * math.sin(a), 0.0135 * math.cos(a) * math.sin(t)] for t in turns] for a in deep])
+    o = grid("mouth", bag, painted("mouth", (0.17, 0.055, 0.055), tint=False), closed=True)
+    inward = sum(np.array(q.normal) @ (c - [0, 0.012, 0] - np.array(q.center)) for q in o.data.polygons)
+    if inward < 0:
+        o.data.flip_normals()
+    floor = step(0.006, -0.006, points(o)[:, 2] - c[2])[:, None]
+    out.append((o, None, {n: d[~below].mean(0) * (1 - floor) + d[below].mean(0) * floor for n, d in moves.items()}))
     f = [a for a, _, g in h.faces if g == "helper-tongue"]
     v, f2, used = compact(h.v, f)
     o = mesh("tongue", v, f2)
     fine = finer(o, 1)
     fine.data.materials.append(painted("tongue", (0.80, 0.38, 0.36), grain=(600, 0.0006)))
+    for q in (o, fine):  # as far back as the teeth
+        moved(q, points(q) * [1 - 0.2 * h.shut, 1, 1] - [0, 0.006 * h.shut + 0.0015 * (h.shut > 0), 0])
     light = fewer(o, 230)
     b = Skin(v, f2).bind(points(light))
     out.append((light, fine, {k: Skin.carry(b, d[used]) for k, d in h.keys.items()}))
