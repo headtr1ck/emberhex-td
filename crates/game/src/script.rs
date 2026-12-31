@@ -4,9 +4,11 @@
 //! interface (412 wide). `hex COL ROW` touches a hex, `press`, `move` and `release` are single
 //! steps, `put ID COL ROW LEVEL FORM` builds a tower for nothing, `level N` starts a level, `endless N` the same without an end, `bot N` lets the scripted player play for N seconds of the
 //! game, `crowd N` sends N creatures that don't die, `parade N` one of each kind every N seconds, `row KIND N SECONDS`
-//! N of one kind so far apart, and `giants` the same as alphas, `look COL ROW FAR` looks at a hex from
-//! close by, `skip N` lets N seconds of the game go by at once, `fps` prints how fast it runs, and with
-//! `GAME3_FAST` how long the graphics chip needs for each step. `GAME3_SIZE=1280x2856` gives the window that size.
+//! N of one kind so far apart, and `giants` the same as alphas, `alpha KIND BREED` an alpha of that sort (more pairs send
+//! more of them, one behind the other), `wound PART` leaves all alphas that much of their health and `burn N` sets them on
+//! fire for N seconds, `look COL ROW FAR` looks at a hex from close by, `skip N` lets N seconds of the game go by at once,
+//! `fps` prints how fast it runs, and with `GAME3_FAST` how long the graphics chip needs for each step.
+//! `GAME3_SIZE=1280x2856` gives the window that size.
 
 use bevy::diagnostic::DiagnosticsStore;
 use bevy::input::touch::{TouchInput, TouchPhase};
@@ -18,7 +20,7 @@ use game3_sim::bot::Bot;
 use game3_sim::hex::Hex;
 use game3_sim::kinds::{ENEMIES, Enemy, HARMS, Tower, choice};
 use game3_sim::perks::THIRD;
-use game3_sim::sim::{Breed, Group, Wave};
+use game3_sim::sim::{BREEDS, Breed, Group, Wave};
 use game3_sim::strengths::ADVISED;
 
 use crate::battle::{Battle, Begin};
@@ -193,6 +195,28 @@ fn play(
                 };
                 b.sim.setup.waves = vec![Wave(ENEMIES.into_iter().rev().enumerate().map(group).collect())];
                 b.sim.call_wave();
+            }
+        }
+        "alpha" => {
+            // kinds and breeds by their names, and none of them dies
+            if let Some(mut b) = battle {
+                let named = |w: &[&str; 2]| {
+                    let enemy = ENEMIES.into_iter().find(|e| e.spec().id == w[0])?;
+                    Some((enemy, BREEDS.into_iter().find(|b| crate::dress::word(*b) == w[1])?))
+                };
+                let who = words[1..].as_chunks::<2>().0.iter().filter_map(named).enumerate();
+                let group =
+                    |(i, (enemy, breed))| Group { enemy, count: 1, gap: 1.0, start: i as f32 * 2.6, entrance: 0, alpha: 8.0, breed };
+                b.sim.setup.waves = vec![Wave(who.map(group).collect())];
+                b.sim.setup.strength = 1e4;
+                b.sim.call_wave();
+            }
+        }
+        "wound" | "burn" => {
+            if let Some(mut b) = battle {
+                for c in b.sim.creatures.iter_mut().filter(|c| c.alpha > 1.0) {
+                    if words[0] == "burn" { c.burn_time = number(1) } else { c.health = c.most * number(1) }
+                }
             }
         }
         "crowd" => {

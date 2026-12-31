@@ -10,6 +10,7 @@ mod camera;
 mod canvas;
 mod corpses;
 mod device;
+mod dress;
 mod effects;
 mod fps;
 mod hud;
@@ -97,6 +98,7 @@ fn app(engine: PluginGroupBuilder) -> App {
             view::plugin,
             corpses::plugin,
             shells::plugin,
+            dress::plugin,
             bloom::plugin,
             hud::plugin,
             powers::plugin,

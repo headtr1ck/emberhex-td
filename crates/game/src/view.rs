@@ -9,12 +9,13 @@ use game3_sim::hex::Pos;
 use game3_sim::kinds::{EVERYWHERE, Ending, Enemy, Harm, LAST, TOP, Tower, end, path};
 use game3_sim::map::Cell;
 use game3_sim::powers::Power;
-use game3_sim::sim::{Built, DT, Event, Group, Phase, RISING, Shot, ShotKind, Wave};
+use game3_sim::sim::{Breed, Built, DT, Event, Group, Phase, RISING, Shot, ShotKind, Wave};
 
 use crate::battle::{Advance, Battle};
 use crate::board::{BIOMES, OnField, deep, den, height, into_ground, middle_of_reactor, world};
 use crate::canvas::{Canvas, Look};
 use crate::corpses::{self, Dead, Death, Wardrobe, Worn};
+use crate::dress;
 use crate::effects::*;
 use crate::models::{Models, stride};
 use crate::save::Progress;
@@ -542,8 +543,12 @@ fn creatures(
             let place = Transform::from_translation(world(at, low) + from * (1.0 - out))
                 .with_rotation(Quat::from_rotation_y(view.yaw))
                 .with_scale(Vec3::splat(c.body().scale));
-            let e = commands.spawn((OnField, view, WorldAssetRoot(m.scene.clone()), place)).observe(find_player).id();
-            shown.creatures.insert(c.id, e);
+            let mut e = commands.spawn((OnField, view, WorldAssetRoot(m.scene.clone()), place));
+            e.observe(find_player);
+            if c.alpha > 1.0 {
+                e.insert(dress::Dressed::new(c)).observe(dress::put_on);
+            }
+            shown.creatures.insert(c.id, e.id());
             continue;
         };
         let Ok((_, mut view, mut place)) = views.get_mut(*e) else { continue };
@@ -571,7 +576,9 @@ fn creatures(
         if c.stun > 0.0 && playing && !view.iced {
             place.translation.x += (time.elapsed_secs() * 70.0 + c.id as f32).sin() * 0.012;
         }
-        place.rotation = Quat::from_rotation_y(view.yaw) * Quat::from_rotation_x(slope);
+        let (higher, lean) = dress::sway(c, HIGH, time.elapsed_secs());
+        place.translation.y += higher;
+        place.rotation = Quat::from_rotation_y(view.yaw) * lean * Quat::from_rotation_x(slope);
         if c.under && fx.chance() < dt * 30.0 {
             let way = fx.any();
             let at = world(at, 0.0) + Vec3::new(way.x, 0.0, way.z) * 0.35;
@@ -926,6 +933,9 @@ fn events(
                 let Some((t, from)) = muzzle(tower) else { continue };
                 match t.kind {
                     Tower::Pulse => {
+                        if let Some(at) = dress::plates_at(&b.sim, at, 0.12) {
+                            fx.glance(at);
+                        }
                         let (colour, wide) = match t.stats.ending {
                             // it glows the more the faster it fires
                             Some(Ending::BulletStorm) => (CYAN.mix(&rgb(1.0, 0.75, 0.35), t.heat), 0.05 + 0.03 * t.heat),
@@ -998,6 +1008,10 @@ fn events(
                 play("tesla");
             }
             Event::Burst { at, high, radius, harm, by } => {
+                if let Some(at) = dress::plates_at(&b.sim, at, radius).filter(|_| harm != Harm::Toxin) {
+                    fx.glance(at);
+                    fx.glance(at);
+                }
                 let at = world(at, if high { HIGH } else { 0.05 });
                 match by {
                     Some(Ending::Earthshaker) => {
@@ -1075,6 +1089,8 @@ fn events(
                 fx.beam(vec![foot, foot + Vec3::Y * 1.1], 0.16, ROSE * 1.3, 1.0);
                 play("rise");
             }
+            // (what is seen of that is in `dress::wear`)
+            Event::Shed { at } if b.sim.creatures.iter().any(|c| dress::is(c, Breed::Brooding) && c.at.distance(at) < 0.2) => play("die"),
             Event::Shed { at } => {
                 let at = world(at, 0.8);
                 fx.shards(at, 34, 3.4, 0.24, LinearRgba::new(0.75, 0.28, 0.50, 0.95));
@@ -1519,7 +1535,9 @@ fn draw(
         let spec = c.spec();
         let ground = height(map.cell(c.here));
         let at = b.at(c.id, c.at);
-        let (size, dark) = shadow(c.size() * 1.25 + 0.08);
+        // (sails throw a wide one)
+        let wide = if dress::is(c, Breed::Drifter) { 2.3 } else { 1.25 };
+        let (size, dark) = shadow(c.size() * wide + 0.08);
         let low = if spec.flies { 0.14 } else { ground + 0.02 };
         canvas.pool(false, world(at, low), size, dark);
         let body = if spec.flies { HIGH } else { 0.16 + c.over };
@@ -1586,10 +1604,22 @@ fn draw(
             let part = (c.health / c.most).clamp(0.0, 1.0);
             let wide = if c.boss() { 1.3 } else { 0.3 + c.size() * 0.55 };
             let tall = if c.boss() { 0.13 } else { 0.075 };
-            let over = world(at, body + 0.32 + c.size() * if c.boss() { 1.5 } else { 0.7 });
+            // (what an alpha wears stands high)
+            let high = if c.alpha > 1.0 {
+                2.6
+            } else if c.boss() {
+                1.5
+            } else {
+                0.7
+            };
+            let over = world(at, body + 0.32 + if c.alpha > 1.0 { dress::bulk(c) } else { c.size() } * high);
             let colour = if part > 0.5 { rgb(1.0, 0.5, 0.08) } else { rgb(1.0, 0.12, 0.05) };
             canvas.bar(true, over, wide + 0.07, tall + 0.07, 0.0, 1.0, LinearRgba::new(0.006, 0.005, 0.012, 1.0));
             canvas.bar(true, over, wide, tall, 0.0, part, colour);
+            if dress::mends(c) {
+                // what has just healed
+                canvas.bar(true, over, wide, tall, (part - 0.10).max(0.0), part, HEAL * (0.45 + 0.35 * (now * 5.0).sin()));
+            }
         }
     }
 }
@@ -1597,6 +1627,6 @@ fn draw(
 pub fn plugin(app: &mut App) {
     app.init_resource::<Shown>().add_systems(
         Update,
-        (furnish, towers, turning, creatures.before(Dead), freeze, others, events, draw.after(Dead)).chain().after(Advance),
+        (furnish, towers, turning, creatures.before(Dead), dress::wear, freeze, others, events, draw.after(Dead)).chain().after(Advance),
     );
 }

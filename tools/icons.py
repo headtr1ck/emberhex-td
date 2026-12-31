@@ -1,5 +1,6 @@
 """Renders the portraits of all towers and creatures: small pictures for buttons and lists. Of a tower
-also each path (<id>_0.png, at level 4) and each of its endings (<id>_0_1.png, at level 5).
+also each path (<id>_0.png, at level 4) and each of its endings (<id>_0_1.png, at level 5); of a creature
+also each sort of alpha there is of it (<id>_plated.png).
 
 flatpak run org.blender.Blender --background --python-exit-code 1 --python $PWD/tools/icons.py [-- id ...]
 """
@@ -16,7 +17,10 @@ ROOT = Path(__file__).resolve().parents[1]
 wanted = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
 OUT = ROOT / "assets/icons"
 OUT.mkdir(exist_ok=True)
-SKIP = {"mine", "nest", "cave", "rift", "drone"}
+SKIP = {"mine", "nest", "cave", "rift", "drone", "alphas", "shells"}
+
+sys.path.insert(0, str(ROOT / "tools/models"))
+import alphas
 
 TOWERS = {"pulse", "mortar", "cryo", "flamer", "flak", "railgun", "tesla", "rockets", "minelayer", "laser", "relay", "toxin", "dronepad"}
 FORM, END = 4, 5  # the levels at which a tower takes a path, and one of its endings
@@ -30,19 +34,45 @@ def there(name, level, path, end):
     return all(level >= END and each == (path, end) for each in ends) and all(tests[word](int(n)) for word, n in re.findall(r"(?:^|_)(form|path|level|until)_(\d+)", name))
 
 
+def names(model):
+    raw = model.read_bytes()
+    return [n.get("name", "") for n in json.loads(raw[20 : 20 + int.from_bytes(raw[12:16], "little")])["nodes"]]
+
+
+def dress(kind, breed):
+    """Puts on it what it wears as an alpha. It has its pose already."""
+    frame = next(o for o in bpy.data.objects if o.type == "ARMATURE")
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=str(DRESSES))
+    alphas.stuffs()
+    for o in set(bpy.data.objects) - before:
+        words = o.name.split("/")
+        if words[:2] != [kind, breed] or words[3].startswith(("torn", "wound")):
+            bpy.data.objects.remove(o)
+            continue
+        bone = frame.pose.bones[words[2]]
+        o.matrix_world = frame.matrix_world @ bone.matrix @ bone.bone.matrix_local.inverted() @ frame.matrix_world.inverted() @ o.matrix_world
+        for slot in o.material_slots:
+            stuff = slot.material.name.split(".")[0]
+            slot.material = next(m for m in reversed(list(bpy.data.materials)) if m.name.split(".")[0] == stuff and "alpha" in m)
+
+
 def steps(model):
     """What to show of a model, as (level, path, ending): of a tower as it is when just built, each of its
     paths, and each of their endings that it has parts for."""
     if model.stem not in TOWERS:
         return [(1, None, None)]
-    raw = model.read_bytes()
-    names = [n.get("name", "") for n in json.loads(raw[20 : 20 + int.from_bytes(raw[12:16], "little")])["nodes"]]
-    ends = sorted({(int(p), int(e)) for n in names for p, e in re.findall(ENDING, n)})
+    ends = sorted({(int(p), int(e)) for n in names(model) for p, e in re.findall(ENDING, n)})
     return [(1, None, None)] + [(FORM, path, None) for path in (0, 1, 2)] + [(END, *each) for each in ends]
 
 
 models = [p for p in sorted((ROOT / "assets/models").glob("*.glb")) if p.stem not in SKIP and (not wanted or p.stem in wanted)]
-for model, level, path, end in [(m, *step) for m in models for step in steps(m)]:
+DRESSES = ROOT / "assets/models/alphas.glb"
+worn = sorted({tuple(n.split("/")[:2]) for n in names(DRESSES)})
+shown = [(m, *step, None) for m in models for step in steps(m)] + [(m, 1, None, None, breed) for m in models for kind, breed in worn if kind == m.stem]
+if "alphas" in wanted:  # those only, of all kinds
+    shown = [(ROOT / "assets/models" / f"{kind}.glb", 1, None, None, breed) for kind, breed in worn]
+for model, level, path, end, breed in shown:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     bpy.ops.import_scene.gltf(filepath=str(model))
@@ -67,6 +97,8 @@ for model, level, path, end in [(m, *step) for m in models for step in steps(m)]
                     if walk.slots:
                         o.animation_data.action_slot = walk.slots[0]
         scene.frame_set(4)
+    if breed:
+        dress(model.stem, breed)
     bpy.context.view_layer.update()
     deps = bpy.context.evaluated_depsgraph_get()
     points = []
@@ -103,8 +135,8 @@ for model, level, path, end in [(m, *step) for m in models for step in steps(m)]
     scene.render.engine = "CYCLES"
     scene.cycles.samples = 48
     scene.render.film_transparent = True
-    scene.render.resolution_x = scene.render.resolution_y = 192
+    scene.render.resolution_x = scene.render.resolution_y = 144 if breed else 192
     scene.view_settings.view_transform = "Standard"
     scene.render.image_settings.color_mode = "RGBA"
-    scene.render.filepath = str(OUT / ("_".join([model.stem, *(str(n) for n in (path, end) if n is not None)]) + ".png"))
+    scene.render.filepath = str(OUT / ("_".join([model.stem, *(str(n) for n in (path, end, breed) if n is not None)]) + ".png"))
     bpy.ops.render.render(write_still=True)

@@ -218,6 +218,12 @@ impl Level {
         all
     }
 
+    /// The sorts of alphas that come in it.
+    pub fn breeds(&self) -> Vec<Breed> {
+        let which = LEVELS.iter().position(|l| l.name == self.name).unwrap_or(0);
+        (0..self.waves).filter_map(|w| self.boss(which, w)).filter(|b| b.1 > 1.0).map(|b| b.2).collect()
+    }
+
     /// The waves, always the same for the same level.
     pub fn waves(&self, which: usize) -> Vec<Wave> {
         self.make(which, self.waves, self.roster, self.extra)

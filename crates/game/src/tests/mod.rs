@@ -8,6 +8,7 @@ mod battle;
 mod briefing;
 mod corpses;
 mod device;
+mod dress;
 mod ends;
 mod field;
 mod game;

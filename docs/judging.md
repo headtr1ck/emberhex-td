@@ -397,3 +397,23 @@ What nearly all of them said:
 | Third star on open ground | 4 towers | at least 7 |
 
 Not followed: ember for calling waves early (haste is not to be rewarded).
+
+## Five sorts of alphas (31 December)
+
+A fresh agent got two sheets from the game's camera at the size they have on a phone: each sort in a row of
+its own, on four kinds of body (the drifter on its two), first unhurt and then one second after losing almost
+half their health. It was told that a row is one sort of leader, and nothing else. How sure it was of the
+trait, from the first sheet and from both:
+
+| Sort | What the judge took it for | Sure | What was changed afterwards |
+|---|---|---|---|
+| Plated | Armour that shrugs off small hits: use heavy single shots | 92 / 92 | Nothing |
+| Mending | Heals itself: don't let it get away half dead. Told by the crosses, the green end of the bar and the brighter veins | 80 / 95 | Veins bend and fork (they looked like a plastic grid), wounds darker and ragged (they looked like chillies) |
+| Drifter | Flies over everything: anti-air | 80 / 82 | A wider shadow, for the ring seemed out of place |
+| Brooding | First: sacs that burst and do harm. Then: young come out as it is wounded, have splash ready | 65 / 93 | Sacs yellower, to stand out from orange bodies |
+| Leader | Charges, or has thorns; it could not tell | 45 / 45 | Nothing: it is large and tough, and there is no trick to find |
+
+It also said that the health bars hid the backs of six of them: the bar of an alpha is higher now. Hardest to
+make out is a small body: the sacs of a skitterer, the crown of a shard. That sacs hold young is only sure
+once the first row has burst; that the young move in them can't be seen in a still picture. Nobody has judged
+them again since these changes, and none of the pictures showed a mending one in fire.

@@ -6,10 +6,12 @@ use game3_sim::kinds::{ENEMIES, Enemy, Tower};
 use game3_sim::levels::{LEVELS, Level, PER_SECTOR, SECTORS};
 use game3_sim::map::{COLS, Cell, ROWS};
 use game3_sim::maps;
+use game3_sim::sim::{BREEDS, Breed};
 use game3_sim::strengths::{ADVISED, FEW};
 
 use crate::battle::{Battle, Begin, demo_level};
 use crate::board::BIOMES;
+use crate::dress;
 use crate::hud::{self, Hud, traits, wide};
 use crate::models::Models;
 use crate::save::Progress;
@@ -808,6 +810,24 @@ fn archive(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, talks: 
                 });
             }
         });
+        l.spawn((art.strong("WHO LEADS THEM", 15.0, BAD), Node { margin: UiRect::vertical(px(8)), ..default() }));
+        for b in BREEDS {
+            let known = LEVELS[..=progress.won().min(LEVELS.len() - 1)].iter().any(|l| l.breeds().contains(&b));
+            let node = fixed(Node { padding: UiRect::all(px(10)), margin: UiRect::bottom(px(8)), ..row(12.0) });
+            l.spawn((panel(node), Pickable::IGNORE)).with_children(|r| {
+                let kind = if b == Breed::Drifter { Enemy::Spore } else { Enemy::Crawler };
+                let colour = if known { Color::WHITE } else { Color::srgba(0.0, 0.0, 0.0, 0.95) };
+                r.spawn(art.portrait(&dress::portrait(kind, Some(b)), 88.0, colour));
+                r.spawn((Node { flex_grow: 1.0, flex_basis: px(0), ..column(3.0) }, Pickable::IGNORE)).with_children(|c| {
+                    let (name, about) = b.told();
+                    c.spawn(art.strong(if known { name } else { "Not met yet" }, 17.0, if known { INK } else { FAINT }));
+                    if known {
+                        c.spawn(art.text(format!("{about}."), 14.0, DIM));
+                        c.spawn(art.text(story::leads(b), 14.0, INK));
+                    }
+                });
+            });
+        }
     });
 }
 

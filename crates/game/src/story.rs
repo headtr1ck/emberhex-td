@@ -2,6 +2,7 @@
 
 use bevy::prelude::*;
 use game3_sim::kinds::Enemy;
+use game3_sim::sim::Breed;
 
 use crate::save::Progress;
 use crate::sound::Sounds;
@@ -450,6 +451,21 @@ pub fn lore(enemy: Enemy) -> (&'static str, &'static str) {
             "It was a star, or it ate one. It isn't clear that it sees a difference.",
             "There was no hatred in it. It was cold, and we were warm. That was all it ever was.",
         ),
+    }
+}
+
+/// What she wrote about each sort of alpha.
+pub fn leads(breed: Breed) -> &'static str {
+    match breed {
+        Breed::Leader => "The others fall in behind it. I have never seen it give an order. I think they feel safer there.",
+        Breed::Plated => "It found what was left of our first drill, and grew it into its back. You can still read a serial number.",
+        Breed::Drifter => "It is so full of gas that it can hardly steer. It doesn't mind. It has the best view of all of us.",
+        Breed::Brooding => {
+            "The young ride on its back, where it is warm. You can see them turn over in their sleep. Hurt it, and it lets them go."
+        }
+        Breed::Mending => {
+            "What is shot off in the morning has leaves on it by noon. In fire the green goes out of its veins, and in poison too."
+        }
     }
 }
 

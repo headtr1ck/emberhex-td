@@ -1000,6 +1000,10 @@ impl Worn {
 }
 
 fn tinted(mut copy: StandardMaterial, how: Worn) -> StandardMaterial {
+    if copy.unlit && how != Worn::Hot {
+        // it glowed by its colour alone
+        (copy.unlit, copy.base_color) = (false, Color::WHITE);
+    }
     let skin = how.skin();
     let was = copy.base_color.to_linear().to_vec3();
     // (a shell without colours is white)

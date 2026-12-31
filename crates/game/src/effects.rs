@@ -245,6 +245,19 @@ impl Effects {
         }
     }
 
+    /// A shot that glances off thick iron: a few white sparks, and one streak that flies on.
+    pub fn glance(&mut self, at: Vec3) {
+        let at = at + self.any() * Vec3::new(0.22, 0.08, 0.22);
+        let hot = rgb(1.0, 0.86, 0.55);
+        self.bit(Bit { at, life: 0.13, size: (0.36, 0.12), colour: hot * 2.6, look: Look::Star, ..default() });
+        for n in 0..6 {
+            let way = self.any();
+            let speed = Vec3::new(way.x, 0.5 + 0.5 * way.y.abs(), way.z) * if n == 0 { 5.5 } else { 2.6 };
+            let life = self.between(0.22, 0.45);
+            self.bit(Bit { at, speed, fall: 6.0, life, size: (0.07, 0.025), colour: hot * 4.5, streak: 0.09, drag: 0.6, ..default() });
+        }
+    }
+
     /// Splinters that fly, tumble and come to rest.
     pub fn shards(&mut self, at: Vec3, n: u32, speed: f32, size: f32, colour: LinearRgba) {
         for _ in 0..n {

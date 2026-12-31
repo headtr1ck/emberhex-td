@@ -125,6 +125,31 @@ with the same bones in the same order and a colour for each corner instead of te
 
 `wraith` has two materials, the blended one being its veil; its transparency is in the vertex colours.
 
+## What alphas wear
+
+An alpha is its kind at 1.75 times the size, with something on that says which of the five sorts it is.
+All of that is in `alphas.glb`, made by `alphas.py`: about 2,000 to 4,600 triangles for each of 38 dresses,
+without textures, with colours in the corners only.
+
+| Sort | What it wears | What moves |
+|---|---|---|
+| `leader` | A crown of ivory horns wider than its body, a mane of spines that burn at their ends | |
+| `plated` | Overlapping plates of dark iron with bright worn edges | Shots spray sparks from them |
+| `drifter` | Three ribbed bladders over it, two wide sails | It bobs and leans, the sails beat slowly |
+| `brooding` | Three rows of sacs, each with something dark curled up in it | They swell before they burst, a row at a time; torn skins stay |
+| `mending` | Pale new skin and leaves, a net of veins, up to five wounds | Light runs along the veins while it heals, and the wounds close; in fire and poison the veins are black and the leaves brown |
+
+A piece is called `kind/breed/bone/part` and lies where it sits on the standing creature. The game hangs
+it on that bone (`crates/game/src/dress.rs`), so it goes wherever the body goes, also when that dies.
+Parts with a meaning: `sac_ROW_N`, `young_ROW_N` (inside it), `torn_ROW_N` (what is left), `wound_N`,
+`bladder_N`, `sail_N`; `veins` has a texture coordinate that runs along it.
+
+The script measures the body by rays from all sides, so a changed creature only needs it to be run
+again, and a new kind a line in its table `BODIES`. Then `tools/icons.py -- alphas` makes the portraits.
+What the pieces are made of stands twice, in the script for the portraits and in `dress.rs` for the game.
+
+## Places
+
 Also where they come from, still things, baked, up to 8,000 triangles:
 
 - `cave` and `rift` (from the sixth sector on) are shafts that go 2 deep. Both are made from `shaft.py`.

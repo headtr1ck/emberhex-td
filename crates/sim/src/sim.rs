@@ -382,6 +382,10 @@ impl Creature {
     pub fn boss(&self) -> bool {
         self.spec().boss || self.alpha > 1.0
     }
+    /// How often it has broken, or let go of its young, already.
+    pub fn broken(&self) -> u8 {
+        self.broken
+    }
     pub fn size(&self) -> f32 {
         self.spec().size * if self.alpha > 1.0 { ALPHA_SIZE } else { 1.0 }
     }

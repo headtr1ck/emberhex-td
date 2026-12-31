@@ -1,6 +1,7 @@
 use bevy::prelude::KeyCode;
 use game3_sim::kinds::{ENEMIES, Enemy};
 use game3_sim::levels::LEVELS;
+use game3_sim::sim::BREEDS;
 
 use super::game::*;
 use crate::save::Progress;
@@ -71,6 +72,18 @@ fn whoever_was_not_met_has_no_name() {
     g.tap(Act::Shelf(false));
     assert!(g.words().contains("Not met yet"), "{}", g.words());
     assert!(!g.words().contains(Enemy::Titan.spec().name), "{}", g.words());
+}
+
+#[test]
+fn the_sorts_of_alphas_are_told_of_once_they_were_met() {
+    let told = |won: usize| {
+        let mut g = archive(&veteran(won));
+        g.tap(Act::Shelf(false));
+        let words = g.words();
+        BREEDS.map(|b| words.lines().any(|l| l == b.told().0) && words.contains(crate::story::leads(b)))
+    };
+    assert_eq!(told(0), [true, false, false, false, false]);
+    assert_eq!(told(LEVELS.len()), [true; 5]);
 }
 
 #[test]
