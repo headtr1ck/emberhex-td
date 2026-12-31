@@ -70,7 +70,7 @@ feet don't slide. (Sizes count too: a creature shown at 1.2 times its size has 1
 
 What has no stride touches no ground: play its `walk` at any speed. Flyers and the wraith need a
 shadow on the ground below them, or nobody sees how high they are. A creature that has died should
-stop glowing: turn down its material's `emissive` while `death` plays.
+stop glowing: turn down `emissive` while `death` plays, on a copy of its material, as all of a kind share one.
 
 `wraith` has two materials, the blended one being its veil; its transparency is in the vertex colours.
 

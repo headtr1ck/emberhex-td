@@ -69,3 +69,63 @@ What the judges kept saying, and is still true:
 - Nothing can be told about motion from two still pictures. What they expect: lightning and fire
   that flicker or are gone while idle, arrows and rings on the relay that run outwards, steam from
   the reactor's towers.
+
+## Creatures
+
+Each round was a fresh agent with three to five creatures under neutral names: from the front, from
+the game's angle, both again as small as in the game, and six pictures each of `walk` and `death`
+from both sides. It was told that these are enemies in a top-down tower defense game on phones, that
+one hexagon is a tile, and how many triangles they have, and nothing else. The number is how sure it
+was. Every model was judged in the state it has now.
+
+| Model | Round | What the judge took it for | Sure | What was changed afterwards |
+|---|---|---|---|---|
+| `crawler` | 1 | Basic walker without a special trait | 65 | Eyes on top of the head, longer and paler jaws, darker behind (the front couldn't be told from above), fewer triangles |
+| | 2 | Standard grunt, no trait | 60 | Nothing |
+| `skitterer` | 1 | Fast runner | 75 | Tail bristles shortened (they looked like feelers), larger eyes and jaws, more bounce, fewer triangles |
+| | 2 | Fast runner, little health | 80 | Nothing |
+| `swarmling` | 1 | Swarm fodder | 70 | Much larger, paler jaws, darker tail (it promised a sting) |
+| | 2 | Swarmling, tiny and numerous | 80 | Nothing |
+| `shellback` | 1 | Slow armoured tank | 88 | Its plates slide over one another, head further out |
+| | 2 | The same | 85 | Narrower gaps ("they say weak spot"), fewer cracks, a jointed belly |
+| | 3 | The same | 90 | Nothing |
+| `spore` | 1 | Floating gas bag, flies over the maze | 90 | Livelier breathing, fewer triangles |
+| | 2 | Slow, drifting flyer; from above too much like the brood | 65 | Dark cap over the bag, longer trailing tendrils |
+| | 3 | Gas bag, ordinary flyer | 85 | Nothing |
+| `manta` | 1 | Flyer | 95 | Fewer triangles |
+| | 2 | Fast flyer | 85 | Nothing |
+| `mender` | 1 | Healer; or poison | 75 | Darker gaps in the organ, stronger pulse |
+| | 2 | Healer; or acid, 30 | 55 | The organ is a green cross in a dark cup now |
+| | 3 | Healer | 90 | Nothing |
+| `brood` | 1 | Carries young, bursts into them | 80 | |
+| | 2 | The same | 75 | The sack ends as an empty rag instead of a smaller ball |
+| | 3 | The same | 85 | Nothing |
+| `wraith` | 1 | Phantom: phasing, dodges shots | 70 | More contrast in the veil |
+| | 2 | Phasing or cloaked wraith | 80 | Nothing |
+| `magmite` | 1 | Magma brute, immune to fire | 65 | A head with eyes and teeth, fewer cracks |
+| | 2 | Molten brute, resists fire | 65 | Nothing |
+| `burrower` | 1 | Boss (85), burrowing worm (60) | 60 | Blades open wider |
+| | 2 | Armoured worm that tunnels | 75 | Larger, paler digging claws |
+| | 3 | Burrowing worm, elite or boss | 80 | Nothing |
+| `queen` | 1 | Flying boss; perhaps drops young, 10 | 85 | Darker wings, larger head |
+| | 2 | Flying boss, possibly a carrier | 80 | Smaller eyes ("goggles"), longer jaws, fewer cracks |
+| | 3 | Flying boss (90), queen of a brood (60) | 75 | Nothing |
+| `titan` | 1 | Ground boss | 88 | Head further out |
+| | 2 | Ground boss, slow, massively armoured | 90 | Fewer cracks |
+| | 3 | The same | 90 | Nothing |
+| `nest` | 1 | Nest that spawns enemies | 92 | Larger mouth, fewer eggs |
+| | 2 | The same | 90 | Nothing |
+
+What the judges kept saying, and is still true:
+
+- **The dead go on glowing**, so they look alive. The glow is in the textures; the game has to turn
+  it down while `death` plays.
+- **Flyers need a clear shadow** right below them. It was asked for in every round.
+- **Triangles:** they want 1,000 to 1,500 for what comes by the hundred, and a lighter model for
+  far away. All are below the agreed limit, but nobody has measured it on a phone.
+- **From above** the best parts of the burrower (its mouth) and the titan (its back) hardly show, and
+  the legs of crawler and shellback move little.
+- **The titan** is called a stock lava demon each time, frightening but not very alien, and the
+  magmite a stock golem. The wraith's violet stands out little against violet ground.
+- Black and orange everywhere means that only the outline tells the creatures apart. No two were
+  seriously mixed up in the end; shellback and magmite, and burrower and titan, come closest.
