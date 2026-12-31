@@ -18,6 +18,7 @@ that of its release.
 - **Rockets fly out of their tubes.** The one you see in the launcher is the one that is fired, whether hornet,
   fat bomb or red lance, and the next one slides in behind it in time for the next shot. The bombs of the
   mortar do the same.
+- **Six new maps in the first three sectors,** and neighbouring levels no longer look the same.
 
 ### Changed
 
@@ -32,6 +33,9 @@ that of its release.
 - **Creatures have bodies.** They step aside for each other, overtake where there is room, climb over
   slower ones where there is none, and keep off walls and towers. They are a little smaller for it, and
   giants fit into their canyon.
+- **Where they come two ways, the ways wind round each other.** One tower between them can guard both a
+  little, or stand in a bend and guard one of them well. Frozen Fork, Two Rivers, Sunken Field and The Wheel
+  are drawn anew.
 
 ### Fixed
 

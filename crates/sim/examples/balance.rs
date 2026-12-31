@@ -51,7 +51,9 @@ const LEADERS: f32 = 0.88;
 /// Within these bounds: a boss is to be feared, but no wall.
 const WEAKEST: f32 = 0.45;
 const STRONGEST: f32 = 1.1;
-/// So much the waves of a level may be weakened for the sake of its bosses.
+/// Even where that is still too much, it is not weaker than this: then its waves are.
+const LEAST: f32 = 0.3;
+/// So much the waves of a level may be weakened for the sake of its bosses, before those are.
 const EASED: f32 = 0.78;
 
 struct Found {
@@ -153,7 +155,7 @@ fn find(level: usize) -> Found {
     let mut eased = 1.0;
     while !won(&each, bosses) {
         // those who come along with a boss leave it some room, and only then it gets weaker itself
-        if eased > EASED {
+        if eased > EASED || bosses <= LEAST {
             each.iter_mut().skip(FIRST).for_each(|x| *x *= 0.97);
             eased *= 0.97;
         } else {
