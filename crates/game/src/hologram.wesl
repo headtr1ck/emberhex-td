@@ -32,5 +32,5 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let light = (tone * (1.15 * form + band) + rim * (0.2 + 0.6 * tone)) * line * burn * colour.a;
     // where it is brightest it turns to white
     let white = saturate(light - 0.55) * 0.75;
-    return vec4<f32>(mix(colour.rgb, vec3<f32>(1.0), white) * light * 1.5, 0.9 * saturate(tone * 2.4) * colour.a);
+    return vec4<f32>(mix(colour.rgb, vec3<f32>(1.0), white) * light * 1.5, 0.97 * smoothstep(0.02, 0.4, tone) * colour.a);
 }
