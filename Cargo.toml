@@ -17,3 +17,7 @@ opt-level = 3
 lto = "thin"
 codegen-units = 1
 strip = "debuginfo"
+
+# wgpu 30 gives up on Mali phones after some seconds; see third_party/README.md
+[patch.crates-io]
+wgpu-hal = { path = "third_party/wgpu-hal" }
