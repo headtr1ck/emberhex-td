@@ -1,0 +1,32 @@
+# Dependabot opens pull requests for newer versions, once a week. It does not see changed copies in
+# third_party.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      # a new Bevy is work of its own, and wgpu has to fit it
+      bevy:
+        patterns: ["bevy*", "wgpu*", "naga*"]
+      rust:
+        patterns: ["*"]
+        exclude-patterns: ["bevy*", "wgpu*", "naga*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: gradle
+    directory: /android
+    schedule:
+      interval: weekly
+    ignore:
+      # must fit the `android-activity` crate that Bevy uses
+      - dependency-name: "androidx.games:games-activity"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
