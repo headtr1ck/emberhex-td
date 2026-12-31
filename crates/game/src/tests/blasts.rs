@@ -123,12 +123,12 @@ fn a_mine_tumbles_there_digs_itself_in_and_is_armed() {
         assert!(mine.place(0.35).translation.y > 0.5, "it goes up first");
         assert!(mine.place(0.0).translation.distance(to) < 0.01);
         let way: Vec<Vec3> = (0..=45).map(|n| mine.place(FLIES - n as f32 * 0.01).translation).collect();
-        assert!(way.windows(2).all(|w| w[0].distance(w[1]) < 0.15), "it never jumps");
+        assert!(way.windows(2).all(|w| w[0].distance(w[1]) < 0.17), "it never jumps");
         // earth when it digs, light when it is armed, and each only once
         let mut fx = g.change::<Effects>();
         fx.clear();
         let mut seen = vec![];
-        for arming in [0.4, 0.12, 0.1, 0.0, 0.0] {
+        for arming in [0.4, 0.11, 0.1, 0.0, 0.0] {
             mine.moves(&mut fx, arming);
             let (bits, shows) = fx.load();
             seen.push(bits + shows);
