@@ -6,15 +6,18 @@
 
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::gltf::{Gltf, GltfMesh};
+use bevy::light::NotShadowCaster;
 use bevy::math::Affine3A;
+use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
 use game3_sim::kinds::{ENEMIES, Enemy};
 use std::collections::HashMap;
 use std::f32::consts::PI;
 
+use crate::battle::Battle;
 use crate::board::Land;
-use crate::corpses::{MOST, SPARE, Worn, flake, ichor};
+use crate::corpses::{MOST, SPARE, Worn, flake, ichor, tinted};
 use crate::effects::{Bit, Effects, rgb};
 use crate::models::Models;
 use crate::ragdoll::Solid;
@@ -34,6 +37,10 @@ const EACH: usize = 10;
 const OFTEN: f32 = 0.1;
 /// How bright the picture of the ground is in the mean, which its colours are multiplied by.
 const GROUND: f32 = 0.473;
+
+/// So many lie in one place at most, and how far that reaches, in hexes.
+pub const HEAPED: usize = 8;
+pub const PLACE: f32 = 0.55;
 
 /// What is left of a boss lies there so much longer, and the next wave doesn't sweep it away.
 const LASTS: f32 = 4.0;
@@ -138,7 +145,8 @@ pub struct Moulds {
     /// What all of them wear, before it is tinted.
     pub coat: Handle<StandardMaterial>,
     /// The rims there are: cool, for all that is dark, and warm, for what is seen against fire.
-    pub rims: [Handle<StandardMaterial>; 2],
+    /// And one that is lit, for what falls from the sky.
+    pub rims: [Handle<StandardMaterial>; 3],
     done: bool,
 }
 
@@ -412,6 +420,54 @@ fn mould(
     }
 }
 
+/// Something the dead will wear is drawn once before anybody dies, so small that nobody sees it: until the shader of a
+/// material is there, what wears it isn't drawn, and that takes a while on a phone.
+#[derive(Component)]
+pub struct Rehearsal(f32);
+
+/// So long it is drawn, in seconds of a fight.
+const REHEARSES: f32 = 5.0;
+
+fn rehearse(
+    mut commands: Commands,
+    moulds: Res<Moulds>,
+    battle: Option<Res<Battle>>,
+    mut all: Query<(Entity, &mut Rehearsal)>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut binds: ResMut<Assets<SkinnedMeshInverseBindposes>>,
+    time: Res<Time>,
+    mut begun: Local<bool>,
+) {
+    if battle.is_some() {
+        for (e, mut r) in &mut all {
+            r.0 += time.delta_secs();
+            if r.0 > REHEARSES {
+                commands.entity(e).try_despawn();
+            }
+        }
+    }
+    let Some(m) = moulds.get(Enemy::Crawler).filter(|_| !*begun) else { return };
+    *begun = true;
+    let Some(coat) = materials.get(&moulds.coat).cloned() else { return };
+    let against = materials.add(tinted(coat, Worn::Against));
+    let tiny = Transform::from_scale(Vec3::splat(0.0005));
+    let bone = commands.spawn((Rehearsal(0.0), tiny)).id();
+    let bones = m.bones.iter().flatten().max().map_or(1, |b| *b as usize + 1);
+    let skin = SkinnedMesh { inverse_bindposes: binds.add(vec![Mat4::IDENTITY; bones]), joints: vec![bone; bones] };
+    let [cool, warm, _] = &moulds.rims;
+    for (mesh, material) in [(&m.limp, &moulds.coat), (&m.bare, &moulds.coat), (&m.limp, &against), (&m.rim, cool), (&m.rim, warm)] {
+        let looks = (Mesh3d(mesh.clone()), MeshMaterial3d(material.clone()), skin.clone());
+        commands.spawn((Rehearsal(0.0), looks, tiny, NoFrustumCulling, NotShadowCaster));
+    }
+    let shell = Mesh::new(PrimitiveTopology::TriangleList, default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0f32; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.0f32; 4]; 3])
+        .with_inserted_indices(Indices::U32(vec![0, 1, 2]));
+    let plain = MeshMaterial3d(materials.add(StandardMaterial { unlit: true, depth_bias: ABOVE, ..default() }));
+    commands.spawn((Rehearsal(0.0), Mesh3d(meshes.add(shell)), plain, tiny, NoFrustumCulling, NotShadowCaster));
+}
+
 /// The light on the field, as it falls on what lies there.
 pub struct Lamps {
     /// Where each lamp is and how bright.
@@ -646,12 +702,12 @@ impl Shells<'_, '_> {
             Worn::Green => Vec3::new(0.09, 0.19, 0.05),
             Worn::Slag => Vec3::new(0.15, 0.12, 0.10),
             Worn::Shade => Vec3::splat(0.004),
-            _ if body.kind.hollow() => Vec3::new(0.19, 0.175, 0.20),
-            _ => Vec3::new(0.150, 0.150, 0.168),
+            _ if body.kind.hollow() => Vec3::new(0.23, 0.215, 0.245),
+            _ => Vec3::new(0.200, 0.200, 0.224),
         };
         let up = lamps.on(Vec3::Y) * GROUND;
         // the rim that it had while it fell
-        let rim = if matches!(body.worn, Worn::Shade) { Vec3::ZERO } else { Vec3::new(0.10, 0.125, 0.165) };
+        let rim = if matches!(body.worn, Worn::Shade) { Vec3::ZERO } else { Vec3::new(0.12, 0.15, 0.20) };
         let corner = |i: usize| {
             let (mut at, mut normal) = (Vec3::ZERO, Vec3::ZERO);
             for (bone, w) in m.bones[i].iter().zip(m.weights[i]).filter(|b| b.1 > 0.0) {
@@ -706,6 +762,22 @@ impl Shells<'_, '_> {
         if let Some(mut h) = self.heaps.iter_mut().find(|h| h.shells.len() < EACH) {
             h.shells.push(shell);
             h.news = true;
+        }
+        self.clear_heap(body.at);
+    }
+
+    /// Where too many lie in one place, the older ones go.
+    fn clear_heap(&mut self, at: Vec3) {
+        let mut all: Vec<(f32, usize, usize)> = vec![];
+        for (n, h) in self.heaps.iter().enumerate() {
+            let here = |s: &Shell| !s.lasts && s.haste.is_none() && s.peels.is_none() && s.at.xz().distance(at.xz()) < PLACE;
+            all.extend(h.shells.iter().enumerate().filter(|s| here(s.1)).map(|(i, s)| (s.age, n, i)));
+        }
+        all.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for (_, n, i) in all.iter().take(all.len().saturating_sub(HEAPED)) {
+            if let Some(mut h) = self.heaps.iter_mut().nth(*n) {
+                h.shells[*i].hurry(0.0, 1.5);
+            }
         }
     }
 
@@ -812,7 +884,7 @@ fn setup(
     mut moulds: ResMut<Moulds>,
 ) {
     moulds.coat = materials.add(StandardMaterial { perceptual_roughness: 0.95, reflectance: 0.15, depth_bias: ABOVE, ..default() });
-    moulds.rims = [rgb(0.15, 0.19, 0.26), rgb(1.0, 0.42, 0.10)].map(|c| {
+    moulds.rims = [rgb(0.21, 0.26, 0.35), rgb(1.0, 0.42, 0.10), rgb(0.50, 0.62, 0.82)].map(|c| {
         let cull_mode = Some(bevy::render::render_resource::Face::Front);
         materials.add(StandardMaterial { base_color: c.into(), unlit: true, cull_mode, depth_bias: ABOVE, ..default() })
     });
@@ -834,5 +906,6 @@ pub fn plugin(app: &mut App) {
         .init_resource::<Wanted>()
         .add_systems(Startup, setup)
         .add_systems(PreUpdate, mould)
+        .add_systems(Update, rehearse)
         .add_systems(PostUpdate, show.before(bevy::asset::AssetEventSystems));
 }

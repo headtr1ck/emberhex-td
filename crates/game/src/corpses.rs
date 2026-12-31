@@ -173,7 +173,7 @@ impl Corpse {
         let push = within(out * fx.between(0.9, 1.4) + Vec3::Y * fx.between(2.0, 2.8), at.y, 0.9);
         let spin = Vec3::Y.cross(out) * fx.between(3.0, 6.0) + fx.any() * 3.0;
         let (part, size) = (Some(Part::Limb(joint)), self.size * 0.35);
-        Self { end: End::Falls, age: 0.0, part, size, push, spin, lasts: true, ..self.copy() }
+        Self { end: End::Falls, age: 0.0, part, size, push, spin, lasts: self.lasts, ..self.copy() }
     }
 
     /// How high up it is.
@@ -292,25 +292,27 @@ pub fn begin(fx: &mut Effects, b: &Battle, death: &Death, place: Option<Transfor
     let (push, wild) = match end {
         End::Thrown => (blow * 0.7 + Vec3::Y * (2.2 + side.y.abs()), 6.0),
         End::Falls | End::Burnt => (blow + own + Vec3::Y * (1.0 + side.y.abs() * 0.6), 2.0),
-        End::Punched => (blow * 0.75 + Vec3::Y * (1.3 + side.y.abs() * 0.5), 2.0),
+        End::Punched => (blow * 0.5 + Vec3::Y * (1.3 + side.y.abs() * 0.5), 2.0),
         End::Spun => (ahead * 0.3 + Vec3::Y * 0.4, 0.4),
         End::Pierced => (ahead * 2.6 + Vec3::Y * 2.2, 3.0),
         End::Tossed => (blow * 0.25 + flat * 0.3 + Vec3::Y * (3.5 + 0.5 * side.y.abs()), 3.0),
-        End::Quaked => (flat * 0.2 + Vec3::Y * 0.3, 0.3),
+        End::Quaked => (flat * 0.2 + Vec3::Y * 0.9, 0.3),
         End::Blown => (blow * 0.5 + flat * 0.4 + Vec3::Y * (2.6 + 0.5 * side.y.abs()), 4.0),
         End::Carried => (ahead * 1.2 + Vec3::Y * 1.6, 5.0),
         End::Flipped => (flat * 0.35 + Vec3::Y * 3.2, 0.0),
-        End::Downed => (own * 0.8 - Vec3::Y * 1.6, 1.5),
-        End::Stung => (flat * 0.2 + Vec3::Y * 2.0, 0.3),
+        End::Downed => (ahead * 0.5 + Vec3::Y * 1.5, 2.0),
+        End::Stung => (flat * 0.2 + Vec3::Y * 2.6, 0.3),
         End::Runs => (own.normalize_or_zero() * 0.8 + Vec3::Y * 1.0, 1.0),
         End::Cut => (Vec3::Y * 0.12, 0.0),
         End::Shocked => (blow * 0.15 + flat * 0.2, 0.6),
         End::Cracks => (blow * 0.4 + Vec3::Y * 0.7, 0.3),
+        // (this one stays on its knees)
+        End::Huge if enemy == Enemy::Titan => (Vec3::Y * 0.6, 0.0),
         End::Huge => (Vec3::Y * 2.0, 0.4),
         End::Lifted => (flat * 0.4, 1.0),
         End::Melts | End::Shatters | End::Slumps | End::Swells | End::Crushed | End::Shadow | End::Peels => (Vec3::ZERO, 0.0),
     };
-    let loose = if matches!(end, End::Cut | End::Stung | End::Spun | End::Quaked) { 0.0 } else { 0.35 };
+    let loose = if matches!(end, End::Cut | End::Stung | End::Spun | End::Quaked) { 0.0 } else { 0.2 };
     let push = within(push * light + flat * loose, if spec.flies { HIGH } else { 0.0 }, 0.6);
     // it goes over backwards, and most of them roll onto their back or their side as well
     let over = Vec3::Y.cross(push)
@@ -518,7 +520,7 @@ fn start_of_end(fx: &mut Effects, enemy: Enemy, end: End, tone: LinearRgba, at: 
             fx.shake = fx.shake.max(0.4);
             fx.after(BOSS_DIES, move |fx| {
                 fx.wave(ground.with_y(0.02), 0.3, 4.5, tone * 2.4, 0.9);
-                fx.end(at, colour);
+                if enemy == Enemy::Titan { fx.erupts(at, colour) } else { fx.end(at, colour) }
             });
         }
         // (these begin in `deaths::starts`)
@@ -894,9 +896,25 @@ fn lie(
                 wanted.0.push((c.kind, Part::Side(c.way, false), vec![]));
             }
             if c.end == End::Huge {
-                for (n, (joint, bone, all)) in bones.limbs(e, deaths::LOSES.len()).into_iter().enumerate() {
+                let mut all = bones.limbs(e, deaths::LOSES.len());
+                if c.kind == Enemy::Titan && all.len() == 6 {
+                    // its tail, its jaw, and one leg behind and one in front: it goes down on the other two
+                    all = [0, 5, 1, 4].into_iter().map(|i| all[i].clone()).collect();
+                }
+                for (n, (joint, bone, all)) in all.into_iter().enumerate() {
                     c.limbs.push(Loss { when: deaths::LOSES[n], joint, bone });
                     wanted.0.push((c.kind, Part::Limb(joint), all));
+                }
+            }
+            if c.end == End::Stung && c.size > SMALL && halves + deaths::STINGS.len() <= HALVES {
+                // each shot takes something: a leg here and one there
+                let all = bones.limbs(e, 6);
+                let n = (all.len() / 2).min(deaths::STINGS.len());
+                halves += n;
+                for (k, when) in deaths::STINGS.into_iter().enumerate().take(n) {
+                    let (joint, bone, hangs) = all[(k * all.len() / n + k) % all.len()].clone();
+                    c.limbs.push(Loss { when, joint, bone });
+                    wanted.0.push((c.kind, Part::Limb(joint), hangs));
                 }
             }
         }
@@ -921,7 +939,8 @@ fn lie(
         } else if before < held || before == 0.0 {
             let cut = [Part::Side(c.way, false), Part::Side(0, false)].into_iter().find(|p| moulds.piece(c.kind, *p).is_some());
             let room = c.size > SMALL && halves < HALVES || c.end == End::Huge;
-            let apart = cut.filter(|_| c.end.splits() && c.part.is_none() && room);
+            let kneels = c.end == End::Huge && c.kind == Enemy::Titan;
+            let apart = cut.filter(|_| c.end.splits() && c.part.is_none() && room && !kneels);
             c.whole |= apart.is_none();
             if c.part.is_none() && !deaths::let_go(&mut fx, c, &mut place) {
                 commands.entity(e).try_despawn();
@@ -1239,6 +1258,7 @@ fn dress(
             // dark before the fire that threw it
             End::Tossed | End::Blown | End::Thrown | End::Flipped | End::Quaked | End::Crushed if t < 0.40 => Worn::Against,
             End::Carried if t < held + 0.30 => Worn::Against,
+            End::Quaked if t < 0.60 => Worn::Against,
             _ if c.end != End::Huge && t < 0.12 => Worn::Out,
             _ if pale => Worn::Pale,
             _ => Worn::Dead,
@@ -1257,7 +1277,15 @@ fn dress(
             }
             if let Ok((mut m, mut seen)) = rims.get_mut(part) {
                 let rim = how.rim();
-                m.0 = moulds.rims[usize::from(rim == Some(true))].clone();
+                // (what falls from the sky has a light of its own)
+                m.0 = moulds.rims[if rim == Some(true) {
+                    1
+                } else if c.end == End::Downed {
+                    2
+                } else {
+                    0
+                }]
+                .clone();
                 *seen = if rim.is_some() { Visibility::Inherited } else { Visibility::Hidden };
             }
         }
@@ -1358,12 +1386,12 @@ impl Worn {
             Self::Out | Self::Hot => Skin { tint: Vec3::splat(0.65), ..plain },
             // (with less of red, or their eyes would seem to glow)
             // (and grey with dust, which is what makes them seen)
-            Self::Dead => Skin { tint: Vec3::new(1.05, 1.65, 1.95), glow: Vec3::new(0.042, 0.047, 0.058), ..plain },
-            Self::Pale => Skin { tint: Vec3::new(0.24, 0.31, 0.36), glow: Vec3::new(0.014, 0.016, 0.021), ..plain },
+            Self::Dead => Skin { tint: Vec3::new(1.25, 1.95, 2.30), glow: Vec3::new(0.062, 0.068, 0.083), ..plain },
+            Self::Pale => Skin { tint: Vec3::new(0.29, 0.37, 0.43), glow: Vec3::new(0.020, 0.023, 0.030), ..plain },
             Self::Against => Skin { of: of(0.012, 0.008, 0.010), ..plain },
             Self::Glowing => Skin { of: of(0.025, 0.015, 0.012), glow: Vec3::new(0.34, 0.055, 0.006), ..plain },
             // (grey with ash, or nobody would see it on dark ground)
-            Self::Black => Skin { of: of(0.120, 0.120, 0.134), ..plain },
+            Self::Black => Skin { of: of(0.150, 0.150, 0.167), ..plain },
             Self::Green => Skin { tint: Vec3::new(0.60, 1.25, 0.30), glow: Vec3::new(0.025, 0.105, 0.008), shine: 0.10, ..plain },
             Self::Lit => Skin { glow: Vec3::new(0.42, 0.20, 1.0) * 0.9, ..plain },
             Self::Bright => Skin { of: of(0.7, 0.95, 1.0), glow: Vec3::new(0.35, 1.15, 1.6), ..plain },
@@ -1378,7 +1406,7 @@ impl Worn {
     }
 }
 
-fn tinted(mut copy: StandardMaterial, how: Worn) -> StandardMaterial {
+pub fn tinted(mut copy: StandardMaterial, how: Worn) -> StandardMaterial {
     if copy.unlit && how != Worn::Hot {
         // it glowed by its colour alone
         (copy.unlit, copy.base_color) = (false, Color::WHITE);
