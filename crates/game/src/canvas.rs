@@ -103,6 +103,8 @@ impl Canvas {
     /// A hard-edged bar that faces the eye: `from` and `to` are parts of its width.
     pub fn bar(&mut self, at: Vec3, width: f32, height: f32, from: f32, to: f32, colour: LinearRgba) {
         let (r, u) = (self.right * width, self.up * height * 0.5);
+        // in front of whatever stands around it
+        let at = at + (self.eye - at).normalize_or_zero() * 1.6;
         let (a, b) = (at + r * (from - 0.5), at + r * (to - 0.5));
         self.cover.quad([a - u, b - u, b + u, a + u], SOLID, [colour; 4]);
     }

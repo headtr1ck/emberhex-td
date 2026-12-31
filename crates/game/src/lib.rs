@@ -1,5 +1,8 @@
 //! The game as you see, hear and touch it. The rules are in `game3-sim`.
 
+// what a system needs, it gets as arguments: that makes them many
+#![allow(clippy::too_many_arguments, clippy::type_complexity)]
+
 mod battle;
 mod bloom;
 mod board;
@@ -18,7 +21,7 @@ mod view;
 use std::time::Duration;
 
 use bevy::prelude::*;
-use bevy::window::WindowMode;
+use bevy::window::{PresentMode, WindowMode};
 use bevy::winit::{UpdateMode, WinitSettings};
 
 pub const NAME: &str = "EMBERHEX";
@@ -30,6 +33,8 @@ pub fn main() {
         // the shape of a phone held upright, when run on the desktop
         resolution: (412, 915).into(),
         mode: if cfg!(target_os = "android") { WindowMode::BorderlessFullscreen(MonitorSelection::Primary) } else { WindowMode::Windowed },
+        // for measuring: as many frames as it can make
+        present_mode: if std::env::var_os("GAME3_FAST").is_some() { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync },
         ..default()
     };
     let assets = AssetPlugin {

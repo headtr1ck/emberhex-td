@@ -278,7 +278,7 @@ fn towers(
                 fx.sparks(at.translation + Vec3::Y * 0.3, 18, 1.8, EMBER);
                 fx.wave(at.translation, 0.6, 0.1, EMBER * 2.0, 0.3);
             }
-            commands.entity(*e).despawn();
+            commands.entity(*e).try_despawn();
         }
         there
     });
@@ -362,7 +362,7 @@ fn creatures(
                     && let Ok(mut player) = players.get_mut(p)
                 {
                     player.stop_all();
-                    player.play(moves.death).set_speed(if enemy.spec().boss { 0.8 } else { 1.3 });
+                    player.play(moves.death).set_speed(if enemy.spec().boss { 0.5 } else { 1.2 });
                 }
             }
             splash(&mut fx, *enemy, world(*at, 0.0));
@@ -380,16 +380,12 @@ fn creatures(
         *age += dt * speed.max(1.0);
         let stay = if view.kind.spec().boss { 2.4 } else { 0.85 };
         let age = view.dying.unwrap_or(0.0);
-        if view.kind.spec().flies {
-            // it comes down
-            place.translation.y -= dt * 1.7 * age.min(0.6) / 0.6 * f32::from(u8::from(place.translation.y > -0.75));
-        }
         if age > stay {
             place.translation.y -= dt * 0.8;
             place.scale *= 1.0 - (dt * 3.0).min(0.5);
         }
         if age > stay + 0.7 {
-            commands.entity(e).despawn();
+            commands.entity(e).try_despawn();
         }
     }
 }
@@ -411,6 +407,34 @@ fn splash(fx: &mut Effects, enemy: Enemy, at: Vec3) {
         fx.explosion(at, 1.6, colour);
         fx.wave(at.with_y(0.0), 0.3, 4.0, colour * 2.0, 0.9);
         fx.shake = 1.0;
+    }
+}
+
+/// The glow of the dead goes out: they get a darker copy of their material, made once for each.
+fn dim(
+    views: Query<(Entity, &CreatureView)>,
+    children: Query<&Children>,
+    mut worn: Query<&mut MeshMaterial3d<StandardMaterial>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut dark: Local<HashMap<AssetId<StandardMaterial>, Handle<StandardMaterial>>>,
+    mut done: Local<Vec<Entity>>,
+) {
+    done.retain(|e| views.contains(*e));
+    for (e, view) in &views {
+        if view.dying.is_none_or(|age| age < 0.3) || done.contains(&e) {
+            continue;
+        }
+        done.push(e);
+        for part in children.iter_descendants(e) {
+            let Ok(mut m) = worn.get_mut(part) else { continue };
+            let id = m.0.id();
+            if !dark.contains_key(&id) {
+                let Some(mut copy) = materials.get(id).cloned() else { continue };
+                copy.emissive = copy.emissive * 0.12;
+                dark.insert(id, materials.add(copy));
+            }
+            m.0 = dark[&id].clone();
+        }
     }
 }
 
@@ -708,6 +732,13 @@ fn draw(
             .and_then(|p| p.muzzles.first())
             .and_then(|m| spots.get(*m).ok())
             .map_or(at + Vec3::Y * 0.6, |g| g.translation());
+        // its level, as marks at its foot
+        for n in 0..t.level {
+            let off = (f32::from(n) - f32::from(t.level - 1) / 2.0) * 0.17;
+            let mark = at + Vec3::new(off, 0.05, 0.47);
+            canvas.bar(mark, 0.13, 0.085, 0.0, 1.0, LinearRgba::new(0.01, 0.01, 0.02, 0.8));
+            canvas.bar(mark, 0.095, 0.05, 0.0, 1.0, if t.level == TOP { rgb(1.0, 0.62, 0.12) } else { rgb(0.2, 0.9, 1.0) });
+        }
         if t.out > 0.0 {
             continue;
         }
@@ -865,5 +896,5 @@ fn draw(
 pub fn plugin(app: &mut App) {
     app.init_resource::<Shown>()
         .add_systems(Update, forget.before(Advance))
-        .add_systems(Update, (furnish, towers, turning, creatures, others, events, draw).chain().after(Advance));
+        .add_systems(Update, (furnish, towers, turning, creatures, dim, others, events, draw).chain().after(Advance));
 }

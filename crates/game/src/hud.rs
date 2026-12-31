@@ -395,7 +395,7 @@ fn pause(
     let Some(b) = battle else { return };
     let want = b.paused && b.demo.is_none() && !huds.is_empty();
     if !want {
-        sheets.iter().for_each(|e| commands.entity(e).despawn());
+        sheets.iter().for_each(|e| commands.entity(e).try_despawn());
         return;
     }
     if !sheets.is_empty() {
@@ -403,7 +403,7 @@ fn pause(
     }
     let level = &LEVELS[b.level];
     sheet(&mut commands, PauseSheet).with_children(|root| {
-        root.spawn(panel(Node { width: px(300), padding: UiRect::all(px(20)), align_items: AlignItems::Stretch, ..column(12.0) }))
+        root.spawn(solid(Node { width: px(300), padding: UiRect::all(px(20)), align_items: AlignItems::Stretch, ..column(12.0) }))
             .with_children(|p| {
                 p.spawn(art.strong("PAUSED", 28.0, INK));
                 p.spawn(art.text(format!("Level {}: {}", b.level + 1, level.name), 16.0, DIM));
@@ -436,7 +436,7 @@ fn end(
     let Some(b) = battle else { return };
     let want = b.demo.is_none() && b.counted && b.over > 1.3 && !huds.is_empty();
     if !want {
-        sheets.iter().for_each(|e| commands.entity(e).despawn());
+        sheets.iter().for_each(|e| commands.entity(e).try_despawn());
         return;
     }
     if !sheets.is_empty() {
@@ -447,7 +447,7 @@ fn end(
     // only when this level had not been won before is there something new
     let new = reward(b.level).filter(|_| won && progress.won() == b.level + 1);
     sheet(&mut commands, EndSheet).with_children(|root| {
-        root.spawn(panel(Node { width: px(332), padding: UiRect::all(px(20)), align_items: AlignItems::Stretch, ..column(12.0) }))
+        root.spawn(solid(Node { width: px(332), padding: UiRect::all(px(20)), align_items: AlignItems::Stretch, ..column(12.0) }))
             .with_children(|p| {
                 let title = match (won, b.level + 1 == LEVELS.len()) {
                     (true, true) => "THE HIVE IS SILENT",

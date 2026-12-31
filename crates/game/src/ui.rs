@@ -122,6 +122,11 @@ pub fn panel(node: Node) -> impl Bundle {
     (Node { border: UiRect::all(px(1)), border_radius: cut(14.0), ..node }, BackgroundColor(PANEL), BorderColor::all(EDGE))
 }
 
+/// One that covers what is behind it.
+pub fn solid(node: Node) -> impl Bundle {
+    (Node { border: UiRect::all(px(1)), border_radius: cut(14.0), ..node }, BackgroundColor(PANEL.with_alpha(1.0)), BorderColor::all(EDGE))
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
     Main,

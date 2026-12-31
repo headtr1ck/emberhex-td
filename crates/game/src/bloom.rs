@@ -308,7 +308,7 @@ fn show(
         return;
     }
     control.drawn = key;
-    roots.iter().for_each(|e| commands.entity(e).despawn());
+    roots.iter().for_each(|e| commands.entity(e).try_despawn());
     let (Some(bloom), Some(b)) = (&control.bloom, battle) else { return };
     commands
         .spawn((

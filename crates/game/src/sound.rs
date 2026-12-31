@@ -113,7 +113,7 @@ fn music(
         there |= wanted;
         music.now = (music.now + time.delta_secs() * if wanted { 0.7 } else { -0.9 }).clamp(0.0, 1.0);
         if !wanted && music.now <= 0.0 {
-            commands.entity(entity).despawn();
+            commands.entity(entity).try_despawn();
         } else if let Some(mut sink) = sink {
             sink.set_volume(Volume::Linear(volume * music.now));
         }

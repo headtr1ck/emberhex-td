@@ -67,10 +67,11 @@ fn begin(
     progress: Res<Progress>,
     mut effects: ResMut<Effects>,
     models: Res<crate::models::Models>,
+    assets: Res<AssetServer>,
 ) {
     let Some(begin) = begin.filter(|_| models.done) else { return };
     commands.remove_resource::<Begin>();
-    old.iter().for_each(|e| commands.entity(e).despawn());
+    old.iter().for_each(|e| commands.entity(e).try_despawn());
     effects.clear();
     let perks = if begin.demo { Perks::default() } else { progress.perks.clone() };
     let mut sim = Sim::new(levels::setup(begin.level, perks));
@@ -88,7 +89,7 @@ fn begin(
         sim.events.clear();
         bot
     });
-    board::lay(&mut commands, &mut meshes, &mut materials, &sim.setup.map, Level::sector(begin.level));
+    board::lay(&mut commands, &mut meshes, &mut materials, &assets, &sim.setup.map, Level::sector(begin.level));
     commands.insert_resource(Battle {
         sim,
         level: begin.level,

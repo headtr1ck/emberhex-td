@@ -3,7 +3,7 @@
 //! `GAME3_SCRIPT="wait 3; shot menu.png; tap 200 600; quit"`: positions are in units of the
 //! interface (412 wide). `hex COL ROW` touches a hex, `press`, `move` and `release` are single
 //! steps, `level N` starts a level, `bot N` lets the scripted player play for N seconds of the
-//! game, `fps` prints how fast it runs.
+//! game, `crowd N` sends N creatures that don't die, `parade N` one of each kind every N seconds, `fps` prints how fast it runs.
 
 use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::prelude::*;
@@ -11,7 +11,8 @@ use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::window::{PrimaryWindow, WindowEvent};
 use game3_sim::bot::Bot;
 use game3_sim::hex::Hex;
-use game3_sim::kinds::Tower;
+use game3_sim::kinds::{ENEMIES, Enemy, Tower};
+use game3_sim::sim::{Group, Wave};
 use game3_sim::strengths::ADVISED;
 
 use crate::battle::{Battle, Begin};
@@ -87,7 +88,10 @@ fn play(
             nav.dirty = true;
             commands.insert_resource(Begin { level, loadout, demo: false });
         }
-        "won" => progress.stars = vec![3; number(1) as usize],
+        "won" => {
+            progress.stars = vec![3; number(1) as usize];
+            nav.dirty = true;
+        }
         "bot" => {
             if let Some(mut b) = battle {
                 let mut bot = Bot::new(&b.loadout);
@@ -107,8 +111,28 @@ fn play(
                 b.sim.ember += number(1) as u32;
             }
         }
+        "parade" => {
+            // one of each kind, one after the other
+            if let Some(mut b) = battle {
+                let group = |(i, enemy): (usize, Enemy)| Group { enemy, count: 1, gap: 1.0, start: i as f32 * number(1), entrance: 0 };
+                b.sim.setup.waves = vec![Wave(ENEMIES.into_iter().rev().enumerate().map(group).collect())];
+                b.sim.call_wave();
+            }
+        }
+        "crowd" => {
+            // so many of all kinds at once, and none of them dies
+            if let Some(mut b) = battle {
+                let kinds = [Enemy::Crawler, Enemy::Skitterer, Enemy::Swarmling, Enemy::Shellback, Enemy::Spore, Enemy::Mender];
+                let count = number(1) as u32 / 6;
+                let groups = kinds.map(|enemy| Group { enemy, count, gap: 12.0 / count as f32, start: 0.0, entrance: 0 });
+                b.sim.setup.waves = vec![Wave(groups.to_vec())];
+                b.sim.setup.strength = 1e6;
+                b.sim.integrity = 1_000_000;
+                b.sim.call_wave();
+            }
+        }
         "shot" => {
-            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(words[1].to_string()));
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(String::from(words[1])));
             script.wait = 0.4;
         }
         "fps" => {

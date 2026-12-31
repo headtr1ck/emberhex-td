@@ -278,7 +278,7 @@ fn draw(
     }
     let at = if same { lists.iter().next().map_or(Vec2::ZERO, |s| s.0) } else { Vec2::ZERO };
     nav.drawn = Some(nav.screen);
-    roots.iter().for_each(|e| commands.entity(e).despawn());
+    roots.iter().for_each(|e| commands.entity(e).try_despawn());
     if nav.screen == Screen::Battle {
         hud::spawn(&mut commands, &art);
         return;
@@ -645,8 +645,8 @@ fn codex(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, nav: &Nav
         .with_children(|g| {
             let mut card = |act: Act, id: &str, name: &str, known: bool| {
                 let node = Node { width: px(116), height: px(134), ..column(2.0) };
-                g.spawn(button(act, if known { Kind::Plain } else { Kind::Off }, middle(node))).with_children(|b| {
-                    b.spawn(art.portrait(id, 88.0, if known { Color::WHITE } else { Color::srgba(0.02, 0.02, 0.05, 0.9) }));
+                g.spawn(button(act, Kind::Plain, middle(node))).with_children(|b| {
+                    b.spawn(art.portrait(id, 88.0, if known { Color::WHITE } else { Color::srgba(0.0, 0.0, 0.0, 0.95) }));
                     b.spawn((
                         art.strong(if known { name } else { "?" }, 14.0, if known { INK } else { FAINT }),
                         TextLayout::justify(Justify::Center),
@@ -671,7 +671,7 @@ fn codex(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, nav: &Nav
 fn detail(root: &mut ChildSpawnerCommands, art: &Art, what: Detail) {
     let whole = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
     root.spawn((Act::Close, middle(whole), BackgroundColor(Color::srgba(0.01, 0.008, 0.03, 0.75)), GlobalZIndex(10))).with_children(|r| {
-        r.spawn((panel(Node { width: px(350), padding: UiRect::all(px(18)), ..column(10.0) }), Pickable::IGNORE)).with_children(|p| {
+        r.spawn((solid(Node { width: px(350), padding: UiRect::all(px(18)), ..column(10.0) }), Pickable::IGNORE)).with_children(|p| {
             let head = |p: &mut ChildSpawnerCommands, id: &str, name: &str, about: &str| {
                 p.spawn((row(12.0), Pickable::IGNORE)).with_children(|r| {
                     r.spawn(art.portrait(id, 116.0, Color::WHITE));

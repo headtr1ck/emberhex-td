@@ -1,9 +1,20 @@
-# Game 3
+# Emberhex
 
-*Working title.* A tower defense game for Android, made with [Bevy](https://bevy.org).
+A tower defense game for Android, on hexagons. No ads, nothing to buy.
 
-There is no game yet: this is a touch test, to find out how well Bevy runs on a phone. What it is
-meant to become is in the [design document](docs/design.md).
+Your drill has come down on a world whose creatures carry **ember** in their bodies, the very ore
+you came for. They want the reactor; you want the ember. Fifty levels in five sectors, thirteen
+towers with two final forms each, and thirteen kinds of creatures that crawl, swarm, fly, heal,
+burst or burrow.
+
+![Menu, a fight, the bloom and the codex](docs/screens.jpg)
+
+- **Canyons and open ground.** In a canyon they keep to the path. On open ground your towers are
+  the walls, and the maze is yours to build.
+- **The bloom.** Touch a hex and your six towers open round it like petals. Slide onto one to see
+  how far it reaches and which way the enemies would take, let go to build. Slide back, and nothing
+  happened. Towers bloom the same way to be upgraded, aimed or sold.
+- **Six towers a mission,** chosen from those you have. Stars buy research that lasts.
 
 ## On the phone
 
@@ -14,9 +25,20 @@ ARM phone. Releases are built by the *Android* workflow, started by hand.
 ## On the desktop
 
 ```sh
-cargo run -p game3
+cargo run --release -p game3
+```
+
+The mouse is the finger. `crates/sim` holds the rules without a screen, `crates/game` everything
+you see, `tools` the scripts that make the models, sounds and pictures. More in the
+[design document](docs/design.md) and in [what the game expects of a model](docs/models.md).
+
+```sh
+cargo test --release                                             # also proves that every level can be won
+cargo run --release -p game3-sim --example balance               # how hard each level is, and for whom
+GAME3_SCRIPT="wait 3; shot menu.png; quit" cargo run --release   # pictures without a hand, see script.rs
 ```
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The font is [Chakra Petch](https://github.com/m4rc1e/Chakra-Petch), under the
+[SIL Open Font License](assets/fonts/OFL.txt).

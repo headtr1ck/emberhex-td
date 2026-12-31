@@ -29,10 +29,10 @@ fn run(sim: &mut Sim, seconds: u32) -> Vec<Event> {
 
 #[test]
 fn every_map_leads_to_the_reactor() {
-    for n in 0..MAPS.len() {
+    for (n, map) in MAPS.iter().enumerate() {
         let sim = field(n, vec![group(Enemy::Crawler, 1)]);
         for e in &sim.setup.map.entrances {
-            assert!(sim.field.way(*e).len() >= 15, "{} is too short", MAPS[n].name);
+            assert!(sim.field.way(*e).len() >= 15, "{} is too short", map.name);
             assert_eq!(sim.field.way(*e).last(), Some(&sim.setup.map.reactor));
         }
     }
@@ -243,8 +243,8 @@ fn everything_is_unlocked_in_time_and_everyone_shows_up() {
     for e in ENEMIES {
         assert!(LEVELS.iter().any(|l| l.enemies().contains(&e)), "{e:?} never comes");
     }
-    for n in 0..MAPS.len() {
-        assert!(LEVELS.iter().any(|l| l.map == n), "{} is never used", MAPS[n].name);
+    for (n, map) in MAPS.iter().enumerate() {
+        assert!(LEVELS.iter().any(|l| l.map == n), "{} is never used", map.name);
     }
 }
 

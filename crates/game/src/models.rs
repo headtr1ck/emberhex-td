@@ -41,18 +41,18 @@ impl Models {
 pub fn stride(enemy: Enemy) -> f32 {
     match enemy {
         Enemy::Crawler => 0.34,
-        Enemy::Skitterer => 0.5,
-        Enemy::Swarmling => 0.2,
-        Enemy::Shellback => 0.3,
+        Enemy::Skitterer => 0.62,
+        Enemy::Swarmling => 0.26,
+        Enemy::Shellback => 0.24,
         Enemy::Spore => 0.6,
         Enemy::Manta => 1.0,
-        Enemy::Mender => 0.34,
-        Enemy::Brood => 0.36,
+        Enemy::Mender => 0.22,
+        Enemy::Brood => 0.22,
         Enemy::Wraith => 0.6,
-        Enemy::Magmite => 0.4,
-        Enemy::Burrower => 0.6,
+        Enemy::Magmite => 0.40,
+        Enemy::Burrower => 1.0,
         Enemy::Queen => 0.6,
-        Enemy::Titan => 0.8,
+        Enemy::Titan => 0.72,
     }
 }
 

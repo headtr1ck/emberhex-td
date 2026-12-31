@@ -137,3 +137,46 @@ for _ in range(420):
     rad = 0.4 + 1.1 * b
     d.ellipse((px - rad, py - rad, px + rad, py + rad), fill=(c, c, min(255, c + 25)))
 image.filter(ImageFilter.GaussianBlur(0.4)).save(OUT / "sky.png")
+
+
+# the ground, once as brightness and once as relief: cracked rock that repeats without a seam
+def ground():
+    n = 512
+    rng = np.random.default_rng(3)
+
+    def cloud(cells):
+        grid = rng.random((cells, cells))
+        at = np.arange(n) / n * cells
+        i = at.astype(int)
+        f = at - i
+        f = f * f * (3 - 2 * f)
+        a = grid[np.ix_(i, i)]
+        b = grid[np.ix_(i, (i + 1) % cells)]
+        c = grid[np.ix_((i + 1) % cells, i)]
+        d = grid[np.ix_((i + 1) % cells, (i + 1) % cells)]
+        fx, fy = f[None, :], f[:, None]
+        return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy
+
+    rough = sum(cloud(c) * w for c, w in ((4, 0.4), (8, 0.3), (16, 0.2), (32, 0.14), (64, 0.1), (128, 0.07)))
+    rough = (rough - rough.min()) / (rough.max() - rough.min())
+    # cracks run where two cells of scattered points meet
+    points = rng.random((46, 2)) * n
+    yy, xx = np.mgrid[0:n, 0:n].astype(float)
+    xx += (cloud(16) - 0.5) * 34
+    yy += (cloud(16) - 0.5) * 34
+    dist = np.stack([np.hypot((xx - px + n / 2) % n - n / 2, (yy - py + n / 2) % n - n / 2) for px, py in points])
+    dist.sort(axis=0)
+    crack = np.clip((dist[1] - dist[0]) / 5.5, 0, 1)
+    crack = 1 - (1 - crack) * np.clip(cloud(8) * 1.9 - 0.45, 0, 1)
+    high = rough * 0.55 + crack * 0.45
+    bright = np.clip(0.52 + 0.42 * rough + 0.10 * (crack - 1) * 3, 0, 1)
+    Image.fromarray((bright * 255).astype(np.uint8)).convert("RGB").save(OUT / "ground.png")
+    k = 5.0
+    dx = (np.roll(high, -1, 1) - np.roll(high, 1, 1)) * k
+    dy = (np.roll(high, -1, 0) - np.roll(high, 1, 0)) * k
+    length = np.sqrt(dx * dx + dy * dy + 1)
+    normal = np.stack([-dx / length, dy / length, 1 / length], -1) * 0.5 + 0.5
+    Image.fromarray((normal * 255).astype(np.uint8)).save(OUT / "ground_relief.png")
+
+
+ground()

@@ -1,6 +1,7 @@
 //! The ground: one mesh of hexagons in the colours of its sector, with rocks and crystals.
 
 use bevy::asset::RenderAssetUsages;
+use bevy::image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use game3_sim::hex::{Hex, Pos};
@@ -164,11 +165,27 @@ impl Shape {
 
     fn mesh(self) -> Mesh {
         let n = self.at.len() as u32;
+        // seen from above; walls get the height as well, or they would be streaks
+        let uv: Vec<[f32; 2]> = self.at.iter().map(|p| [(p[0] + p[1] * 0.6) * 0.30, (p[2] + p[1] * 0.8) * 0.30]).collect();
+        let tangent = vec![[1.0, 0.0, 0.0, 1.0]; self.at.len()];
         Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.at)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_TANGENT, tangent)
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normal)
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colour)
             .with_inserted_indices(Indices::U32((0..n).collect()))
+    }
+}
+
+fn repeating(colour: bool) -> impl Fn(&mut ImageLoaderSettings) + Send + Sync {
+    move |s| {
+        s.is_srgb = colour;
+        s.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+            address_mode_u: ImageAddressMode::Repeat,
+            address_mode_v: ImageAddressMode::Repeat,
+            ..ImageSamplerDescriptor::linear()
+        });
     }
 }
 
@@ -176,7 +193,14 @@ impl Shape {
 #[derive(Component)]
 pub struct OnField;
 
-pub fn lay(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, map: &Map, sector: usize) {
+pub fn lay(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    assets: &AssetServer,
+    map: &Map,
+    sector: usize,
+) {
     let biome = &BIOMES[sector];
     let mut ground = Shape::default();
     let mut glow = Shape::default();
@@ -229,7 +253,13 @@ pub fn lay(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut A
     commands.spawn((
         OnField,
         Mesh3d(meshes.add(ground.mesh())),
-        MeshMaterial3d(materials.add(StandardMaterial { perceptual_roughness: 0.88, reflectance: 0.25, ..default() })),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color_texture: Some(assets.load_builder().with_settings(repeating(true)).load("ui/ground.png")),
+            normal_map_texture: Some(assets.load_builder().with_settings(repeating(false)).load("ui/ground_relief.png")),
+            perceptual_roughness: 0.82,
+            reflectance: 0.3,
+            ..default()
+        })),
     ));
     if !glow.at.is_empty() {
         commands.spawn((

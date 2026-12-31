@@ -1,7 +1,10 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#21334A"
-        android:pathData="M38,34h8v6h4v-6h8v6h4v-6h8v14h-4v26h-24v-26h-4z" />
-    <path android:fillColor="#EDC25C" android:pathData="M50,58h8v16h-8z" />
+    <!-- a hex of the field, and the ember in it -->
+    <path android:fillColor="#14202F" android:strokeColor="#3DD6FF" android:strokeWidth="3.6" android:strokeLineJoin="round"
+        android:pathData="M54,25 L79.1,39.5 L79.1,68.5 L54,83 L28.9,68.5 L28.9,39.5 Z" />
+    <path android:fillColor="#FF8A33" android:pathData="M54,34 L66,48 L61,72 L47,72 L42,48 Z" />
+    <path android:fillColor="#FFC46B" android:pathData="M54,34 L54,53 L42,48 Z" />
+    <path android:fillColor="#E8611A" android:pathData="M54,53 L66,48 L61,72 L54,72 Z" />
 </vector>
