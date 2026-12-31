@@ -13,22 +13,36 @@ ROOT = Path(__file__).resolve().parents[1]
 wanted = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
 OUT = ROOT / "assets/icons"
 OUT.mkdir(exist_ok=True)
-SKIP = {"mine", "rocket", "nest", "rift", "drone"}
+SKIP = {"mine", "rocket", "nest", "cave", "rift", "drone"}
 
-for path in sorted((ROOT / "assets/models").glob("*.glb")):
-    if path.stem in SKIP or (wanted and path.stem not in wanted):
-        continue
+TOWERS = {"pulse", "mortar", "cryo", "flamer", "flak", "railgun", "tesla", "rockets", "minelayer", "laser", "relay", "toxin", "dronepad"}
+TOP = 4
+
+
+def there(name, level, form):
+    """Whether a part is there at a level and in a form (as `Step` in the game's view.rs has it)."""
+    for word, test in (("form_", lambda n: level == TOP and n == form), ("level_", lambda n: level >= n), ("until_", lambda n: level < n)):
+        if word in name:
+            n = name.rsplit(word, 1)[1].split("_")[0].split(".")[0]
+            if n.isdigit():
+                return test(int(n))
+    return True
+
+
+# towers as they are when just built, and in each of their final forms
+models = [p for p in sorted((ROOT / "assets/models").glob("*.glb")) if p.stem not in SKIP and (not wanted or p.stem in wanted)]
+for path, form in [(p, f) for p in models for f in ((None, 0, 1, 2) if p.stem in TOWERS else (None,))]:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     bpy.ops.import_scene.gltf(filepath=str(path))
     creature = any(o.type == "ARMATURE" for o in scene.objects)
     for o in list(scene.objects):
-        # towers as they are when just built (bone shapes that the importer adds are no part of it)
-        up, name = o, ""
+        # (bone shapes that the importer adds are no part of it)
+        up, seen = o, not o.name.startswith("Icosphere")
         while up:
-            name += up.name + " "
+            seen = seen and there(up.name, 1 if form is None else TOP, form)
             up = up.parent
-        if any(f"level_{n}" in name for n in (2, 3, 4)) or o.name.startswith("Icosphere"):
+        if not seen:
             o.hide_render = True
     if creature:
         for o in scene.objects:
@@ -81,5 +95,5 @@ for path in sorted((ROOT / "assets/models").glob("*.glb")):
     scene.render.resolution_x = scene.render.resolution_y = 192
     scene.view_settings.view_transform = "Standard"
     scene.render.image_settings.color_mode = "RGBA"
-    scene.render.filepath = str(OUT / f"{path.stem}.png")
+    scene.render.filepath = str(OUT / (f"{path.stem}.png" if form is None else f"{path.stem}_{form}.png"))
     bpy.ops.render.render(write_still=True)

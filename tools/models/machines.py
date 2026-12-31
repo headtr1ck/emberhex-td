@@ -7,8 +7,8 @@ far away.
 
     flatpak run org.blender.Blender --background --python $PWD/tools/models/<id>.py -- [quick]
 
-renders the model at level 4 from the front and from the game's angle, the same with its parts moved
-(`_moved`), and the lower levels (`_l1` to `_l3`). `quick` leaves out all but the first two.
+renders the model in its first final form from the front and from the game's angle, the same with its parts moved
+(`_moved`), and all steps (`_l1` to `_l3`, `_f0` to `_f2`, and `_front` of each). `quick` leaves out all but the first two.
 """
 import json
 import struct
@@ -53,6 +53,16 @@ EDGE = "_edge"
 def grown(n, parent=None):
     """The parent of what a machine only has from level n on."""
     return pivot(f"{parent.name}_level_{n}" if parent else f"level_{n}", (0, 0, 0), parent)
+
+
+def until(n, parent=None):
+    """The parent of what a machine loses at level n, when something else takes its place."""
+    return pivot(f"{parent.name}_until_{n}" if parent else f"until_{n}", (0, 0, 0), parent)
+
+
+def form(n, parent=None):
+    """The parent of what a machine only has in its final form n: 0, 1 or 2. (That is level 4.)"""
+    return pivot(f"{parent.name}_form_{n}" if parent else f"form_{n}", (0, 0, 0), parent)
 
 
 def add(bm, stuff, parent=None, bevel=0.0, smooth=False, matrix=None, segments=1, fine=False):
@@ -346,13 +356,14 @@ def pictures(name, height, distance, pose, small):
     quick = "quick" in sys.argv
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(ROOT / "assets/models" / f"{name}.glb"))
-    levels = {n: [o for o in bpy.data.objects if any(p.name.split(".")[0].endswith(f"level_{n}") for p in line(o))] for n in (2, 3, 4)}
+    steps = {(kind, n): [o for o in bpy.data.objects if any(p.name.split(".")[0].endswith(f"{kind}_{n}") for p in line(o))] for kind in ("level", "until", "form") for n in range(5)}
+    several = any(steps.values())
     scene = bpy.context.scene
     rock = bpy.data.materials.new("rock")
     rock.use_nodes = True
     rock.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.075, 0.05, 0.12, 1)
     rock.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.9
-    size = 1.6 if name == "reactor" else 1
+    size = 1
     kit.add(rings([(-0.12, 0.56 * size), (0, 0.56 * size)], 6, flat), "rock", bevel=0.02)
 
     def light(at, energy, size, tone):
@@ -387,10 +398,17 @@ def pictures(name, height, distance, pose, small):
         scene.render.filepath = str(ROOT / "target/previews" / f"{name}_{title}.png")
         bpy.ops.render.render(write_still=True)
 
-    def show(level):
-        for n, those in levels.items():
-            for o in those:
-                o.hide_render = n > level
+    def show(level, form):
+        gone = set()
+        for (kind, n), those in steps.items():
+            if (kind == "level" and n > level) or (kind == "until" and n <= level) or (kind == "form" and (level < 4 or n != form)):
+                gone.update(those)
+        for o in bpy.data.objects:
+            if o.type == "MESH":
+                o.hide_render = o in gone
+        return sum(triangles([o]) for o in bpy.data.objects if o.type == "MESH" and not o.hide_render)
+
+    show(4, 0)
 
     shoot("front", "front", 640)
     shoot("game", "game", 640)
@@ -398,12 +416,12 @@ def pictures(name, height, distance, pose, small):
     shoot("game", "small", round(150 * distance * 0.6))
     if quick:
         return
-    if any(levels.values()):
-        for n in (1, 2, 3):
-            show(n)
-            shoot("game", f"l{n}", 400)
-            shoot("front", f"l{n}_front", 400)
-        show(4)
+    if several:
+        for title, level, which in (("l1", 1, 0), ("l2", 2, 0), ("l3", 3, 0), ("f0", 4, 0), ("f1", 4, 1), ("f2", 4, 2)):
+            print(f"REPORT   {title}: {show(level, which)} triangles to be seen")
+            shoot("game", title, 400)
+            shoot("front", f"{title}_front", 400)
+        show(4, 0)
     for each, (x, y, z, turn) in (pose or {"head": (0, 0, 0, 50), "barrels": (0, -0.05, 0, 0), "spin": (0, 0, 0, 40)}).items():
         o = bpy.data.objects.get(each)
         if o:
