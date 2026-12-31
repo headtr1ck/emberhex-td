@@ -7,6 +7,9 @@ that of its release.
 
 ### New
 
+- **The bridge of the station**, with a window as large as a house: outside, the ringed giant and our own moon, where
+  turrets hold the reactor against what comes out of the nest. **Tally has a face now**, an abacus of light: two of
+  its beads are its eyes, five its voice, and with the others it counts.
 - **New music** for the menu, the deep, the ice and the bosses. After a boss the music of the place goes on
   where it was, and the notes that call a wave are in tune with it.
 - **The lance from the sky never hits twice the same way:** its fireball rises as a mushroom, shoots up as a

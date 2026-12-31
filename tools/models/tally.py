@@ -433,13 +433,14 @@ def beam(light):
     for i in range(24):
         a = 2 * math.pi * i / 24
         flat(0.132, 0.142 if i % 6 else 0.150, 0.8, 0.8, "dial", a - 0.012, a + 0.012, 1)
-    # sparks of numbers that stand in the beam
+    # sparks of numbers that stand in the beam, always two opposite each other: after half a turn it looks as at first
     chance = random.Random(5)
-    for i in range(26):
+    for i in range(13):
         a, r, z, high = chance.uniform(0, 6.28), chance.uniform(0.04, 0.12), chance.uniform(0.03, 0.29), chance.uniform(0.004, 0.018)
-        p, w = at + Vector((r * math.cos(a), r * math.sin(a), z)), 0.0014
-        v = [p + Vector((sx * w, 0, sz * high)) for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-        light.add(v, [(0, 3, 2, 1)], 0.8 * (1 - z / 0.36), f"bits_{i % 2}", normal=ahead)
+        for b in (a, a + math.pi):
+            p, w = at + Vector((r * math.cos(b), r * math.sin(b), z)), 0.0014
+            v = [p + Vector((sx * w, 0, sz * high)) for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+            light.add(v, [(0, 3, 2, 1)], 0.8 * (1 - z / 0.36), f"bits_{i % 2}", normal=ahead)
 
 
 # ── how it moves ──
