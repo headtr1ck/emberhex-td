@@ -119,6 +119,11 @@ pub(crate) fn lob(from: Vec3, to: Vec3, part: f32) -> Vec3 {
     from.lerp(to, part) + Vec3::Y * (part * PI).sin() * loft(from.distance(to))
 }
 
+/// How far up the guns under a drone point, for a goal as seen from their hinge.
+pub(crate) fn down(goal: Vec3, muzzles: &[Muzzle]) -> f32 {
+    muzzles.first().map_or(0.0, |m| pitch_to((-goal.z, goal.y), &m.rest).clamp(-1.7, 0.3))
+}
+
 /// How far up a barrel has to point for a glob to leave it along its way to `goal`.
 fn thrown(goal: Vec3, muzzle: &Transform) -> f32 {
     let own = muzzle.forward().y.clamp(-1.0, 1.0).asin();

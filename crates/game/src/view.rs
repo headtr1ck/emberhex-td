@@ -731,7 +731,7 @@ fn others(
     models: Res<Models>,
     mut places: Query<&mut Transform, (Without<TowerView>, Without<CreatureView>)>,
     mut towers: Query<(&mut TowerView, &mut Parts, &mut Mount)>,
-    guns: Query<&Mount, Without<TowerView>>,
+    mut guns: Query<&mut Mount, Without<TowerView>>,
     mut hung: Query<&mut Visibility>,
     mut fx: ResMut<Effects>,
     mut sounds: ResMut<Sounds>,
@@ -857,18 +857,30 @@ fn others(
         let goal = d.target.and_then(|id| sim.creatures.iter().find(|c| c.id == id));
         let goal = goal.map(|c| world(b.at(c.id, c.at), if c.spec().flies { HIGH } else { 0.15 }));
         let mut place = Transform::from_translation(world(at, up));
-        // its nose is on its target, all the more when it fires
+        // it leans a little to where it looks, and the guns below it do the rest
         let to = (goal.unwrap_or(place.translation) - place.translation).normalize_or(Vec3::ZERO);
-        let (left, down) = if goal.is_some() { (f32::atan2(-to.x, -to.z), to.y.asin()) } else { (yaw(b.way(d.id, d.way)), -0.18) };
-        let look = Quat::from_rotation_y(left) * Quat::from_rotation_x(down);
+        let left = if goal.is_some() { f32::atan2(-to.x, -to.z) } else { yaw(b.way(d.id, d.way)) };
+        let look = Quat::from_rotation_y(left) * Quat::from_rotation_x(-0.18);
         let old = shown.others.get(&d.id).copied();
         let was = old.and_then(|e| places.get(e).ok()).map_or(look, |t| t.rotation);
         let fires = d.shot && !b.paused;
-        place.rotation = if fires { look } else { was.slerp(look, 1.0 - (-12.0 * b.passes(dt)).exp()) };
+        let soon = 1.0 - (-12.0 * b.passes(dt)).exp();
+        place.rotation = if fires { look } else { was.slerp(look, soon) };
         seen.push((d.id, "drone", place));
+        let mut from = place.translation;
+        if let Some(mut gun) = old.and_then(|e| guns.get_mut(e).ok())
+            && let Some((barrels, hinge)) = gun.barrels
+            && let Ok(mut turned) = places.get_mut(barrels)
+        {
+            let down = goal
+                .map_or(0.0, |goal| aim::down(place.compute_affine().inverse().transform_point3(goal) - hinge.translation, &gun.muzzles));
+            gun.pitch = if fires { down } else { gun.pitch + (down - gun.pitch) * soon };
+            turned.rotation = Quat::from_rotation_x(gun.pitch);
+            from = gun.muzzles.first().map_or(from, |m| place.transform_point(*turned * m.rest.translation));
+            gun.fired = goal.filter(|_| fires).map(|goal| aim::Fires { muzzle: 0, goal, from }).into_iter().collect();
+        }
         if fires && let Some(to) = goal {
-            let gun = old.and_then(|e| guns.get(e).ok()).and_then(|g| g.muzzles.first());
-            fire::drones::fires(&mut fx, d, place.transform_point(gun.map_or(Vec3::ZERO, |m| m.rest.translation)), to);
+            fire::drones::fires(&mut fx, d, from, to);
             sounds.play("drone");
         }
     }

@@ -157,13 +157,13 @@ fn look(g: &Game, found: &mut HashMap<Tower, Off>, thrown: &mut Vec<u32>) {
             off.add(muzzle.translation().distance(*from), flat(*muzzle.forward()).angle_between(flat(world(m.at, 0.0) - *from)));
         }
     }
-    for d in b.sim.drones.iter().filter(|d| d.shot && !b.events.is_empty()) {
-        let (Some(e), Some(c)) = (shown.others.get(&d.id), b.sim.creatures.iter().find(|c| Some(c.id) == d.target)) else { continue };
-        let Some(gun) = g.app.world().get::<Mount>(*e).and_then(|m| m.muzzles.first()) else { continue };
-        let from = g.app.world().get::<Transform>(*e).unwrap().transform_point(gun.rest.translation);
-        let goal = world(b.at(c.id, c.at), if c.spec().flies { HIGH } else { 0.15 });
-        let muzzle = drawn(gun.node);
-        found.entry(Tower::Dronepad).or_default().add(muzzle.translation().distance(from), muzzle.forward().angle_between(goal - from));
+    for d in &b.sim.drones {
+        let Some(gun) = shown.others.get(&d.id).and_then(|e| g.app.world().get::<Mount>(*e)) else { continue };
+        for shot in &gun.fired {
+            let muzzle = drawn(gun.muzzles[shot.muzzle].node);
+            let way = muzzle.forward().angle_between(shot.goal - shot.from);
+            found.entry(Tower::Dronepad).or_default().add(muzzle.translation().distance(shot.from), way);
+        }
     }
 }
 
