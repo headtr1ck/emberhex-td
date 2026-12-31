@@ -70,8 +70,10 @@ pub struct Fired<'a> {
     pub b: &'a Battle,
     pub sim: &'a Sim,
     pub t: &'a Built,
-    /// The muzzle it leaves.
+    /// The muzzle it leaves, which way that points, and all those it has now.
     pub from: Vec3,
+    pub out: Vec3,
+    pub guns: Vec<Vec3>,
     /// Where it goes, on the map.
     pub to: Pos,
     pub fx: &'a mut Effects,

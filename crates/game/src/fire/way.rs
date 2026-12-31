@@ -83,6 +83,30 @@ pub fn splinter(c: &mut Canvas, from: Vec3, to: Vec3, width: f32, colour: Linear
     c.ray(middle, to, width, colour);
 }
 
+/// Fire that comes out of a round mouth, so wide, which is there and points `out`: it fills that, and tongues of it
+/// stand before it, the middle one `long`. What is still inside of it the barrel hides.
+pub fn mouthful(
+    c: &mut Canvas,
+    at: Vec3,
+    out: Vec3,
+    (wide, long): (f32, f32),
+    n: u32,
+    luck: f32,
+    (outer, inner): (LinearRgba, LinearRgba),
+) {
+    let (side, up) = super::round(out);
+    c.lying(|c| {
+        c.soft_face(at - out * 0.03, side * wide * 1.2, up * wide * 1.2, outer.mix(&inner, 0.5));
+        for i in 0..n {
+            let (sin, cos) = (i as f32 / n as f32 * std::f32::consts::TAU + luck * 9.0).sin_cos();
+            let uneven = ((i as f32 + luck) * 5.3).sin();
+            let way = out + (side * cos + up * sin) * (0.38 + 0.08 * uneven);
+            c.ray(at - out * 0.10, at + way * long * (0.68 + 0.22 * uneven), wide * 0.7, outer);
+        }
+        splinter(c, at - out * 0.10, at + out * long, wide * 1.1, inner);
+    });
+}
+
 /// A round of so many corners that faces the eye.
 pub fn hoop(c: &mut Canvas, at: Vec3, radius: f32, corners: u32, turn: f32, width: f32, colour: LinearRgba) {
     let point = |i: u32| {

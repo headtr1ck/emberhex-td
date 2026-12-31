@@ -91,6 +91,18 @@ fn every_rocket_that_flies_was_in_its_tube() {
 }
 
 #[test]
+fn a_rocket_is_out_of_its_tube_before_it_turns() {
+    for (level, form) in [(1, 0), (TOP, 0), (TOP, 2), (LAST, 5)] {
+        let mut g = range(Tower::Rockets, level, form);
+        g.until("the first shot", |g| !flying(g).is_empty());
+        let (rocket, (first, _)) = flying(&mut g).into_iter().next().unwrap();
+        let way: Vec<Vec3> = (0..5).filter_map(|_| (g.frame(), flying(&mut g).get(&rocket).map(|f| f.0 - first)).1).collect();
+        let off = way[4].angle_between(way[1]).to_degrees();
+        assert!(way[4].length() > 0.2 && off < 2.0, "{level} {form}: it went {} and turned by {off}", way[4].length());
+    }
+}
+
+#[test]
 fn the_ways_of_a_salvo_do_not_cross() {
     let way = |degrees: f32| Quat::from_rotation_y((150.0 + degrees).to_radians()) * Vec3::X;
     let tubes = [-40.0, -24.0, -8.0, 8.0, 24.0, 40.0].map(way);

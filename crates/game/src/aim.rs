@@ -60,6 +60,11 @@ pub(crate) struct Mount {
     pub hold: f32,
     /// The shots of this picture, or the beams, in their order.
     pub fired: Vec<Fires>,
+    /// Of a drone: how far beside its place on the map it is seen, and whether a shot has just thrown it back.
+    pub away: Vec3,
+    pub kicked: bool,
+    /// And where its guns end now.
+    pub ends: Vec3,
 }
 
 impl Mount {
@@ -108,7 +113,7 @@ enum Pace {
 }
 
 /// A mine leaves its slip so long before it is armed. Until then the layer turns to where it shall lie.
-pub(crate) const FLIES: f32 = 0.45;
+pub(crate) const FLIES: f32 = 0.48;
 /// So far beyond its range a tower looks for whoever comes next.
 const AHEAD: f32 = 1.2;
 /// How far down and up barrels go: a little over the upright, for a flyer between the axle and the hinge.
@@ -369,7 +374,9 @@ pub(crate) fn turns(
         if let Ok(mut head) = nodes.get_mut(head) {
             head.rotation = Quat::from_rotation_y(m.yaw);
         }
-        let look = Quat::from_rotation_x(m.pitch);
+        // (the slip of a minelayer flings what lies on it: its end goes up)
+        let flung = if t.kind == Tower::Minelayer { 0.42 * (view.kick * PI).sin().max(0.0) } else { 0.0 };
+        let look = Quat::from_rotation_x(m.pitch + flung);
         let hinge = m.hinge(step, m.pitch > level);
         let hangs = rest * hinge - look * hinge;
         let kick = view.kick * if t.kind == Tower::Minelayer { 0.18 } else { 0.09 };
