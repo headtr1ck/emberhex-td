@@ -4,39 +4,49 @@
 
 All light is calculated by Cycles once and lies in the textures: the game shows them as they are. So
 what is baked is the finished picture, highlights rolled off. `look` only makes a picture of the scene
-as it is built, without baking; `show` one of the finished file, as the game will show it, with a grey
-figure and dead creatures on the table; `draft` bakes with few samples.
+as it is built, without baking; `show` some of the finished file, as the game will show it, with her and
+some of the dead on the table; `draft` bakes with few samples.
 
+It is a hall of the ship like the one next door: a gate to the violet dusk, orange girders, and what was
+brought in hangs from them. All creatures, their pieces, the turret and the nest are the game's own models.
 It is built as on a stage: x to the right as one sees it, y away from who is looking, z up. She stands
-in front on the right; behind her on the left one of the dead lies on the table, before the window, as
-in a chapel. At the end everything is turned round, so that she faces +y like all models of the game.
-In metres.
+in front on the right; behind her on the left one of the dead lies on the heavy table. At the end
+everything is turned round, so that she faces +y like all models of the game. In metres.
 """
 import random
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+import alphas
 from kit import *
 
 chance = random.Random(41)
 NAME = "room_bio"
 SCRATCH = ROOT / "target/scratch"
 FPS, LOOP = 24, 480  # twenty seconds
-SHE, TURN = Vector((0.43, -3.75, 0)), -8  # where she stands, and how far she is turned to her table
-EYE, DOWN = Vector((0.28, -5.95, 1.71)), 14.6  # the camera: where it is, and how many degrees it looks down
-NEAR, NEAR_DOWN = Vector((0.36, -5.05, 1.61)), 12.4
+SHE, TURN = Vector((0.47, -3.75, 0)), -8  # where she stands, and how far she is turned to her table
+EYE, DOWN = Vector((0.28, -5.95, 1.62)), 9.0  # the camera: where it is, and how many degrees it looks down
+NEAR, NEAR_DOWN = Vector((0.36, -5.05, 1.60)), 7.0
 ROUND = Matrix.Rotation(math.pi, 4, "Z")
 SIZES = (2048, 2048)
-TABLE = Vector((0, -0.75, 0.82))  # the middle of what the dead lie on
-TILT = 26  # it leans towards us, so that one sees them from above
+TABLE = Vector((-0.10, -0.35, 1.02))  # the middle of what the dead lie on
+TILT = 18  # it leans towards us, so that one sees them from above
 STAND = Matrix.Translation(SHE) @ Matrix.Rotation(math.radians(180 + TURN), 4, "Z")
 DECK = Matrix.Translation(TABLE) @ Matrix.Rotation(math.radians(TILT), 4, "X")
-BENCH, HEAD = 1.18, 100  # how long they are shown there, and where their heads point: to the left, and a little to us
-ON_TABLE = DECK @ Matrix.Translation((0, 0, 0.004)) @ Matrix.Rotation(math.radians(HEAD), 4, "Z") @ Matrix.Scale(BENCH, 4)
+BENCH, HEAD = 1.26, 104  # how long they are shown there, and where their heads point: to the left, and a little to us
+ON_TABLE = DECK @ Matrix.Translation((0.02, 0, 0.004)) @ Matrix.Rotation(math.radians(HEAD), 4, "Z") @ Matrix.Scale(BENCH, 4)
 
 stuff = {}  # the materials, by name
 moving = {}  # what moves by itself: its empty, by name
+
+
+def seen_at(u, v, deep):
+    """The place that is seen on a phone at u, v (from the left and from the top, 0 to 1), so far in front of the camera."""
+    k = math.tan(math.radians(22.5)) * 2 * deep
+    right, up, c, s = (u - 0.5) * k * 412 / 915, (0.5 - v) * k, math.cos(math.radians(DOWN)), math.sin(math.radians(DOWN))
+    return EYE + Vector((right, deep * c + up * s, up * c - deep * s))
 
 
 # ── painting ──
@@ -183,117 +193,6 @@ def paint_notes():
     return s
 
 
-def paint_screen():
-    """What she found in the ember: the nerves, and the way up the canyon that they remember."""
-    w, h = 1024, 768
-    s = Sheet(w, h, (0.010, 0.050, 0.058))
-    y, x = np.mgrid[0:h, 0:w]
-    s.a += (0.055 * np.exp(-(((x - 420) / 420) ** 2 + ((y - 400) / 300) ** 2)))[..., None] * np.array((0.2, 1.0, 0.95))
-    # hexes, as on every map of the station
-    r, net = 34, []
-    for row in range(-1, 16):
-        for col in range(-1, 19):
-            cx, cy = (col + 0.5 * (row % 2)) * r * math.sqrt(3), row * r * 1.5
-            net.append([(cx + r * math.cos(math.radians(30 + 60 * k)), cy + r * math.sin(math.radians(30 + 60 * k))) for k in range(4)])
-    s.line(net, 1.2, (0.03, 0.13, 0.14))
-    rng = random.Random(6)
-    # nerves: a tree that branches from below
-    lines, widths, ends = [], [], []
-
-    def branch(px, py, angle, long, wide):
-        points = [(px, py)]
-        for _ in range(5):
-            angle += rng.uniform(-0.26, 0.26)
-            px, py = px + math.cos(angle) * long / 5, py - math.sin(angle) * long / 5
-            points.append((px, py))
-        lines.append(points)
-        widths.append(wide)
-        if long > 26:
-            for turn in (rng.uniform(0.25, 0.75), -rng.uniform(0.25, 0.75)):
-                branch(px, py, angle + turn, long * rng.uniform(0.66, 0.84), max(1.2, wide * 0.68))
-        else:
-            ends.append((px, py))
-
-    for angle in (0.55, 1.15, 1.75, 2.45):
-        branch(455, 640, angle, 128, 8)
-    s.line(lines, widths, (0.16, 0.86, 0.80), glow=9)
-    for ex, ey in ends[::2]:
-        s.disc(ex, ey, 3.2, (0.75, 1.0, 0.95), 1.5)
-    for radius, light in ((60, 0.10), (34, 0.22), (15, 0.9)):
-        s.disc(455, 640, radius, (light * 0.4, light, light * 0.95), radius * 0.5, True)
-    # the way: between two walls, seen from ten centimetres above the ground
-    s.line([way(-26)], 3, (0.42, 0.17, 0.03))
-    s.line([way(26)], 3, (0.42, 0.17, 0.03))
-    s.line([way(0)], 6, (1.0, 0.46, 0.08), glow=10)
-    for k in range(0, 41, 8):
-        px, py = way(0)[k]
-        s.disc(px, py, 10, (1.0, 0.72, 0.30), 2)
-        s.disc(px, py, 5, (0.05, 0.06, 0.06), 2)
-    teal, orange = (0.45, 0.95, 0.90), (1.0, 0.62, 0.25)
-    s.text(40, 66, "EMBER 14", 46, teal, True)
-    s.text(40, 104, "one pattern, over and over", 27, (0.30, 0.66, 0.63))
-    s.text(752, 706, "the way up", 32, orange, True)
-    s.text(752, 738, "10 cm above ground", 23, (0.72, 0.42, 0.16))
-    s.line([[(18, 150), (18, 18), (150, 18)], [(w - 18, h - 150), (w - 18, h - 18), (w - 150, h - 18)]], 4, teal)
-    beat = [(40 + 3 * k, 724 - (34 * math.exp(-(((k % 32) - 14) / 1.6) ** 2) - 18 * math.exp(-(((k % 32) - 18) / 1.8) ** 2))) for k in range(100)]
-    s.line([beat], 3, orange, glow=5)
-    s.ink(np.where(y % 4 < 1, 0.18, 0.0), (0, 0, 0))
-    return s
-
-
-def way(aside):
-    """The canyon as it winds over the screen, in the screen's points."""
-    points = [(860, 640), (760, 560), (850, 470), (720, 400), (800, 300), (930, 250), (860, 150), (700, 130), (610, 66)]
-    points = [2 * Vector(points[0]) - Vector(points[1]), *map(Vector, points), 2 * Vector(points[-1]) - Vector(points[-2])]
-    out = []
-    for a, b, c, d in zip(points, points[1:], points[2:], points[3:]):
-        for i in range(5):
-            t = i / 5
-            p = 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t**2 + (3 * b - a - 3 * c + d) * t**3)
-            v = 0.5 * ((c - a) + 2 * (2 * a - 5 * b + 4 * c - d) * t + 3 * (3 * b - a - 3 * c + d) * t**2)
-            v.normalize()
-            out.append((p.x - v.y * aside, p.y + v.x * aside))
-    out.append((points[-2].x, points[-2].y))
-    return out
-
-
-def paint_marsh():
-    """Far away outside: the violet sky of this moon at dusk, the planet it goes round, walls of the canyon, and fog."""
-    w = h = 1024
-    y, x = np.mgrid[0:h, 0:w] / h
-    s = Sheet(w, h)
-    tones = [(0.0, (0.090, 0.045, 0.215)), (0.25, (0.200, 0.095, 0.390)), (0.45, (0.440, 0.200, 0.560)), (0.60, (0.760, 0.390, 0.560)), (0.70, (0.400, 0.520, 0.520)), (0.85, (0.140, 0.460, 0.400)), (1.0, (0.06, 0.30, 0.27))]
-    for k in range(3):
-        s.a[..., k] = np.interp(y, [t for t, _ in tones], [c[k] for _, c in tones])
-    rng = np.random.default_rng(3)
-    for _ in range(90):
-        s.disc(rng.uniform(0, w), rng.uniform(0, 0.42 * h), rng.uniform(0.6, 1.5), (0.85, 0.80, 1.0), 1.2)
-    for n in range(7):  # clouds, drawn out
-        cx, cy, long = rng.uniform(0.2, 0.8), rng.uniform(0.30, 0.56), rng.uniform(0.10, 0.22)
-        s.ink(0.45 * np.exp(-(((x - cx) / long) ** 2 + ((y - cy - 0.012 * np.sin(x * 40 + n)) / 0.013) ** 2)), (0.85, 0.45, 0.66))
-    mx, my, r = 0.500 * w, 0.325 * h, 62
-    s.a += np.exp(-(((x * w - mx) ** 2 + (y * h - my) ** 2) / (2.1 * r) ** 2))[..., None] * np.array((0.34, 0.20, 0.46))
-    s.disc(mx, my, r, (0.90, 0.78, 0.98), 2)
-    face = np.hypot(x * w - mx, y * h - my) < r - 0.5
-    for cx, cy, cr in ((-22, -12, 15), (14, 20, 19), (22, -24, 9), (-10, 30, 8), (-36, 14, 7), (4, -40, 6), (0, -6, 6)):
-        d = np.hypot(x * w - mx - cx, y * h - my - cy)
-        s.ink(np.clip((cr - d) / 3 + 0.5, 0, 1) * 0.40 * face, (0.62, 0.46, 0.78))
-    s.ink(np.clip((np.hypot(x * w - mx + 26, y * h - my + 16) - r * 0.98) / 22, 0, 1) * 0.62 * face, (0.34, 0.20, 0.52))
-    for base, tall, tone in ((0.60, 0.20, (0.36, 0.20, 0.46)), (0.66, 0.20, (0.19, 0.14, 0.32))):
-        edge, start = [], 0.0
-        while start < 1.05:  # walls broken into steps, as basalt breaks
-            wide = rng.uniform(0.018, 0.055)
-            far = abs(start + wide / 2 - 0.47) * 2.6
-            edge += [base - tall * (0.10 + far**1.2) * rng.uniform(0.6, 1.2)] * int(wide * w)
-            start += wide
-        edge = np.array(edge[:w])[None, :]
-        s.ink(np.clip((y - edge) * h, 0, 1) * np.clip((0.80 - y) / 0.14, 0, 1), tone)
-    return s
-
-
-# ── materials ──
-
-
 def nodes_of(m):
     nodes, links = m.node_tree.nodes, m.node_tree.links
 
@@ -402,74 +301,337 @@ def glowing_ember():
     links.new(node("ShaderNodeMapRange", face, 0.0, 0.8, 1.5, 0.62).outputs[0], show.inputs[1])
 
 
-def outside():
-    """What stands in the fog outside: the further away, the more it is fog."""
-    m = shining("marsh", (1, 1, 1), 1.0)
+
+
+# ── the moon outside ──
+
+
+def dusk():
+    """What is seen through the gate: the canyon of hexagons that is seen next door too, here with nests and the moon.
+    A picture, made in a scene of its own."""
+    file = SCRATCH / "dusk.png"
+    if file.exists() and not wanted("dusk"):
+        return bpy.data.images.load(str(file))
+    scene = bpy.data.scenes.new("outside")
+    luck = random.Random(11)
+
+    def ground(name, colour, shine=None):
+        """Rock that sinks into the violet haze the further away it is."""
+        m = bpy.data.materials.new(name)
+        m.use_nodes = True
+        nodes, links = m.node_tree.nodes, m.node_tree.links
+        shader = nodes["Principled BSDF"]
+        shader.inputs["Base Color"].default_value = (*colour, 1)
+        shader.inputs["Roughness"].default_value = 0.85
+        far = nodes.new("ShaderNodeCameraData")
+        fog = nodes.new("ShaderNodeMapRange")
+        fog.interpolation_type = "SMOOTHSTEP"
+        for i, v in enumerate((15, 170, 0.0, 0.85)):
+            fog.inputs[i + 1].default_value = v
+        links.new(far.outputs["View Distance"], fog.inputs[0])
+        haze = nodes.new("ShaderNodeEmission")
+        haze.inputs[0].default_value, haze.inputs[1].default_value = (0.34, 0.12, 0.40, 1), 0.75
+        mix = nodes.new("ShaderNodeMixShader")
+        links.new(fog.outputs[0], mix.inputs[0])
+        links.new(shader.outputs[0], mix.inputs[1])
+        links.new(haze.outputs[0], mix.inputs[2])
+        links.new(mix.outputs[0], nodes["Material Output"].inputs[0])
+        if shine:
+            shader.inputs["Emission Color"].default_value = (*shine, 1)
+            shader.inputs["Emission Strength"].default_value = 1.5
+        return m
+
+    stone = [ground("stone", (0.080, 0.050, 0.105)), ground("stone", (0.055, 0.034, 0.075)), ground("ember", (0.02, 0.01, 0.01), (1.0, 0.22, 0.02))]
+    lit = []
+
+    def column(x, y, top, size, material, taper=0.97):
+        bm = rings([(-30, size), (top - 0.12 * size, size * taper), (top, size * taper * 0.90)], 6, math.pi / 6)
+        for f in bm.faces:
+            f.smooth = False
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        mesh = bpy.data.meshes.new("column")
+        bm.to_mesh(mesh)
+        bm.free()
+        mesh.materials.append(material)
+        o = bpy.data.objects.new("column", mesh)
+        o.location = (x, y, 0)
+        scene.collection.objects.link(o)
+
+    hills = noise.noise
+    for j in range(0, 86):
+        for i in range(-46, 47):
+            x, y = (i + (j % 2) / 2) * 2.0, 8 + j * 1.74
+            if abs(x) > 8 + y * 0.62:
+                continue
+            path = math.sin(y * 0.055) * 9 - 0.5
+            off = abs(x - path)
+            high = min(1, max(0, (off - 5) / 9))
+            h = -15.5 + high * (6.5 + 5.0 * hills(Vector((x * 0.05, y * 0.05, 3)))) + 1.6 * hills(Vector((x * 0.21, y * 0.21, 0))) + luck.random() * 0.9
+            if high > 0.9 and hills(Vector((x * 0.09, y * 0.09, 9))) > 0.30:
+                h += 4 + 9 * (hills(Vector((x * 0.09, y * 0.09, 9))) - 0.30) * 3
+            glows = high < 0.75 and luck.random() < 0.075
+            column(x, y, h - (0.5 if glows else 0), 1.13, stone[2] if glows else luck.choice(stone[:2]))
+            if glows and y < 90:
+                lit.append((x, y, h + 1.2))
+    for x, y, h, r_ in ((-19, 62, 15, 5.2), (-30, 78, 10, 7), (10.4, 60, 12.5, 4.4), (15.5, 66, 6, 4.0), (22, 72, 13, 5.5), (-3.5, 105, 9, 6), (31, 95, 17, 8), (-7, 120, 7, 8), (-52, 110, 18, 9), (-10.5, 44, -3, 3.6), (22, 45, 0, 5.0), (13, 118, 12, 7), (47, 120, 16, 9)):  # towers of rock
+        size = 0.62 + 0.10 * r_
+        n = int(r_ / size) + 1
+        lean = luck.uniform(-0.5, 0.5)
+        for j in range(-n, n + 1):
+            for i in range(-n, n + 1):
+                dx, dy = (i + (j % 2) / 2) * size * 1.73, j * size * 1.5
+                far = math.hypot(dx * 0.85 - lean * r_ * 0.4, dy) / (r_ * 1.25)
+                if far < 1:  # steep at the top, a skirt of rubble at the foot
+                    fall = min(1, far * (1.0 + 0.5 * hills(Vector((dx * 0.35, dy * 0.35, x)))))
+                    column(x + dx, y + dy, -13 + (h + 13) * (1 - fall) ** 1.55 + luck.uniform(-0.9, 0.9), size, luck.choice(stone[:2]), 0.95)
+    for x, y, z, size, way in ((5.4, 58, -14.0, 9.0, 20), (-12.5, 52, -13.0, 9.0, 130), (-4.5, 98, -14.5, 9.0, 250)):  # nests of the Hive
+        before = set(bpy.data.objects)
+        bpy.ops.import_scene.gltf(filepath=str(ROOT / "assets/models/nest.glb"))
+        for o in set(bpy.data.objects) - before:
+            for c in list(o.users_collection):
+                c.objects.unlink(o)
+            if o.type == "MESH":
+                scene.collection.objects.link(o)
+                o.parent = None
+                o.matrix_world = Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.radians(way), 4, "Z") @ Matrix.Scale(size, 4)
+                lit.insert(0, (x, y - 3, z + 5))
+    m = bpy.data.materials.new("moon")
+    m.use_nodes = True
     nodes, links, node = nodes_of(m)
-    p = node("ShaderNodeSeparateXYZ", node("ShaderNodeNewGeometry").outputs["Position"])
-    n = node("ShaderNodeMix", data_type="RGBA")
-    links.new(node("ShaderNodeMapRange", p.outputs[1], 3.0, 7.6, 0.0, 0.9).outputs[0], n.inputs[0])
-    n.inputs[6].default_value, n.inputs[7].default_value = (0.006, 0.014, 0.024, 1), (0.070, 0.150, 0.170, 1)
-    links.new(n.outputs[2], next(x for x in nodes if x.type == "EMISSION").inputs[0])
+    nodes.remove(nodes["Principled BSDF"])
+    seas = node("ShaderNodeTexNoise", node("ShaderNodeTexCoord").outputs["Object"], None, 0.022, 5).outputs["Fac"]
+    tone = node("ShaderNodeValToRGB", seas)
+    tone.color_ramp.elements[0].position, tone.color_ramp.elements[0].color = 0.40, (0.46, 0.33, 0.66, 1)
+    tone.color_ramp.elements[1].position, tone.color_ramp.elements[1].color = 0.62, (0.88, 0.74, 0.98, 1)
+    links.new(node("ShaderNodeEmission", tone.outputs[0], 0.95).outputs[0], nodes["Material Output"].inputs[0])
+    mesh = bpy.data.meshes.new("moon")
+    bm = lump((0, 0, 0), 70, detail=(48, 32))
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.materials.append(m)
+    o = bpy.data.objects.new("moon", mesh)
+    o.location = (30, 800, 150)
+    scene.collection.objects.link(o)
+    for p in lit[:90]:
+        data = bpy.data.lights.new("ember", "POINT")
+        data.energy, data.color, data.shadow_soft_size = 260, (1.0, 0.25, 0.04), 0.5
+        o = bpy.data.objects.new("ember", data)
+        o.location = p
+        scene.collection.objects.link(o)
+    for colour, power, size, way in (((1.0, 0.36, 0.42), 3.4, 4, (0.75, 0.55, -0.22)), ((0.42, 0.40, 1.0), 0.8, 30, (-0.5, 0.35, -0.8))):
+        data = bpy.data.lights.new("sun", "SUN")
+        data.energy, data.color, data.angle = power, colour, math.radians(size)
+        o = bpy.data.objects.new("sun", data)
+        o.rotation_euler = Vector(way).to_track_quat("-Z", "Y").to_euler()
+        scene.collection.objects.link(o)
+    # the sky: a band of rose at the horizon, violet above it, streaks of cloud, a few stars
+    scene.world = bpy.data.worlds.new("dusk")
+    scene.world.use_nodes = True
+    nodes, links = scene.world.node_tree.nodes, scene.world.node_tree.links
+    way = nodes.new("ShaderNodeTexCoord").outputs["Generated"]
+    split = nodes.new("ShaderNodeSeparateXYZ")
+    links.new(way, split.inputs[0])
+    flat = nodes.new("ShaderNodeVectorMath")
+    flat.operation = "MULTIPLY"
+    flat.inputs[1].default_value = (1.6, 1.6, 9)
+    links.new(way, flat.inputs[0])
+    cloud = nodes.new("ShaderNodeTexNoise")
+    cloud.inputs["Scale"].default_value, cloud.inputs["Detail"].default_value, cloud.inputs["Distortion"].default_value = 1.9, 8, 0.5
+    links.new(flat.outputs[0], cloud.inputs["Vector"])
+    bend = nodes.new("ShaderNodeMath")
+    bend.operation = "MULTIPLY_ADD"
+    bend.inputs[1].default_value = -0.38
+    links.new(cloud.outputs["Fac"], bend.inputs[0])
+    links.new(split.outputs[2], bend.inputs[2])
+    ramp = nodes.new("ShaderNodeValToRGB")
+    links.new(bend.outputs[0], ramp.inputs[0])
+    span = ramp.color_ramp.elements
+    span[0].position, span[0].color = 0.0, (0.80, 0.27, 0.42, 1)
+    span[1].position, span[1].color = 0.42, (0.030, 0.018, 0.095, 1)
+    for at_, colour in ((0.045, (0.52, 0.15, 0.46, 1)), (0.13, (0.24, 0.075, 0.38, 1)), (0.25, (0.095, 0.038, 0.22, 1))):
+        span.new(at_).color = colour
+    lift = nodes.new("ShaderNodeMath")
+    lift.operation = "ADD"
+    lift.inputs[1].default_value = 0.17
+    links.new(bend.outputs[0], lift.inputs[0])
+    links.new(lift.outputs[0], ramp.inputs[0])
+    links.new(ramp.outputs[0], nodes["Background"].inputs[0])
+    nodes["Background"].inputs[1].default_value = 0.85
+    camera = bpy.data.objects.new("c", bpy.data.cameras.new("c"))
+    camera.data.sensor_fit, camera.data.angle = "HORIZONTAL", math.radians(52)
+    camera.rotation_euler = (math.radians(90 - 7), 0, 0)
+    scene.collection.objects.link(camera)
+    scene.camera = camera
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "GPU"
+    scene.cycles.samples, scene.cycles.use_denoising = 96, True
+    scene.view_settings.view_transform = "Standard"
+    scene.render.resolution_x, scene.render.resolution_y = 1300, 1200
+    scene.render.filepath = str(file)
+    use_graphics_card()
+    bpy.ops.render.render(write_still=True, scene=scene.name)
+    for o in list(scene.collection.objects):
+        bpy.data.objects.remove(o)
+    bpy.data.scenes.remove(scene)
+    return bpy.data.images.load(str(file))
 
 
 def materials():
     stuff.clear()
-    surface("wall", (0.030, 0.110, 0.125), (0.018, 0.075, 0.092), (0.30, 0.46, 0.45), 0.25, 0.46, 3, 0.10)
-    surface("panel", (0.130, 0.330, 0.310), (0.090, 0.255, 0.245), (0.50, 0.62, 0.58), 0.1, 0.42, 4, 0.08)
-    surface("dark", (0.020, 0.028, 0.032), (0.012, 0.017, 0.020), (0.16, 0.19, 0.19), 0.4, 0.40, 9, 0.12)
-    surface("navy", (0.030, 0.036, 0.085), (0.018, 0.022, 0.058), (0.24, 0.27, 0.42), 0.35, 0.40, 7, 0.12)
-    surface("paint", (0.640, 0.190, 0.020), (0.480, 0.125, 0.014), (0.50, 0.42, 0.34), 0.15, 0.40, 6, 0.10)
-    surface("rubber", (0.012, 0.014, 0.016), None, None, 0.0, 0.65, 12, 0.2)
-    surface("steel", (0.44, 0.47, 0.47), (0.33, 0.36, 0.37), (0.75, 0.77, 0.76), 0.95, 0.30, 5, 0.06, (1, 14, 14))
-    surface("top", (0.36, 0.44, 0.42), (0.30, 0.38, 0.365), (0.60, 0.66, 0.64), 0.0, 0.26, 7, 0.03, coat=0.3)
-    surface("floor", (0.030, 0.048, 0.052), (0.020, 0.034, 0.038), (0.13, 0.17, 0.17), 0.2, 0.26, 5, 0.06, patchy=0.6)
+    surface("wall", (0.085, 0.105, 0.145), (0.062, 0.080, 0.115), (0.30, 0.33, 0.36), 0.35, 0.48, 3, 0.10)
+    surface("panel", (0.130, 0.165, 0.205), (0.095, 0.125, 0.165), (0.42, 0.46, 0.50), 0.3, 0.44, 4, 0.08)
+    surface("dark", (0.022, 0.026, 0.034), (0.013, 0.016, 0.022), (0.17, 0.19, 0.21), 0.4, 0.42, 9, 0.12)
+    surface("navy", (0.040, 0.050, 0.078), (0.026, 0.033, 0.054), (0.27, 0.29, 0.34), 0.45, 0.42, 7, 0.12)
+    surface("paint", (0.700, 0.200, 0.020), (0.480, 0.120, 0.012), (0.34, 0.31, 0.28), 0.15, 0.42, 6, 0.10)
+    surface("yellow", (0.660, 0.360, 0.030), (0.420, 0.210, 0.020), (0.16, 0.15, 0.13), 0.1, 0.42, 9, 0.06)
+    surface("copper", (0.70, 0.29, 0.12), (0.40, 0.15, 0.07), (0.85, 0.50, 0.28), 1.0, 0.34, 14, 0.05)
+    surface("rubber", (0.014, 0.015, 0.018), None, None, 0.0, 0.60, 12, 0.2)
+    surface("steel", (0.40, 0.43, 0.46), (0.29, 0.32, 0.35), (0.75, 0.77, 0.78), 0.95, 0.32, 5, 0.06, (1, 10, 10))
+    surface("iron", (0.105, 0.112, 0.125), (0.060, 0.065, 0.075), (0.46, 0.46, 0.46), 0.85, 0.40, 12, 0.12)
+    surface("top", (0.27, 0.31, 0.34), (0.21, 0.245, 0.275), (0.60, 0.64, 0.66), 0.4, 0.34, 7, 0.03)
+    surface("floor", (0.066, 0.076, 0.096), (0.040, 0.047, 0.062), (0.20, 0.21, 0.22), 0.5, 0.34, 4, 0.10, patchy=0.8)
     surface("wood", (0.235, 0.105, 0.045), (0.125, 0.050, 0.022), (0.42, 0.24, 0.13), 0.0, 0.42, 5, 0.2, (1.5, 16, 16))
     surface("brass", (0.66, 0.42, 0.15), (0.42, 0.25, 0.09), (0.92, 0.72, 0.38), 1.0, 0.26, 8, 0.05)
     surface("enamel", (0.030, 0.150, 0.100), (0.022, 0.115, 0.078), (0.30, 0.30, 0.26), 0.0, 0.18, 8, 0.02, coat=0.8)
     surface("cream", (0.62, 0.55, 0.42), (0.52, 0.45, 0.33), None, 0.0, 0.22, 8, 0.02, coat=0.6)
     surface("cloth", (0.46, 0.44, 0.38), (0.36, 0.345, 0.30), None, 0.0, 0.9, 40, 0.5)
+    surface("rope", (0.30, 0.20, 0.10), (0.17, 0.11, 0.05), None, 0.0, 0.9, 60, 0.6)
     surface("leather", (0.170, 0.045, 0.028), (0.090, 0.024, 0.016), (0.36, 0.18, 0.11), 0.0, 0.5, 18, 0.4)
     surface("tea", (0.10, 0.028, 0.006), None, None, 0.0, 0.08, 5, 0)
-    surface("soil", (0.045, 0.026, 0.016), (0.018, 0.010, 0.007), None, 0.0, 0.95, 30, 1.0)
-    surface("leaf", (0.090, 0.260, 0.050), (0.040, 0.150, 0.040), None, 0.0, 0.38, 14, 0.2, dirt=0.4)
-    surface("ivory", (0.42, 0.36, 0.27), (0.26, 0.20, 0.14), (0.62, 0.55, 0.44), 0.0, 0.5, 14, 0.3)
-    surface("vials", (0.05, 0.30, 0.27), (0.03, 0.20, 0.20), (0.5, 0.8, 0.75), 0.0, 0.08, 8, 0, coat=1.0)
     surface("notes", (1, 1, 1), rough=0.8, relief=0, dirt=0.3, picture=paint_notes().image("notes"))
-    shining("lamp", (1.0, 0.93, 0.80), 3.2)
-    shining("bulb", (1.0, 0.62, 0.24), 7.0)
-    shining("strip", (0.42, 1.0, 0.88), 2.6)
-    shining("violet", (0.52, 0.20, 1.0), 5.5)
+    shining("strip", (0.50, 0.86, 1.0), 2.4)
+    shining("lampy", (1.0, 0.50, 0.12), 2.6)
+    shining("bulb", (1.0, 0.80, 0.52), 5.0)
+    shining("sky", (0.62, 0.80, 1.0), 3.2)
     shining("amber", (1.0, 0.34, 0.05), 2.4)
     shining("red", (1.0, 0.06, 0.03), 2.0)
-    shining("screen", (1, 1, 1), 1.5, paint_screen().image("screen"))
-    shining("far", (1, 1, 1), 1.1, paint_marsh().image("far"))
-    shining("liquid", (0.004, 0.060, 0.062), 1.0, rising=((0.016, 0.330, 0.270), 0.80, 1.85), edge=0.22)
-    shining("honey", (0.110, 0.034, 0.005), 1.0, rising=((0.62, 0.17, 0.012), 1.00, 1.66), edge=0.30)
+    shining("beam", (0.60, 0.95, 1.0), 6.0)
+    shining("outside", (1, 1, 1), 0.52, dusk())
+    for name, kind, words in SCREENS:
+        shining(name, (1, 1, 1), 1.5, paint_anatomy(kind, *words).image(name))
+    for name, (low, high) in LIQUIDS.items():
+        shining(name, low, 1.0, rising=(high, 0.6, 2.7), edge=0.30)
+        shining("flask " + name, tuple(1.2 * x for x in high), 1.0, edge=0.45)
     glowing_ember()
-    outside()
+    flesh()
     slab()
 
 
+LIQUIDS = {"green": ((0.010, 0.110, 0.030), (0.10, 0.62, 0.13)), "violet": ((0.050, 0.012, 0.120), (0.34, 0.10, 0.72)), "honey": ((0.120, 0.036, 0.004), (0.74, 0.24, 0.018))}
+SCREENS = [("screen_a", "magmite", ("one heart", "it beats when they sing")), ("screen_b", "manta", ("wings", "folded for 800 years")), ("screen_c", "burrower", ("40 rings", "one for each winter"))]
+
+
+def flesh():
+    """What is inside them: soft and lit from within, amber, rose and violet, as the ember goes through it."""
+    m = shining("flesh", (1, 1, 1), 1.0)
+    nodes, links, node = nodes_of(m)
+    where = node("ShaderNodeTexCoord").outputs["Object"]
+    cloud = node("ShaderNodeTexNoise", where, None, 11.0, 3).outputs["Fac"]
+    ramp = node("ShaderNodeValToRGB", cloud)
+    e = ramp.color_ramp.elements
+    e[0].position, e[0].color = 0.30, (0.22, 0.035, 0.26, 1)
+    e[1].position, e[1].color = 0.72, (1.0, 0.46, 0.06, 1)
+    e.new(0.44).color = (0.62, 0.07, 0.20, 1)
+    e.new(0.56).color = (0.95, 0.22, 0.06, 1)
+    face = node("ShaderNodeLayerWeight", 0.4).outputs["Facing"]
+    show = next(x for x in nodes if x.type == "EMISSION")
+    links.new(ramp.outputs[0], show.inputs[0])
+    links.new(node("ShaderNodeMapRange", face, 0.0, 0.9, 1.15, 0.35).outputs[0], show.inputs[1])
+
+
 def slab():
-    """What the dead lie on: frosted glass, lit softly from below, with a scale round its edge."""
-    wide, deep = 1.90, 0.94
-    s = Sheet(1360, 672, (0.13, 0.42, 0.40))
-    y, x = np.mgrid[0:672, 0:1360]
-    middle = np.exp(-(((x - 680) / 430) ** 2 + ((y - 336) / 230) ** 2) * 1.2)
-    s.a *= (0.62 + 0.75 * middle)[..., None]
-    marks = [[(40 + 10 * k, 18), (40 + 10 * k, 32 if k % 10 else 50)] for k in range(129)] + [[(40 + 10 * k, 654), (40 + 10 * k, 640 if k % 10 else 622)] for k in range(129)]
-    s.line(marks, 1.6, (0.62, 0.95, 0.90))
-    s.line([[(30, 12), (1330, 12), (1330, 660), (30, 660), (30, 12)]], 2, (0.45, 0.85, 0.80))
-    s.line([[(680 + k * 200, 60), (680 + k * 200, 612)] for k in range(-3, 4)] + [[(40, 336), (1320, 336)]], 1, (0.30, 0.62, 0.59))
-    for k in range(0, 13):
-        s.text(34 + k * 100, 78, str(k * 10), 22, (0.62, 0.95, 0.90))
-    m = surface("slab", (1, 1, 1), rough=0.24, patchy=0.15, relief=0, dirt=0.0, coat=0.5, picture=(i := s.image("slab")))
+    """The top of the table: steel with a scale and gutters, and what has run from the dead, which still glows."""
+    wide, deep = 1.72, 0.94
+    w, h = 1376, 752
+    s = Sheet(w, h, (0.40, 0.45, 0.50))
+    rng = np.random.default_rng(3)
+    s.a *= (0.88 + 0.12 * soft(rng.random((h, 1, 1)), 1) * 2 - 0.06)  # brushed
+    s.a *= 0.84 + 0.32 * soft(rng.random((h, w, 1)), 26)[..., :1] * 1.0
+    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+    # gutters: from all sides towards the front, with a light edge below
+    lines = [[(70, 66), (w - 70, 66), (w - 70, h - 66), (70, h - 66), (70, 66)]] + [[(w * k / 6, 66), (w * k / 6, h - 66)] for k in (1, 2, 4, 5)]
+    s.line([[(a + 3, b + 4) for a, b in l] for l in lines], 7, (0.70, 0.76, 0.80))
+    s.line(lines, 9, (0.10, 0.12, 0.15))
+    marks = [[(100 + 14 * k, 22), (100 + 14 * k, 36 if k % 5 else 50)] for k in range(85)]
+    s.line(marks, 2.2, (0.10, 0.12, 0.14))
+    for k in range(0, 9):
+        s.text(104 + k * 140, 56, str(k * 20), 24, (0.10, 0.12, 0.14))
+    for _ in range(60):  # scratches
+        a, b, t = rng.uniform(0, w), rng.uniform(0, h), rng.uniform(-0.5, 0.5)
+        l = rng.uniform(20, 150)
+        s.line([[(a, b), (a + l * math.cos(t), b + l * math.sin(t))]], 1.1, (0.62, 0.68, 0.72))
+    # what has run out: pools round where they lie, and how it found its way to the front
+    f = np.zeros((h, w), np.float32)
+    for cx, cy, r in ((250, 470, 78), (330, 560, 58), (560, 600, 92), (690, 575, 70), (860, 610, 64), (1010, 520, 84), (1100, 420, 46), (430, 300, 60), (930, 250, 52), (180, 380, 34), (760, 640, 40), (1180, 560, 26), (120, 560, 22)):
+        f += np.exp(-(((x - cx) / r) ** 2 + ((y - cy) / (r * 0.62)) ** 2))
+    runs = [[(560, 610), (566, 650), (558, h - 66)], [(1010, 530), (1016, 610), (1008, h - 66)], [(330, 570), (322, 630), (330, h - 66)], [(330, h - 66), (1008, h - 66)], [(690, 600), (694, h - 66)]]
+    f += soft(s.cover(runs, [15, 13, 12, 13, 10])[..., None], 3)[..., 0] * 0.9
+    f += 0.10 * (soft(rng.random((h, w, 1)), 9)[..., 0] - 0.5) * 6 * (f > 0.05)
+    pool = np.clip((f - 0.42) / 0.05, 0, 1)
+    rim = np.clip((f - 0.36) / 0.05, 0, 1) - pool
+    heat = np.clip((f - 0.42) / 0.75, 0, 1)
+    colour = np.stack([0.80 + 0.20 * heat, 0.26 + 0.46 * heat**1.3, 0.02 + 0.16 * heat**2], 2)
+    shine = np.clip((np.roll(f, 5, 0) - f) * 5 - 0.10, 0, 1) * pool
+    s.a *= 1 - 0.55 * np.clip(rim, 0, 1)[..., None]
+    s.a = s.a * (1 - pool[..., None]) + pool[..., None] * colour + shine[..., None] * np.array((0.5, 0.45, 0.3))
+    glow = Sheet(w, h)
+    glow.a = (pool[..., None] * colour * np.array((1.0, 0.75, 0.6)) + 0.30 * soft(pool[..., None], 30) * np.array((0.55, 0.16, 0.01))).astype(np.float32)
+    m = surface("slab", (1, 1, 1), rough=0.36, patchy=0.4, relief=0, dirt=0.0, metal=0.25, coat=0.25, picture=s.image("slab"))
     nodes, links, node = nodes_of(m)
     shader = nodes["Principled BSDF"]
-    links.new(node("ShaderNodeTexImage", node("ShaderNodeUVMap", uv_map="UVMap").outputs[0], image=i).outputs["Color"], shader.inputs["Emission Color"])
-    shader.inputs["Emission Strength"].default_value = 0.62
+    links.new(node("ShaderNodeTexImage", node("ShaderNodeUVMap", uv_map="UVMap").outputs[0], image=glow.image("slab_glow")).outputs["Color"], shader.inputs["Emission Color"])
+    shader.inputs["Emission Strength"].default_value = 1.1
     m["size"] = (wide, deep)
+
+
+def paint_anatomy(kind, head, words):
+    """A creature as the machine sees it: all of it at once, the more there is behind each other the brighter; its
+    bones, and the ember where it is warm."""
+    w, h = 640, 480
+    s = Sheet(w, h, (0.008, 0.034, 0.052))
+    net = [[(x, 0), (x, h)] for x in range(0, w, 40)] + [[(0, y), (w, y)] for y in range(0, h, 40)]
+    s.line(net, 1.2, (0.022, 0.085, 0.110))
+    mesh, rods = creature(kind)
+    turn = (Matrix.Rotation(math.radians(-62), 3, "X") @ Matrix.Rotation(math.radians(64), 3, "Z")).inverted().transposed()
+    turn = Matrix.Rotation(math.radians(-58), 3, "X") @ Matrix.Rotation(math.radians(58), 3, "Z")
+    flat = np.array([turn @ v.co for v in mesh.vertices])
+    c, size = (flat.min(0) + flat.max(0)) / 2, np.ptp(flat, axis=0)
+    k = min(w * 0.80 / size[0], h * 0.66 / size[1])
+
+    def put_at(p):
+        q = turn @ Vector(p)
+        return (w / 2 + (q.x - c[0]) * k, h * 0.54 - (q.y - c[1]) * k)
+
+    layers = np.zeros((h, w), np.float32)
+    flat2 = np.stack([w / 2 + (flat[:, 0] - c[0]) * k, h * 0.54 - (flat[:, 1] - c[1]) * k], 1)
+    for f in mesh.polygons:
+        pts = flat2[list(f.vertices)]
+        side = min(1.0, 1.15 - abs((turn @ f.normal).z))
+        for a, b, d in ((pts[0], pts[i], pts[i + 1]) for i in range(1, len(pts) - 1)):
+            x0, y0 = np.floor(np.minimum(np.minimum(a, b), d)).astype(int)
+            x1, y1 = np.ceil(np.maximum(np.maximum(a, b), d)).astype(int) + 1
+            yy, xx = np.mgrid[y0:y1, x0:x1] + 0.5
+            area = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0])
+            if abs(area) < 1e-6:
+                continue
+            u = ((xx - a[0]) * (d[1] - a[1]) - (yy - a[1]) * (d[0] - a[0])) / area
+            v = ((b[0] - a[0]) * (yy - a[1]) - (b[1] - a[1]) * (xx - a[0])) / area
+            layers[y0:y1, x0:x1] += ((u >= 0) & (v >= 0) & (u + v <= 1)) * (0.05 + 0.30 * side**3)
+    layers = soft(layers[..., None], 1)[..., 0]
+    s.a += np.clip(1 - np.exp(-layers * 1.1), 0, 1)[..., None] * np.array((0.16, 0.86, 0.95), np.float32)
+    bones = [[put_at(a), put_at(b)] for _, a, b in rods]
+    s.line(bones, 4.0, (0.86, 1.0, 1.0), 4)
+    for name, a, b in rods:
+        if name in ("chest", "belly", "body", "hips", "head", "spine_2", "spine_4", "spine_6"):
+            x, y = put_at((Vector(a) + Vector(b)) / 2)
+            s.disc(x, y, 26, (0.60, 0.20, 0.02), 30, True)
+            s.disc(x, y, 8, (1.0, 0.66, 0.24), 6, True)
+    s.text(26, 48, head, 34, (0.75, 1.0, 1.0), True)
+    s.text(26, 76, words, 22, (0.32, 0.72, 0.80))
+    pulse = [(26 + i * 6, 446 - 26 * math.exp(-(((i % 24 - 9) / 1.3) ** 2)) + 14 * math.exp(-(((i % 24 - 12) / 1.2) ** 2))) for i in range(98)]
+    s.line([pulse], 2.6, (1.0, 0.52, 0.12), 3)
+    s.line([[(8, 8), (w - 8, 8), (w - 8, h - 8), (8, h - 8), (8, 8)]], 2, (0.10, 0.42, 0.50))
+    return s
 
 
 # ── putting things in their place ──
@@ -524,206 +686,276 @@ def at(x, y, z, turn=0.0, tilt=0.0, roll=0.0):
     return Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.radians(turn), 4, "Z") @ Matrix.Rotation(math.radians(tilt), 4, "X") @ Matrix.Rotation(math.radians(roll), 4, "Y")
 
 
-class Wall:
-    """A wall from a to b, as seen from inside with a on the left: along it, out of it into the room, up."""
+# ── the hall ──
 
-    def __init__(self, a, b):
-        self.a, self.b = Vector((*a, 0)), Vector((*b, 0))
-        self.long = (self.b - self.a).length
-        x = (self.b - self.a).normalized()
-        self.turn = math.degrees(math.atan2(x.y, x.x))
-
-    def __call__(self, along, out, z, turn=0.0):
-        return at(self.a.x, self.a.y, 0, self.turn) @ Matrix.Translation((along, -out, z)) @ Matrix.Rotation(math.radians(turn), 4, "Z")
+HIGH = 4.7
+LEFT, RIGHT, BACK, FRONT = -4.7, 3.6, 9.6, -7.0
+GATE = (-3.95, -0.30, 3.75)  # its sides and its upper edge
 
 
-HALF = 0.66
-BACK = Wall((-HALF, 2.75), (HALF, 2.75))
-LEFT = Wall((-2.05, 1.72), (-HALF, 2.75))
-RIGHT = Wall((HALF, 2.75), (2.05, 1.72))
-FLANKS = [Wall((-2.65, -0.2), (-2.05, 1.72)), Wall((2.05, 1.72), (2.65, -0.2)), Wall((-2.65, -7.2), (-2.65, -0.2)), Wall((2.65, -0.2), (2.65, -7.2)), Wall((2.65, -7.2), (-2.65, -7.2))]
-HIGH = 2.95
+def bar(a, b, size, material, deep=None, part=None):
+    """A straight bar with square corners from a to b."""
+    a, b = Vector(a), Vector(b)
+    q = (b - a).to_track_quat("Y", "Z").to_matrix().to_4x4()
+    return put(material, box((size, (b - a).length, deep or size)), Matrix.Translation((a + b) / 2) @ q, part=part)
 
 
-def shell():
-    """Floor, walls, ribs and ceiling."""
-    r = 0.30
-    for row in range(-16, 7):
-        for col in range(-6, 7):
-            x, y = (col + 0.5 * (row % 2)) * r * math.sqrt(3), row * r * 1.5
-            if abs(x) < 2.9 and y < 3.0:
-                put("floor", rings([(-0.05, r * 0.975), (0.0, r * 0.975)], 6, math.pi / 6), at(x, y, 0), bevel=0.006)
-    put("rubber", box((6, 11, 0.02), (0, -2.2, -0.05)))
-    put("dark", box((6, 11, 0.05), (0, -2.2, HIGH + 0.03)))
-    for wall in (LEFT, RIGHT, *FLANKS):
-        put("dark", box((wall.long + 0.1, 0.06, HIGH + 0.1), (0, 0, 0)), wall(wall.long / 2, -0.09, HIGH / 2))
-        n = max(1, round(wall.long / 0.72))
-        w = wall.long / n
-        for k in range(n):
-            for z0, z1, name in ((0.02, 0.16, "dark"), (0.18, 0.92, "wall"), (0.94, 1.90, "wall"), (1.92, 2.62, "panel"), (2.64, HIGH, "dark")):
-                put(name, box((w - 0.018, 0.05, z1 - z0), (0, 0, 0)), wall((k + 0.5) * w, -0.03, (z0 + z1) / 2), bevel=0.010)
-    for x, y, turn in ((-HALF, 2.75, 18), (HALF, 2.75, -18), (-2.05, 1.72, 54), (2.05, 1.72, -54), (-2.65, -0.2, 81), (2.65, -0.2, -81)):
-        rib = at(x, y, 0, turn)
-        put("navy", box((0.17, 0.20, HIGH), (0, 0, HIGH / 2)), rib, bevel=0.022)
-        for z0, z1 in ((0.98, 1.36), (1.42, 2.20), (2.26, 2.62)):
-            put("paint", box((0.085, 0.030, z1 - z0), (0, -0.105, (z0 + z1) / 2)), rib, bevel=0.010)
-        for z in (1.39, 2.23):
-            put("amber", box((0.060, 0.012, 0.022), (0, -0.106, z)), rib)
-        put("navy", between((x, y - 0.08, HIGH - 0.10), (x * 0.25, 0.2, HIGH - 0.02), 0.075, 0.075, 6))
-    # what runs under the ceiling
-    for x, r, name in ((-1.02, 0.060, "steel"), (-0.86, 0.035, "brass"), (1.05, 0.075, "panel"), (1.24, 0.030, "dark")):
-        put(name, between((x, -7, HIGH - 0.14), (x, 2.1, HIGH - 0.14), r, r, 12), smooth="round")
-        for y in (-1.2, 0.2, 1.5):
-            put("dark", between((x, y, HIGH - 0.14), (x, y + 0.05, HIGH - 0.14), r * 1.35, r * 1.35, 12), smooth="round")
-    for s, y in ((-1, 1.45), (1, 1.45)):
-        put("dark", box((0.62, 0.16, 0.05), (0, 0, 0)), at(s * 1.25, y, 2.74, -s * 36), bevel=0.01)
-        put("strip", box((0.56, 0.09, 0.012), (0, 0, 0)), at(s * 1.25, y, 2.712, -s * 36))
-
-
-def girder():
-    """A girder across the room, which carries the lamp."""
-    y, low, high, deep = -0.10, 2.36, 2.54, 0.16
-    for z in (low, high):
-        for dy in (0, deep):
-            put("paint", box((5.2, 0.034, 0.034), (0, y + dy, z)), bevel=0.005)
-    n = 24
-    for k in range(n):
-        x0, x1 = -2.6 + 5.2 * k / n, -2.6 + 5.2 * (k + 1) / n
-        for dy in (0, deep):
-            put("paint", between((x0, y + dy, low if k % 2 else high), (x1, y + dy, high if k % 2 else low), 0.011, 0.011, 6))
-
-
-OPEN, SILL, SHOULDER = 0.46, 1.00, 2.30  # the window: half its width, where it begins, where its point begins
-TIP = SHOULDER + OPEN * math.tan(math.radians(30))
-
-
-def window():
-    """The place behind her: a pointed window on the marsh, leaded in hexes, a few of them coloured."""
-    y = 2.75
-    outline = [(-OPEN, SILL), (OPEN, SILL), (OPEN, SHOULDER), (0, TIP), (-OPEN, SHOULDER)]
-    # the wall round it
-    grown = [(-HALF, 0), (HALF, 0), (HALF, HIGH), (0, HIGH), (-HALF, HIGH)]
-    bm = bmesh.new()
-    loops = [[bm.verts.new((px, yy, pz)) for px, pz in points] for yy, points in ((y, grown), (y, outline), (y + 0.24, outline))]
-    for a, b in zip(loops, loops[1:]):
-        for i in range(5):
-            j = (i + 1) % 5
-            bm.faces.new((a[i], a[j], b[j], b[i]))
-    bm.normal_update()
-    if next(iter(bm.faces)).normal.y > 0:
-        bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
-    picture("wall", bm)
-    for wide, deep, name, out in ((0.105, 0.13, "navy", 0.050), (0.042, 0.045, "brass", 0.125)):
-        c = [Vector(p) for p in outline]
-        for a, b in zip(c, c[1:] + c[:1]):
-            way = (b - a).normalized()
-            side = Vector((way.y, -way.x)) * (wide / 2 if name == "navy" else 0.052)
-            p, q = a + side - way * wide * 0.35, b + side + way * wide * 0.35
-            m = Matrix.Translation(((p.x + q.x) / 2, y - out, (p.y + q.y) / 2)) @ Matrix.Rotation(-math.atan2(way.y, way.x), 4, "Y")
-            put(name, box(((q - p).length, deep, wide)), m, bevel=0.008)
-    # lead
-    def inside(p):
-        return abs(p.x) <= OPEN + 1e-4 and SILL <= p.y <= SHOULDER + (OPEN - abs(p.x)) * math.tan(math.radians(30)) + 1e-4
-
-    r, bars = OPEN / 1.5 / math.sqrt(3) * 1.0, set()
-    r = OPEN * 2 / 3 / math.sqrt(3)
-    for row in range(-1, 5):
-        for col in range(-3, 4):
-            c = Vector(((col + 0.5 * (row % 2)) * r * math.sqrt(3), 1.98 + row * r * 1.5))
-            corners = [c + r * Vector((math.cos(math.radians(30 + 60 * k)), math.sin(math.radians(30 + 60 * k)))) for k in range(6)]
-            for a, b in zip(corners, corners[1:] + corners[:1]):
-                bars.add(tuple(sorted(((round(a.x, 3), round(a.y, 3)), (round(b.x, 3), round(b.y, 3))))))
-    for a, b in sorted(bars):
-        a, b = Vector(a), Vector(b)
-        if not inside(a) and not inside(b):
-            continue
-        for _ in range(8):  # (cut where it leaves the window)
-            a = a if inside(a) else a.lerp(b, 0.2)
-            b = b if inside(b) else b.lerp(a, 0.2)
-        put("dark", between((a.x, y + 0.13, a.y), (b.x, y + 0.13, b.y), 0.013, 0.013, 6))
-    for x in (-OPEN / 3, OPEN / 3):
-        put("dark", between((x, y + 0.13, SILL), (x, y + 0.13, 1.98 - r * 1.5 - r * 0.45), 0.013, 0.013, 6))
-    put("wood", box((1.12, 0.30, 0.035), (0, y + 0.02, SILL - 0.012)), bevel=0.008)
-    # outside
-    picture("far", quad(5.4, 5.4, at(-0.10, 8.4, 1.75)))
-    rng = random.Random(9)
-    for n in range(46):  # hexagonal columns, as everywhere on this moon
-        d = rng.uniform(4.6, 7.8)
-        x = rng.uniform(-0.40, 0.40) * d
-        near = abs(x) / d / 0.40
-        h = 0.10 + 1.25 * near**2.2 * rng.uniform(0.5, 1.2)
-        put("marsh", rings([(-1.5, 0.30), (h, 0.30), (h + 0.02, 0.26)], 6, rng.uniform(0, 1)), at(x, d, 0.35))
-    for n in range(16):  # reeds with heavy heads
-        d = rng.uniform(3.5, 6.0)
-        x = rng.choice((-1, 1)) * rng.uniform(0.09, 0.22) * d * 0.75
-        tall, lean = rng.uniform(1.2, 2.2), rng.uniform(-0.25, 0.25)
-        put("marsh", cable([(x, d, -0.4), (x + lean * 0.3, d, tall * 0.55), (x + lean, d, tall), (x + lean * 1.8, d, tall + 0.02)], [0.020, 0.014, 0.010, 0.006], 5, 4), smooth=True)
-        put("marsh", lump((x + lean * 1.8, d, tall - 0.05), (0.035, 0.035, 0.085), detail=(8, 6)), smooth=True)
-
-
-def counters():
-    """The worktop along the back, with cupboards under it."""
-    for wall, a, b in ((LEFT, 0.0, LEFT.long), (BACK, 0.0, BACK.long), (RIGHT, 0.0, RIGHT.long)):
-        long = b - a
-        put("panel", box((long, 0.40, 0.80)), wall((a + b) / 2, 0.20, 0.50))
-        n = max(1, round(long / 0.44))
-        for k in range(n):
-            put("panel", box((long / n - 0.014, 0.022, 0.74)), wall(a + (k + 0.5) * long / n, 0.41, 0.50), bevel=0.006)
-            put("steel", box((0.14, 0.018, 0.014)), wall(a + (k + 0.5) * long / n, 0.435, 0.80))
-        put("top", box((long + 0.16, 0.46, 0.035)), wall((a + b) / 2, 0.22, 0.925), bevel=0.008)
-        put("strip", box((long - 0.10, 0.006, 0.010)), wall((a + b) / 2, 0.447, 0.895))
-
-
-def jar(place, r, h, words, part=None):
-    """A piece of ember in a jar with its label. What is glass comes later, see `effects`."""
-    put("wood", rings([(h, r * 0.94), (h + 0.018, r * 0.98)], 14), place, bevel=0.003, smooth="round")
-    put("dark", rings([(-0.0, r * 0.96), (0.007, r)], 14), place)
-    way = Vector((chance.uniform(-0.3, 0.3), chance.uniform(-0.2, 0.2), 1))
-    for bm in cluster(chance, (0, 0, 0.012), way, h * chance.uniform(0.50, 0.72), r * 0.40, chance.choice((3, 4, 4)), 0.55):
-        put("ember", bm, place)
-    turn = chance.uniform(-8, 8)
-    sheet = paint_label(words).image("label " + words)
-    name = "label " + words
-    surface(name, (1, 1, 1), rough=0.8, relief=0, dirt=0.2, picture=sheet)
-    bm = bmesh.new()  # it is glued round the front
-    layer, n, high = bm.loops.layers.uv.new("UVMap"), 4, r * 0.82
-    rows = [[bm.verts.new((r * 1.02 * math.sin(a), -r * 1.02 * math.cos(a), h * 0.34 + z * high / 2)) for a in [math.radians(turn - 40 + 80 * i / n) for i in range(n + 1)]] for z in (-1, 1)]
+def truss(a, b, high, wide, material, thick=0.05, bay=0.5):
+    """A girder of bars: four long ones and what holds them together."""
+    a, b = Vector(a), Vector(b)
+    side = (b - a).normalized().cross(Vector((0, 0, 1))).normalized() * wide / 2
+    up = Vector((0, 0, high))
+    m = max(1, round((b - a).length / 1.3))
+    for s in (-1, 1):
+        for h in (0, 1):
+            for i in range(m):  # (in pieces, so that they find room in the pictures)
+                bar(a.lerp(b, i / m) + side * s + up * h, a.lerp(b, (i + 1) / m) + side * s + up * h, thick * 1.5, material)
+    n = max(2, round((b - a).length / bay))
     for i in range(n):
-        f = bm.faces.new((rows[0][i], rows[0][i + 1], rows[1][i + 1], rows[1][i]))
-        for l, uv in zip(f.loops, ((i / n, 0), ((i + 1) / n, 0), ((i + 1) / n, 1), (i / n, 1))):
-            l[layer].uv = uv
-    bm.transform(place)
-    picture(name, bm)
-    jars.append((place, r, h))
+        p, q = a.lerp(b, i / n), a.lerp(b, (i + 1) / n)
+        for s in (-1, 1):
+            bar(p + side * s + up * (i % 2), q + side * s + up * ((i + 1) % 2), thick, material)
+        bar(p - side, p + side, thick * 0.8, material)
 
 
-jars = []
-WORDS = ["canyon", "the limp", "her?", "4 days|old", "800|years", "wings", "home?", "mother", "rain", "the way|up", "drill", "young", "ice", "not|ours", "k. 7", "a voice", "fire", "first|one", "deep", "sleep?", "a sun", "who?"]
+def frame(points, y0, y1, wide, material):
+    """A strip along a line of (x, z) points, `wide` outwards from it, from y0 (front) to y1."""
+    line = [Vector(p) for p in points]
+    grown = []
+    for i, p in enumerate(line):
+        d = [(line[k + 1] - line[k]).normalized() for k in (i - 1, i) if 0 <= k < len(line) - 1]
+        n = [Vector((-v.y, v.x)) for v in d]
+        m = sum(n, Vector((0, 0))).normalized()
+        grown.append(p + m * wide / m.dot(n[0]))
+    bm = bmesh.new()
+    rows = [[bm.verts.new((p.x, y, p.y)) for p in l] for l, y in ((grown, y0), (line, y0), (line, y1), (grown, y1))]
+    for a, b in zip(rows, rows[1:] + rows[:1]):
+        for i in range(len(line) - 1):
+            bm.faces.new((a[i], a[i + 1], b[i + 1], b[i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return picture(material, bm)
 
 
-def shelves():
-    """Shelves of ember to the left of the window, like candles in a church; and some on the sill."""
-    words = iter(WORDS)
-    for n, z in enumerate((1.14, 1.48, 1.82, 2.16)):
-        put("wood", box((0.98, 0.19, 0.022)), LEFT(LEFT.long - 0.60, 0.13, z), bevel=0.004)
-        put("brass", between((0, 0, 0), (0.94, 0, 0), 0.004, 0.004, 6), LEFT(LEFT.long - 1.07, 0.225, z + 0.030))
-        s = LEFT.long - 0.19
-        for k in range(5):
-            r = chance.uniform(0.054, 0.064)
-            if (n, k) in ((1, 3), (3, 2)):  # a gap: she has taken one out
-                s -= 0.10
-                continue
-            jar(LEFT(s, 0.135, z + 0.011, chance.uniform(-15, 15)), r, chance.uniform(0.17, 0.225), next(words))
-            s -= r * 2 + chance.uniform(0.055, 0.075)
-    for s in (0.13, 1.07):
-        put("dark", box((0.02, 0.03, 1.12)), LEFT(LEFT.long - s, 0.035, 1.66))
-    for x, r, h, words in ((-0.37, 0.058, 0.19, "her song"), (-0.225, 0.050, 0.15, "for|them"), (-0.07, 0.060, 0.21, "to give|back"), (0.075, 0.048, 0.14, "young"), (0.215, 0.058, 0.18, "a name?"), (0.36, 0.052, 0.20, "for|them")):
-        jar(at(x, 2.66 + chance.uniform(-0.02, 0.02), SILL + 0.006), r, h, words)
+def dark(points, r, sides=6, name="rubber", steps=6):
+    put(name, cable([Vector(p) for p in points], r, sides, steps), smooth=True)
 
 
-def creature(name, parts=None, clip="walk", when=0.0):
+def hall():
+    """Floor, walls and roof, and the gate."""
+    for i in range(9):
+        for j in range(17):
+            put("floor", box((0.985, 0.985, 0.04)), at(LEFT + 0.4 + i, FRONT + 0.5 + j, -0.02), bevel=0.008)
+    for x in (-2.7, 1.95):
+        for j in range(12):
+            bar((x, -5 + j * 1.2, 0.002), (x, -3.85 + j * 1.2, 0.002), 0.08, "yellow", 0.006)
+    # side walls: plates between columns
+    for x, s in ((LEFT, 1), (RIGHT, -1)):
+        put("dark", box((0.1, 17, HIGH + 0.4)), at(x - s * 0.16, 1.4, HIGH / 2))
+        for i in range(11):
+            for j in range(4):
+                put("wall" if (i + j) % 4 else "panel", box((0.07, 1.42, 1.10)), at(x - s * (0.03 if (i + j) % 3 else 0.06), FRONT + 0.8 + i * 1.5, 0.60 + j * 1.15), bevel=0.012)
+        for y in (-1.6, 1.4, 4.4, 7.4):
+            put("navy", box((0.34, 0.42, HIGH)), at(x + s * 0.16, y, HIGH / 2), bevel=0.03)
+            put("paint", box((0.05, 0.20, 1.2)), at(x + s * 0.34, y, 1.9), bevel=0.012)
+            put("lampy", box((0.03, 0.05, 0.5)), at(x + s * 0.36, y, 3.0))
+            bar((x + s * 0.2, y, HIGH - 1.3), (x + s * 1.3, y, HIGH - 0.2), 0.22, "navy")
+    # the wall behind, beside the gate and over it
+    g0, g1, top = GATE
+    y = BACK
+    for x0, x1, z0, z1 in ((LEFT, g0 - 0.3, 0, HIGH), (g1 + 0.3, RIGHT, 0, HIGH), (g0 - 0.3, g1 + 0.3, top + 0.25, HIGH)):
+        put("dark", box((x1 - x0, 0.2, z1 - z0)), at((x0 + x1) / 2, y + 0.45, (z0 + z1) / 2))
+        n, k = max(1, round((x1 - x0) / 0.62)), max(1, round((z1 - z0) / 0.72))
+        for i in range(n):
+            for j in range(k):
+                w, h = (x1 - x0) / n, (z1 - z0) / k
+                put("panel" if (i * 3 + j) % 5 == 0 else "wall", box((w - 0.03, 0.10, h - 0.03)), at(x0 + (i + 0.5) * w, y + 0.28 - 0.05 * ((i * 5 + j * 3) % 4 == 0), z0 + (j + 0.5) * h), bevel=0.012)
+    c = 0.75
+    line = [(g0, 0), (g0, top - c), (g0 + c, top), (g1 - c, top), (g1, top - c), (g1, 0)]
+    frame(line, y - 0.10, y + 0.75, 0.38, "navy")
+    frame(line, y - 0.20, y - 0.02, 0.15, "panel")
+    outer = [(p[0] + s * 0.26, p[1] + h * 0.26) for p, s, h in zip(line, (-1, -1, -0.45, 0.45, 1, 1), (0, 0.45, 1, 1, 0.45, 0))]
+    frame(outer, y - 0.26, y, 0.13, "paint")
+    for (xa, za), (xb, zb) in zip(line, line[1:]):
+        a, b = Vector((xa, y - 0.215, za)), Vector((xb, y - 0.215, zb))
+        n = Vector((-(b - a).z, 0, (b - a).x)).normalized() * 0.075
+        bar(a.lerp(b, 0.12) + n, a.lerp(b, 0.88) + n, 0.030, "lampy", 0.03)
+    put("iron", box((g1 - g0 + 0.7, 0.8, 0.12)), at((g0 + g1) / 2, y + 0.35, 0.02))
+    for k in (0.55, 0.9):
+        put("yellow", between((g0, y + 0.6, k), (g1, y + 0.6, k), 0.022, 0.022, 6))
+    for i in range(6):
+        put("yellow", between((g0 + (g1 - g0) * i / 5, y + 0.6, 0), (g0 + (g1 - g0) * i / 5, y + 0.6, 0.9), 0.02, 0.02, 6))
+    for i in range(8):
+        for j in range(8):
+            picture("outside", quad(14 / 8, 13 / 8, at(-4.3 - 7 + (i + 0.5) * 14 / 8, 24, -0.15 - 6.5 + (j + 0.5) * 13 / 8), ((i / 8, j / 8), ((i + 1) / 8, (j + 1) / 8))))
+    # right of the gate: ribs, pipes, a gallery with what has been kept
+    for x in (0.55, 2.05, 3.3):
+        put("navy", box((0.30, 0.50, HIGH)), at(x, y - 0.02, HIGH / 2), bevel=0.03)
+        put("panel", box((0.14, 0.05, HIGH - 0.9)), at(x, y - 0.29, HIGH / 2 - 0.2), bevel=0.012)
+        put("lampy", box((0.05, 0.03, 0.55)), at(x, y - 0.33, 3.55))
+    for x, r, name in ((0.86, 0.075, "copper"), (1.06, 0.045, "iron"), (1.72, 0.060, "paint"), (2.55, 0.10, "panel")):
+        for z in (0, 1.2, 2.4, 3.6):
+            put(name, between((x, y + 0.02, z), (x, y + 0.02, min(HIGH, z + 1.2)), r, r, 12), smooth="round")
+            put("dark", between((x, y + 0.02, z + 0.02), (x, y + 0.02, z + 0.10), r * 1.35, r * 1.35, 12), smooth="round")
+    # the roof: frames, and glass between them
+    for y in (-1.6, 1.4, 4.4, 7.4, 9.2):
+        for i in range(6):
+            x = LEFT + (i + 0.5) * (RIGHT - LEFT) / 6
+            put("navy", box(((RIGHT - LEFT) / 6, 0.12, 0.34)), at(x, y, HIGH - 0.17))
+            put("panel", box(((RIGHT - LEFT) / 6, 0.36, 0.08)), at(x, y, HIGH - 0.36))
+    for j, y in enumerate((-0.1, 2.9, 5.9, 8.3)):
+        long = 2.8 if j < 3 else 1.7
+        for i in range(6):
+            x, w = LEFT + (i + 0.5) * (RIGHT - LEFT) / 6, (RIGHT - LEFT) / 6
+            if i in (1, 3, 4):
+                put("sky", box((w - 0.24, long - 0.2, 0.03)), at(x, y, HIGH + 0.10))
+                for k in range(1, 4):
+                    put("navy", box((w, 0.05, 0.08)), at(x, y - long / 2 + long * k / 4, HIGH + 0.04))
+                for s in (-1, 1):
+                    put("navy", box((0.14, long, 0.20)), at(x + s * (w / 2 - 0.06), y, HIGH + 0.02))
+            else:
+                put("wall", box((w - 0.04, long - 0.06, 0.08)), at(x, y, HIGH + 0.04), bevel=0.012)
+    put("dark", box((RIGHT - LEFT + 1, 17.5, 0.1)), at((LEFT + RIGHT) / 2, 1.4, HIGH + 0.3))
+
+
+# ── what hangs from the girders ──
+
+CRANE, CRANE_2 = 3.6, 7.4
+
+
+def hook(p, part, size=1.0):
+    """A yellow block with its hook; `p` is where things hang, in the measure of the part."""
+    put("yellow", box((0.17 * size, 0.10 * size, 0.24 * size)), at(p.x, p.y, p.z + 0.26 * size), bevel=0.02 * size, part=part)
+    put("iron", between((p.x - 0.10 * size, p.y, p.z + 0.30 * size), (p.x + 0.10 * size, p.y, p.z + 0.30 * size), 0.05 * size, 0.05 * size, 12), smooth="round", part=part)
+    put("steel", cable([(p.x, p.y, p.z + 0.15 * size), (p.x, p.y, p.z + 0.08 * size), (p.x + 0.055 * size, p.y, p.z + 0.03 * size), (p.x + 0.02 * size, p.y, p.z - 0.025 * size), (p.x - 0.05 * size, p.y, p.z + 0.01 * size)], 0.016 * size, 6, 4), smooth=True, part=part)
+
+
+def round_body(mesh, along, width=0.05):
+    """The line that a rope takes round a body across the axis x at `along`."""
+    pts = sorted({(round(v.co.y, 3), round(v.co.z, 3)) for v in mesh.vertices if abs(v.co.x - along) < width})
+    if len(pts) < 4:
+        return []
+
+    def half(ps):
+        out = []
+        for p in ps:
+            while len(out) > 1 and (out[-1][0] - out[-2][0]) * (p[1] - out[-2][1]) - (out[-1][1] - out[-2][1]) * (p[0] - out[-2][0]) <= 0:
+                out.pop()
+            out.append(p)
+        return out
+
+    return half(pts), half(pts[::-1])
+
+
+def hung(name, mesh, where, top, ropes=(), thick=0.014):
+    """Hangs a mesh that lies round its own middle, along x, at `where` from `top` by loops of rope at `ropes`."""
+    p = moves(name, top)
+    d = where - top
+    o = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(o)
+    mesh.transform(Matrix.Translation(d))
+    mesh.update()
+    o.parent, o["part"] = moving[p], p
+    drop = Vector((d.x, d.y, min(0, d.z) * 0.42))
+    for along in ropes:
+        loops = round_body(mesh, d.x + along)
+        if not loops:
+            continue
+        under = [Vector((d.x + along, y * 1.0, z)) for y, z in loops[0]]
+        middle = Vector((d.x + along, sum(q.y for q in under) / len(under), sum(q.z for q in under) / len(under) + 0.1))
+        under = [q + (q - middle).normalized() * thick * 0.7 for q in under]
+        line = [drop, *under, drop]
+        for a, b in zip(line, line[1:]):
+            put("rope", between(a, b, thick, thick, 6), part=p, smooth="round")
+    hook(drop, p, 1.0)
+    for s in (-1, 1):
+        put("iron", between((drop.x + s * 0.05, drop.y, drop.z + 0.38), (s * 0.05, 0, 0), 0.008, 0.008, 5), part=p)
+    return p
+
+
+def sized(mesh, long, turn, axis=1):
+    """Makes a mesh `long` along its own axis (1: from tail to head), its middle in the origin, and turns it."""
+    c = np.array([v.co for v in mesh.vertices])
+    lo, hi = c.min(0), c.max(0)
+    mesh.transform(turn @ Matrix.Scale(long / (hi - lo)[axis], 4) @ Matrix.Translation(-Vector((lo + hi) / 2)))
+    mesh.update()
+    return mesh
+
+
+def lit(mesh, glow):
+    for m in mesh.materials:
+        if m.node_tree and "Principled BSDF" in m.node_tree.nodes and "own glow" not in m:
+            m.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = glow
+    return mesh
+
+
+def closed(mesh):
+    """Closes what was cut off with what is inside them."""
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=0.0005)
+    made = bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary], sides=0)["faces"]
+    mesh.materials.append(bpy.data.materials["flesh"])
+    for f in made:
+        f.material_index = len(mesh.materials) - 1
+    bm.to_mesh(mesh)
+    bm.free()
+    return mesh
+
+
+def cranes():
+    truss((LEFT + 0.3, CRANE, 3.50), (RIGHT - 0.3, CRANE, 3.50), 0.34, 0.36, "paint")
+    truss((LEFT + 0.3, CRANE_2, 4.02), (RIGHT - 0.3, CRANE_2, 4.02), 0.32, 0.36, "paint")
+    # the huge one with the horns
+    where = seen_at(0.285, 0.180, 9.6)
+    top = Vector((where.x + 0.05, CRANE, 3.42))
+    where.y = CRANE
+    mesh = lit(creature("shellback", None, "walk", 0.2, "leader")[0], 1.1)
+    hung("alpha", sized(mesh, 1.85, Matrix.Rotation(math.radians(5), 4, "Y") @ Matrix.Rotation(math.radians(-112), 4, "Z")), where, top, (-0.48, 0.36))
+    # two arms of a titan
+    for n, (u, v, deep, limb, turn, long) in enumerate(((0.560, 0.125, 9.6, "0", 150, 1.00), (0.650, 0.115, 9.6, "1", 215, 0.90))):
+        where = seen_at(u, v, deep)
+        where.y = CRANE
+        mesh, _ = creature("titan", (f"thigh_{limb}", f"shin_{limb}", f"foot_{limb}"), "walk", 0.35)
+        mesh = sized(closed(lit(mesh, 1.0)), long, Matrix.Rotation(math.radians(turn), 4, "Z"), 2)
+        p = moves(f"arm_{n}", (where.x, CRANE, 3.46))
+        d = where - moving[p].location
+        mesh.transform(Matrix.Translation(d))
+        o = bpy.data.objects.new(p, mesh)
+        bpy.context.collection.objects.link(o)
+        o.parent, o["part"] = moving[p], p
+        c = np.array([v.co for v in mesh.vertices])
+        z = c[:, 2].max()
+        upper = c[c[:, 2] > z - 0.16]
+        m = Vector(upper.mean(0))
+        put("iron", rings([(z - 0.15, np.ptp(upper[:, 0]) * 0.56), (z - 0.09, np.ptp(upper[:, 0]) * 0.58)], 16), at(m.x, m.y, 0), part=p, smooth="round")
+        for s in (-1, 1):
+            put("iron", between((m.x + s * np.ptp(upper[:, 0]) * 0.5, m.y, z - 0.1), (0, 0, z + 0.10), 0.012, 0.012, 5), part=p)
+        put("iron", between((0, 0, z + 0.08), (0, 0, 0), 0.010, 0.010, 5), part=p)
+    # a small one
+    where = seen_at(0.735, 0.165, 9.6)
+    where.y = CRANE
+    mesh = lit(creature("crawler", None, "walk", 0.6)[0], 1.0)
+    hung("small", sized(mesh, 0.42, Matrix.Rotation(math.radians(65), 4, "Z")), where, Vector((where.x, CRANE, 3.46)), (-0.07, 0.08), 0.007)
+    # trolleys
+    for name in ("alpha", "arm_0", "arm_1", "small"):
+        x, y, z = moving[name].location
+        k = 1.0 if name == "alpha" else 0.6
+        put("iron", box((0.52 * k, 0.50, 0.16)), at(x, y, z + 0.06), bevel=0.02)
+        put("yellow", box((0.40 * k, 0.54, 0.07)), at(x, y, z + 0.07), bevel=0.01)
+        for s in (-1, 1):
+            put("steel", between((x + s * 0.2 * k, y - 0.29, z + 0.10), (x + s * 0.2 * k, y + 0.29, z + 0.10), 0.055, 0.055, 12), smooth="round")
+    # cables that sag under the roof
+    for a, b, low in (((-3.5, 2.6, 4.5), (2.8, 2.9, 4.3), 0.75), ((-2.2, 5.4, 4.5), (3.2, 5.0, 4.4), 0.6), ((-0.4, 1.2, 4.6), (3.0, 1.6, 4.2), 0.8)):
+        a, b = Vector(a), Vector(b)
+        dark([a, a.lerp(b, 0.3) - Vector((0, 0, low * 0.8)), a.lerp(b, 0.55) - Vector((0, 0, low)), a.lerp(b, 0.8) - Vector((0, 0, low * 0.6)), b], 0.020)
+
+
+# ── what stands in it ──
+
+
+def creature(name, parts=None, clip="walk", when=0.0, dress=None):
     """One of the game's creatures in a moment of an animation, as one still mesh with its own textures. `parts`
-    are the bones whose skin is wanted."""
+    are the bones whose skin is wanted; `dress` is what it wears as an alpha."""
     before = set(bpy.data.objects), set(bpy.data.actions)
     bpy.ops.import_scene.gltf(filepath=str(ROOT / "assets/models" / f"{name}.glb"))
     new = [o for o in bpy.data.objects if o not in before[0]]
@@ -748,38 +980,116 @@ def creature(name, parts=None, clip="walk", when=0.0):
         bmesh.ops.delete(bm, geom=[v for v in bm.verts if weight[v.index] < 0.45], context="VERTS")
         bm.to_mesh(mesh)
         bm.free()
-    for o in new:
-        bpy.data.objects.remove(o)
-    scene.frame_set(0)
     for m in mesh.materials:
         for n in m.node_tree.nodes:  # (which of its textures' coordinates are meant)
             if n.type == "TEX_IMAGE" and not n.inputs[0].links:
                 m.node_tree.links.new(m.node_tree.nodes.new("ShaderNodeUVMap").outputs[0], n.inputs[0])
-        for n in [n for n in m.node_tree.nodes if n.type == "UVMAP"]:
-            n.uv_map = mesh.uv_layers[0].name
     mesh.uv_layers[0].name = "UVMap"
     for m in mesh.materials:
         for n in m.node_tree.nodes:
             if n.type in ("UVMAP", "NORMAL_MAP"):
                 n.uv_map = "UVMap"
+    if dress:
+        o = bpy.data.objects.new(name, mesh)
+        scene.collection.objects.link(o)
+        worn = []
+        for words, piece in dresses(name, dress):
+            bone = frame.pose.bones[words[2]]
+            piece.data.transform(frame.matrix_world @ bone.matrix @ bone.bone.matrix_local.inverted() @ frame.matrix_world.inverted() @ piece.matrix_world)
+            piece.matrix_world = Matrix()
+            worn.append(piece)
+        o = joined([o, *worn], name)
+        mesh = o.data
+        bpy.data.objects.remove(o)
+    for o in new:
+        bpy.data.objects.remove(o)
+    scene.frame_set(0)
     return mesh, rods
 
 
-def specimen(name, mesh, matrix, part, long, glow=0.35):
-    """Puts one of them, or a piece, into the room: `long` from end to end, and upright before `matrix` turns it."""
-    c = np.array([v.co for v in mesh.vertices])
-    c -= (c.min(0) + c.max(0)) / 2
-    axes = np.linalg.eigh(np.cov(c.T))[1].T  # the thinnest first, and the longest last
-    c = c @ np.array([axes[1], axes[0], axes[2]]).T
-    if np.linalg.det(np.array([axes[1], axes[0], axes[2]])) < 0:
-        c[:, 0] *= -1
-    c *= long / np.ptp(c[:, 2])
-    c -= (c.min(0) + c.max(0)) / 2
-    mesh.vertices.foreach_set("co", c.astype(np.float32).ravel())
-    mesh.transform(matrix)
+def dresses(kind, breed, sort=("horns", "mane", "plates")):
+    """Pieces of what alphas wear, each with the words of its name: whose, which breed, on which bone, what."""
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=str(ROOT / "assets/models/alphas.glb"))
+    if "horn" not in stuff:
+        alphas.stuffs()
+        for m in [m for m in bpy.data.materials if "alpha" in m]:
+            stuff[m.name.split(".")[0]] = m
+            m["own glow"] = True
+            m.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = 1.0
+            for n in m.node_tree.nodes:
+                if n.type == "VERTEX_COLOR":
+                    n.layer_name = "colour"
+    out = []
+    for o in set(bpy.data.objects) - before:
+        words = o.name.split("/")
+        if o.type != "MESH" or words[:2] != [kind, breed] or not words[3].startswith(sort):
+            bpy.data.objects.remove(o)
+            continue
+        for slot in o.material_slots:
+            slot.material = stuff[slot.material.name.split(".")[0]]
+        if o.data.color_attributes:
+            o.data.color_attributes[0].name = "colour"
+        for layer in list(o.data.uv_layers)[1:]:
+            o.data.uv_layers.remove(layer)
+        if o.data.uv_layers:
+            o.data.uv_layers[0].name = "UVMap"
+        out.append((words, o))
+    return out
+
+
+def tower(name, level):
+    """A turret as the game shows it at a level, as one mesh, on its own foot."""
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=str(ROOT / "assets/models" / f"{name}.glb"))
+    bpy.context.view_layer.update()
+    new = [o for o in bpy.data.objects if o not in before]
+    kept = []
+    for o in [o for o in new if o.type == "MESH"]:
+        over, up = "", o
+        while up:
+            over, up = over + " " + up.name.split(".")[0], up.parent
+        wants = [level >= int(n) for n in re.findall(r"(?<!un)level_(\d)", over)] + [level < int(n) for n in re.findall(r"until_(\d)", over)]
+        wants += [False for _ in re.findall(r"(form|path)_\d|end_\d_\d", over)]
+        if all(wants):
+            o.data = o.data.copy()
+            o.data.transform(o.matrix_world)
+            kept.append(o)
+    for o in kept:
+        o.parent = None
+        o.matrix_world = Matrix()
+        while len(o.data.uv_layers) > 1:
+            o.data.uv_layers.remove(o.data.uv_layers[-1])
+        o.data.uv_layers[0].name = "UVMap"
+    one = joined(kept, name)
+    mesh = one.data
+    for o in list(bpy.data.objects):
+        if o not in before:
+            bpy.data.objects.remove(o)
+    return mesh
+
+
+def set_down(name, mesh, place, long=None, turn=0.0, tilt=0.0, sink=0.0, glow=1.0, axis=1):
+    """Puts a mesh on something, on its lowest point."""
+    lit(mesh, glow)
+    r = Matrix.Rotation(math.radians(turn), 4, "Z") @ Matrix.Rotation(math.radians(tilt), 4, "X")
+    if long:
+        sized(mesh, long, r, axis)
+    else:
+        mesh.transform(r)
+    low = min(v.co.z for v in mesh.vertices)
+    mesh.transform(place @ Matrix.Translation((0, 0, -low - sink)))
     mesh.update()
-    for m in mesh.materials:
-        m.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = glow
+    o = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(o)
+    o["part"] = ""
+    return o
+
+
+def specimen(name, mesh, turn, part, long, glow=1.0, axis=1):
+    """Lets one of them float in a glass, `long` along its own axis."""
+    lit(mesh, glow)
+    sized(mesh, long, turn, axis)
     o = bpy.data.objects.new(name, mesh)
     bpy.context.collection.objects.link(o)
     o.parent = moving[part]
@@ -788,9 +1098,11 @@ def specimen(name, mesh, matrix, part, long, glow=0.35):
 
 
 TANKS = {  # where, radius, where the liquid begins and ends, what it is
-    "wing": ((-0.765, 0.98), 0.265, 0.62, 2.16, "liquid"),
-    "shell": ((-1.52, 0.55), 0.270, 0.62, 1.96, "liquid"),
-    "egg": ((-0.52, 2.18), 0.125, 1.05, 1.60, "honey"),
+    "geode": ((1.42, 1.30), 0.43, 0.62, 2.50, "green"),
+    "siphon": ((0.62, 5.4), 0.29, 0.95, 2.55, "violet"),
+    "young": ((1.16, 5.7), 0.29, 0.95, 2.55, "honey"),
+    "spore": ((-2.35, 2.3), 0.40, 0.62, 2.50, "green"),
+    "shard": ((2.42, 3.4), 0.30, 0.80, 2.40, "violet"),
 }
 
 
@@ -798,233 +1110,260 @@ def tanks():
     """Tall glasses in which things float. Only the back of the liquid is solid; the glass comes later."""
     for name, ((x, y), r, z0, z1, liquid) in TANKS.items():
         here = at(x, y, 0)
-        n = 28 if liquid == "liquid" else 18
-        k = r / 0.2
-        foot = [(0.0 if z0 < 0.9 else 0.943, r * 1.22), (z0 - 0.10 * k, r * 1.22), (z0 - 0.075 * k, r * 1.10), (z0 - 0.02 * k, r * 1.10), (z0, r * 1.02)]
-        put("dark" if liquid == "liquid" else "brass", rings(foot, n), here, bevel=0.006, smooth="round")
-        put("strip" if liquid == "liquid" else "amber", rings([(z0 - 0.064 * k, r * 1.115), (z0 - 0.050 * k, r * 1.115)], n), here)
-        head = [(z1, r * 1.03), (z1 + 0.03 * k, r * 1.10), (z1 + 0.10 * k, r * 1.10), (z1 + 0.13 * k, r * 0.92), (z1 + 0.19 * k, r * 0.88), (z1 + 0.20 * k, r * 0.5)]
-        put("dark" if liquid == "liquid" else "brass", rings(head, n), here, smooth="round")
-        if liquid == "liquid":
-            put("steel", rings([(z1 + 0.055 * k, r * 1.115), (z1 + 0.075 * k, r * 1.115)], n), here, smooth="round")
-            for a in (0.5, 2.1, 3.6):
-                put("rubber", cable([(x + r * 0.5 * math.cos(a), y + r * 0.5 * math.sin(a), z1 + 0.17), (x + r * 0.7 * math.cos(a), y + r * 0.7 * math.sin(a), z1 + 0.42), (x + 0.10 * math.cos(a), y + 0.45, HIGH - 0.12)], 0.013, 8, 6), smooth=True)
-            for a in range(0, 360, 60):
-                put("steel", between((x + r * 1.14 * math.cos(math.radians(a + 30)), y + r * 1.14 * math.sin(math.radians(a + 30)), z0 - 0.09), (x + r * 1.14 * math.cos(math.radians(a + 30)), y + r * 1.14 * math.sin(math.radians(a + 30)), z0 - 0.02), 0.011, 0.011, 6))
+        n = 28 if r > 0.35 else 20
+        k = r / 0.27
+        foot = [(0.0, r * 1.30), (0.10, r * 1.30), (0.14, r * 1.18), (z0 - 0.16 * k, r * 1.18), (z0 - 0.12 * k, r * 1.26), (z0 - 0.03 * k, r * 1.26), (z0, r * 1.04)]
+        put("navy", rings(foot, n), here, bevel=0.006, smooth="round")
+        put("lampy", rings([(z0 - 0.085 * k, r * 1.275), (z0 - 0.065 * k, r * 1.275)], n), here)
+        head = [(z1, r * 1.04), (z1 + 0.03 * k, r * 1.14), (z1 + 0.13 * k, r * 1.14), (z1 + 0.16 * k, r * 1.02), (z1 + 0.22 * k, r * 0.92), (z1 + 0.24 * k, r * 0.4)]
+        put("navy", rings(head, n), here, smooth="round")
+        for q in (0.045, 0.115):
+            put("steel", rings([(z1 + (q - 0.01) * k, r * 1.155), (z1 + (q + 0.01) * k, r * 1.155)], n), here, smooth="round")
+        way = math.atan2(EYE.y - y, EYE.x - x)
+        for a in (-0.5, 0.35):
+            put("amber" if a < 0 else "strip", box((0.012, 0.16 * k, 0.035 * k)), here @ Matrix.Rotation(way + a, 4, "Z") @ Matrix.Translation((r * 1.145, 0, z1 + 0.08 * k)))
+        for a in range(0, 360, 60):
+            q = Vector((r * 1.12 * math.cos(math.radians(a + 20)), r * 1.12 * math.sin(math.radians(a + 20)), 0))
+            if a not in (240, 300):
+                put("steel", between((x + q.x, y + q.y, z0), (x + q.x, y + q.y, z1), 0.012, 0.012, 6), smooth="round")
+        for a in (0.6, 2.2, 3.9):
+            c, s = math.cos(a), math.sin(a)
+            dark([(x + r * 0.5 * c, y + r * 0.5 * s, z1 + 0.2 * k), (x + r * 0.7 * c, y + r * 0.7 * s, z1 + 0.42), (x + r * 1.5 * c, y + r * 1.6 * s + 0.2, z1 + 0.34), (x + r * 2.2 * c, y + 0.9, HIGH - 0.1)], 0.026 * k, 8, "dark" if a < 3 else "copper")
         # the back half, seen from inside
         bm = bmesh.new()
         m = 20
-        rows = [[bm.verts.new((r * 0.97 * math.cos(a), r * 0.97 * math.sin(a), z)) for a in [math.radians(-12 + 204 * i / m) for i in range(m + 1)]] for z in (z0, z0 + (z1 - z0) * 0.33, z0 + (z1 - z0) * 0.66, z1)]
+        rows = [[bm.verts.new((r * 0.97 * math.cos(a), r * 0.97 * math.sin(a), z)) for a in [math.radians(-12 + 204 * i / m) for i in range(m + 1)]] for z in [z0 + (z1 - z0) * q for q in (0, 0.25, 0.5, 0.75, 1)]]
         for a, b in zip(rows, rows[1:]):
             for i in range(m):
                 bm.faces.new((a[i + 1], a[i], b[i], b[i + 1]))
-        bm.transform(here)
+        bm.transform(here @ Matrix.Rotation(way + math.radians(90), 4, "Z"))
         picture(liquid, bm).data.shade_smooth()
     # what floats in them
-    mesh, _ = creature("manta", ("wing_0",))
-    (x, y), *_ = TANKS["wing"]
-    specimen("wing", mesh, at(0, 0, 0, 14, 0, 187), moves("float_wing", (x, y, 1.42)), 1.04, 0.55)
-    mesh, _ = creature("shellback", ("band",))
-    (x, y), *_ = TANKS["shell"]
-    specimen("shell", mesh, at(0, 0, 0, 205, 12, 0), moves("float_shell", (x, y, 1.36)), 0.60, 0.6)
-    mesh, _ = creature("swarmling", None, "death", 0.55)
-    (x, y), *_ = TANKS["egg"]
-    specimen("young", mesh, at(0, 0, 0, 60, 20, 25), moves("float_egg", (x, y, 1.33)), 0.195, 0.9)
+    for name, clip, when, height, long, turn in (
+        ("geode", "walk", 0.1, 1.95, 0.70, at(0, 0, 0, 212, -20)),
+        ("siphon", "walk", 0.3, 1.95, 0.66, at(0, 0, 0, 150, 62)),
+        ("young", "death", 0.5, 1.92, 0.34, at(0, 0, 0, 120, 50)),
+        ("spore", "walk", 0.2, 1.75, 0.60, at(0, 0, 0, 160, 12)),
+        ("shard", "walk", 0.2, 1.75, 0.42, at(0, 0, 0, 200, 60)),
+    ):
+        (x, y), *_ = TANKS[name]
+        mesh, _ = creature("swarmling" if name == "young" else name, None, clip, when)
+        specimen(name, mesh, turn, moves(f"float_{name}", (x, y, height)), long, 1.2)
 
 
-SCREEN = (1.13, 0.8475)
+def bench(x0, x1, y0, y1, high):
+    """A steel table with a shelf."""
+    x, y, w, d = (x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0
+    put("top", box((w, d, 0.045)), at(x, y, high - 0.022), bevel=0.010)
+    put("iron", box((w - 0.08, d - 0.08, 0.10)), at(x, y, high - 0.09), bevel=0.01)
+    put("iron", box((w - 0.08, d - 0.06, 0.03)), at(x, y, 0.28), bevel=0.006)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            put("iron", box((0.07, 0.07, high - 0.1)), at(x + sx * (w / 2 - 0.08), y + sy * (d / 2 - 0.08), (high - 0.1) / 2), bevel=0.01)
 
 
-def screen():
-    """The wall screen, on the right; its middle and its matrix are used again for the light that walks on it."""
-    m = RIGHT(0.72, 0.12, 2.09) @ Matrix.Rotation(math.radians(-6), 4, "X")
-    put("navy", box((1.24, 0.070, 0.97), (0, 0.045, 0)), m, bevel=0.024)
-    put("steel", box((1.165, 0.014, 0.890), (0, 0.008, 0)), m, bevel=0.004)
-    picture("screen", quad(*SCREEN, m @ Matrix.Translation((0, -0.002, 0))))
-    for dx in (-0.61, 0.61):
-        put("paint", box((0.055, 0.095, 0.34), (dx, 0.040, 0)), m, bevel=0.012)
-    put("dark", box((0.16, 0.12, 0.20), (0, 0.08, 0)), m, bevel=0.01)
-    put("rubber", cable([m @ Vector((0.3, 0.05, 0.36)), m @ Vector((0.34, 0.06, 0.50)), m @ Vector((0.30, 0.05, 0.86))], 0.012, 8), smooth=True)
-    # notes she has stuck to its frame
-    for x, z, turn, words in ((-0.46, -0.50, 5, "ask|tally"), (0.30, -0.51, -6, "sleep!"), (0.45, -0.50, 4, "listen|again")):
-        name = "label " + words
-        surface(name, (1, 1, 1), rough=0.9, relief=0, dirt=0.2, picture=paint_label(words).image(name))
-        picture(name, quad(0.135, 0.10, m @ at(x, -0.012, z, 0, 12, turn)))
-    return m
+def from_alphas(kind, breed, sort):
+    """The meshes of single pieces of what alphas wear."""
+    out = []
+    for _, o in sorted(dresses(kind, breed, (sort,)), key=lambda p: p[1].name):
+        mesh = o.data.copy()
+        mesh.transform(o.matrix_world)
+        out.append(mesh)
+        bpy.data.objects.remove(o)
+    return out
 
 
-HOLO = Vector((1.15, 0.35, 1.10))
+def flask(place, sort, r, h, neck=0.35):
+    """A flask on something; its glass comes later."""
+    put("flask " + sort, rings([(0.004, r * 0.80), (0.03 * h, r * 0.95), (0.20 * h, r * 0.97), (0.42 * h, r * 0.66), (0.44 * h, r * 0.05)], 16), place, smooth="round")
+    flasks.append((place.copy(), r, h, neck))
 
 
-def stand():
-    """To her right: plants from the hold under violet light, and above them the hologram."""
-    x, y, top = HOLO
-    for dx in (-0.19, 0.19):
-        for dy in (-0.13, 0.13):
-            put("dark", between((x + dx, y + dy, 0), (x + dx, y + dy, top - 0.02), 0.010, 0.010, 8), smooth="round")
-    for z in (0.30, 0.66):
-        put("panel", box((0.44, 0.32, 0.022), (x, y, z)), bevel=0.005)
-    put("dark", box((0.46, 0.34, 0.045), (x, y, top - 0.025)), bevel=0.010)
-    put("violet", box((0.36, 0.05, 0.012), (x, y - 0.06, top - 0.052)))
-    # the projector
-    put("steel", rings([(0, 0.155), (0.016, 0.155), (0.024, 0.140)], 32), at(x, y, top), smooth="round")
-    put("strip", rings([(0.016, 0.128), (0.027, 0.128)], 32), at(x, y, top))
-    put("dark", rings([(0.018, 0.112), (0.031, 0.108)], 32), at(x, y, top), smooth="round")
-    put("strip", rings([(0.028, 0.040), (0.036, 0.034)], 20), at(x, y, top))
-    # the tray and what grows in it
-    put("steel", box((0.38, 0.24, 0.065), (x, y - 0.01, 0.705)), bevel=0.008)
-    put("soil", box((0.355, 0.215, 0.02), (x, y - 0.01, 0.732)))
-    for n in range(9):
-        px, py = x - 0.15 + 0.0375 * n + chance.uniform(-0.01, 0.01), y - 0.01 + chance.uniform(-0.07, 0.07)
-        for k in range(chance.choice((4, 5, 6))):
-            a, long = chance.uniform(0, 6.28), chance.uniform(0.09, 0.20)
-            leaf(px, py, 0.74, a, long, chance.uniform(0.25, 0.8))
-    for n, z in enumerate((0.345, 0.345, 0.345)):
-        put("cream", rings([(0, 0.05), (0.10, 0.06)], 12), at(x - 0.13 + 0.13 * n, y, z - 0.03), bevel=0.003)
+def monitor(name, place, wide, part=None):
+    high = wide * 0.75
+    put("dark", box((wide + 0.05, 0.035, high + 0.05)), place @ at(0, 0.020, 0), bevel=0.012, part=part)
+    put("panel", box((wide * 0.5, 0.05, high * 0.5)), place @ at(0, 0.055, 0), bevel=0.012, part=part)
+    picture(name, quad(wide, high, place @ at(0, 0.001, 0)), part)
 
 
-def leaf(x, y, z, way, long, lean):
-    """A leaf on its stalk: folded along its middle and bent over."""
-    out, side = Vector((math.cos(way), math.sin(way), 0)), Vector((-math.sin(way), math.cos(way), 0))
-    bm = bmesh.new()
-    rows, n = [], 5
-    for i in range(n + 1):
-        t = i / n
-        p = Vector((x, y, z)) + out * long * lean * t**1.4 + Vector((0, 0, long * (t - 0.42 * lean * t**3)))
-        w = long * 0.17 * (math.sin(math.pi * min(1, max(0, t - 0.12) / 0.88) ** 0.8) if t > 0.12 else 0.0) + 0.0015
-        rows.append([bm.verts.new(p - side * w + Vector((0, 0, w * 0.35))), bm.verts.new(p), bm.verts.new(p + side * w + Vector((0, 0, w * 0.35)))])
-    for a, b in zip(rows, rows[1:]):
-        for i in range(2):
-            bm.faces.new((a[i], a[i + 1], b[i + 1], b[i]))
-    for turned_over in (False, True):
-        side = bm.copy()
-        side.normal_update()
-        if turned_over:
-            bmesh.ops.reverse_faces(side, faces=side.faces[:])
-        picture("leaf", side).data.shade_smooth()
-    bm.free()
+flasks = []  # place, radius, height, neck
 
+
+def guns_and_tables():
+    """The turret that keeps watch at the gate, and tables with what is being looked at."""
+    x, y, _ = seen_at(0.50, 0.40, 13.6)
+    set_down("tesla", tower("tesla", 3), at(x, y, 0), None, 20, glow=0.6).data.transform(at(x, y, 0) @ Matrix.Scale(2.35, 4) @ at(-x, -y, 0))
+    put("iron", rings([(0.0, 1.32), (0.05, 1.28)], 6), at(x, y, 0), bevel=0.01)
+    # behind the big table: pieces of shells
+    bench(-1.35, 0.55, 2.35, 3.15, 0.98)
+    set_down("shell", closed(creature("shellback", ("band_1", "band_2", "band_3"))[0]), at(-0.62, 2.7, 0.98), 0.62, 60, 14, 0.02)
+    set_down("rings", closed(creature("burrower", ("spine_3", "spine_4", "spine_5"))[0]), at(0.12, 2.7, 0.98), 0.60, 105, 0, 0.02)
+    for n, mesh in enumerate(from_alphas("crawler", "brooding", "sac_")[:3]):
+        set_down("sack", mesh, at(-1.20 + 0.17 * n, 2.50 + 0.08 * (n % 2), 0.98), 0.15, 40 * n, axis=0)
+    # on the left, seen on wide screens: flasks, a screen, a gland that still glows
+    bench(-2.35, -1.45, -0.55, 1.35, 0.92)
+    monitor("screen_b", at(-2.0, 0.75, 1.36, 28), 0.50)
+    put("iron", box((0.05, 0.05, 0.28)), at(-1.99, 0.80, 1.05))
+    for px, py, sort, r, h in ((-1.60, 0.95, "violet", 0.085, 0.24), (-1.62, 0.62, "honey", 0.070, 0.20), (-1.78, 0.40, "green", 0.060, 0.26), (-2.10, 0.30, "violet", 0.055, 0.17), (-1.60, 0.20, "honey", 0.050, 0.15)):
+        flask(at(px, py, 0.92), sort, r, h)
+    set_down("gland", closed(creature("mender", ("organ",))[0]), at(-1.85, 0.0, 0.92), 0.17, 30, glow=1.6)
+    for n, mesh in enumerate(from_alphas("crawler", "brooding", "torn_")[:4]):
+        set_down("torn", mesh, at(-2.15 + 0.17 * n, -0.30 + 0.06 * (n % 2), 0.92), 0.13, 70 * n, axis=0)
+    # and on the right: the microscope, another screen, a piece of a husk
+    bench(1.75, 2.75, -1.10, 0.35, 0.92)
+    monitor("screen_c", at(2.30, 0.10, 1.32, -24), 0.52)
+    put("iron", box((0.05, 0.05, 0.26)), at(2.31, 0.15, 1.04))
+    microscope(at(1.93, -0.15, 0.92, -20) @ Matrix.Scale(1.4, 4))
+    set_down("husk", closed(creature("husk", ("belly",))[0]), at(2.30, -0.60, 0.92), 0.30, 120)
+    for px, py, sort, r, h in ((1.90, -0.70, "green", 0.055, 0.20), (2.62, -0.30, "honey", 0.060, 0.18), (1.95, -0.92, "violet", 0.045, 0.15)):
+        flask(at(px, py, 0.92), sort, r, h)
+    # cases
+    for x, y, z, s, turn in ((2.75, 5.6, 0, 0.62, 12), (2.70, 5.6, 0.62, 0.46, -8), (3.0, 4.6, 0, 0.52, 4), (-3.0, 4.9, 0, 0.66, 9), (-3.1, 5.0, 0.66, 0.42, -14), (-0.35, 6.2, 0, 0.55, 10)):
+        put("panel", box((s * 1.2, s, s)), at(x, y, z + s / 2, turn), bevel=0.02)
+        for q in (-0.35, 0.35):
+            put("paint", box((0.07, s + 0.012, s + 0.012)), at(x, y, z + s / 2, turn) @ at(q * s * 1.2, 0, 0), bevel=0.008)
+    # cables on the floor
+    for pts in ([(-2.6, 2.0, 0.02), (-1.9, 0.9, 0.02), (-1.3, 0.3, 0.02), (-0.5, -0.2, 0.02)], [(1.3, 1.0, 0.02), (1.2, 0.2, 0.02), (0.6, -0.1, 0.02), (0.1, -0.3, 0.02)], [(2.4, -1.2, 0.02), (1.7, -1.9, 0.02), (0.9, -1.4, 0.02), (0.3, -0.7, 0.02)], [(-1.9, -0.8, 0.02), (-1.5, -1.7, 0.02), (-0.9, -1.3, 0.02), (-0.4, -0.7, 0.02)]):
+        dark(pts, 0.026, 8)
+
+
+def microscope(place):
+    put("dark", box((0.13, 0.18, 0.022), (0, 0, 0.011)), place, bevel=0.006)
+    put("cream", profile([(0.075, 0.02), (0.085, 0.20), (0.05, 0.27), (-0.01, 0.285), (-0.01, 0.255), (0.035, 0.235), (0.045, 0.18), (0.035, 0.02)], 0.045), place, bevel=0.006)
+    put("steel", box((0.11, 0.10, 0.008), (0, -0.015, 0.105)), place, bevel=0.002)
+    put("dark", between((0, -0.015, 0.255), (0, -0.015, 0.145), 0.022, 0.012, 14), place, smooth="round")
+    put("steel", between((0, -0.015, 0.150), (0, -0.015, 0.125), 0.008, 0.006, 10), place, smooth="round")
+    put("dark", between((0, 0.0, 0.27), (0, -0.075, 0.355), 0.015, 0.018, 14), place, smooth="round")
+
+
+# ── the table ──
 
 LEDGE = DECK @ Vector((0, -0.60, 0))
-LEDGE = Vector((0, LEDGE.y - 0.085, LEDGE.z + 0.010))
+LEDGE = Vector((LEDGE.x, LEDGE.y - 0.070, LEDGE.z - 0.005))
+
+
+def link(place, r=0.020, thick=0.0055):
+    bm = bmesh.new()
+    n, k = 8, 4
+    loops = []
+    for i in range(n):
+        a = math.tau * i / n
+        c = Vector((math.cos(a) * r * 1.45, math.sin(a) * r, 0))
+        way = Vector((math.cos(a), math.sin(a), 0))
+        loops.append([bm.verts.new(c + way * thick * math.cos(b) + Vector((0, 0, thick * math.sin(b)))) for b in (math.tau * (q + 0.5) / k for q in range(k))])
+    for i in range(n):
+        for q in range(k):
+            bm.faces.new((loops[i][q], loops[(i + 1) % n][q], loops[(i + 1) % n][(q + 1) % k], loops[i][(q + 1) % k]))
+    put("steel", bm, place, smooth="round")
 
 
 def table():
-    """What they lie on. It leans towards us and is lit from below, so that nothing on it is in the dark."""
+    """What they lie on: a slab of steel on a heavy foot. It leans towards us. Cuffs and chains run along its edges."""
     wide, deep = stuff["slab"]["size"]
-    put("navy", box((2.16, 1.16, 0.090), (0, 0, -0.085)), DECK, bevel=0.026, segments=2)
-    put("panel", box((2.20, 1.20, 0.030), (0, 0, -0.032)), DECK, bevel=0.010)
-    put("top", box((wide + 0.10, deep + 0.09, 0.022), (0, 0, -0.012)), DECK, bevel=0.006)
+    put("navy", box((wide + 0.10, deep + 0.10, 0.10), (0, 0, -0.078)), DECK, bevel=0.030, segments=2)
+    put("steel", box((wide + 0.14, deep + 0.14, 0.050), (0, 0, -0.030)), DECK, bevel=0.018, segments=2)
     picture("slab", quad(wide, deep, DECK @ at(0, 0, 0, 0, -90)))
-    for s in (-1, 1):
-        put("steel", box((2.12, 0.034, 0.026), (0, s * 0.545, 0.006)), DECK, bevel=0.005)
+    for s in (-1, 1):  # a raised edge
+        put("steel", box((wide + 0.12, 0.040, 0.030), (0, s * (deep / 2 + 0.040), 0.006)), DECK, bevel=0.008)
+        put("steel", box((0.040, deep + 0.06, 0.030), (s * (wide / 2 + 0.040), 0, 0.006)), DECK, bevel=0.008)
         for e in (-1, 1):
-            put("paint", box((0.085, 0.100, 0.085), (e * 1.055, s * 0.545, 0.010)), DECK, bevel=0.014)
-        put("strip", box((0.010, 0.94, 0.014), (s * 1.103, 0, -0.050)), DECK)
-    # the tray in which they lie: a padded rim, and clamps that can be pushed up to any of them
-    wide, deep = 0.80, 0.405
-    corner = 0.16
-    edge = []
-    for sx, sy, a0 in ((1, 1, 0), (-1, 1, 90), (-1, -1, 180), (1, -1, 270)):
-        for k in range(6):
-            a = math.radians(a0 + 18 * k)
-            edge.append(Vector((sx * (wide - corner) + corner * math.cos(a), sy * (deep - corner) + corner * math.sin(a))))
-    n = len(edge)
-    middles = [(edge[k] - edge[k - 1]).normalized() + (edge[(k + 1) % n] - edge[k]).normalized() for k in range(n)]
-    outward = [Vector((m.y, -m.x)).normalized() for m in middles]
-    for name, section in (("navy", ((0.0, 0.0), (0.004, 0.044), (0.020, 0.060), (0.044, 0.056), (0.056, 0.036), (0.058, 0.0))), ("brass", ((0.024, 0.0615), (0.028, 0.066), (0.038, 0.064), (0.040, 0.0585)))):
-        bm = bmesh.new()
-        loops = [[bm.verts.new((*(q + o * d), h)) for q, o in zip(edge, outward)] for d, h in section]
-        for a, b in zip(loops, loops[1:]):
-            for k in range(n):
-                bm.faces.new((a[k], a[(k + 1) % n], b[(k + 1) % n], b[k]))
-        bm.normal_update()
-        if sum(f.normal.z for f in bm.faces) < 0:
-            bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
-        bm.transform(DECK)
-        picture(name, bm).data.shade_smooth()
-    for cx, cy, turn in ((-0.42, -deep, 0), (0.20, -deep, 0), (-0.42, deep, 180), (0.20, deep, 180), (-wide, 0.0, -90), (wide, 0.0, 90)):
+            put("paint", box((0.13, 0.13, 0.13), (e * (wide / 2 + 0.02), s * (deep / 2 + 0.02), -0.040)), DECK, bevel=0.020)
+            put("steel", rings([(0.022, 0.028), (0.034, 0.024)], 6), DECK @ at(e * (wide / 2 + 0.02), s * (deep / 2 + 0.02), 0), bevel=0.003)
+        for x in (-0.55, 0.0, 0.55):
+            put("iron", box((0.16, 0.035, 0.12), (x, s * (deep / 2 + 0.075), -0.045)), DECK, bevel=0.008)
+    # cuffs at the edges, open or shut, with their chains
+    for n, (cx, cy, turn, way) in enumerate(((-0.62, -0.40, 0, 0.3), (-0.20, -0.41, 0, -0.2), (0.24, -0.40, 0, 0.25), (0.62, -0.38, 0, 0.5), (-0.66, 0.40, 180, -0.3), (-0.22, 0.41, 180, 0.2), (0.24, 0.41, 180, -0.2), (0.64, 0.39, 180, -0.4))):
         c = DECK @ at(cx, cy, 0, turn)
-        put("paint", box((0.110, 0.085, 0.050), (0, -0.045, 0.062)), c, bevel=0.012)
-        put("steel", box((0.064, 0.120, 0.024), (0, 0.020, 0.082)), c, bevel=0.006)
-        put("rubber", box((0.090, 0.030, 0.060), (0, 0.085, 0.066)), c, bevel=0.012)
-        put("amber", box((0.034, 0.004, 0.012), (0, -0.089, 0.062)), c)
+        put("iron", box((0.120, 0.075, 0.040), (0, -0.010, 0.020)), c, bevel=0.010)
+        put("steel", box((0.050, 0.030, 0.030), (0.0, 0.026, 0.050)), c, bevel=0.005)
+        open_ = 40 if n % 3 == 0 else 0
+        r, thick = 0.050, 0.030
+        for a0, a1 in ((-90, 88), (92 + open_ * 0, 270)):  # two halves of a ring, standing
+            bm = bmesh.new()
+            rows = []
+            for i in range(8):
+                a = math.radians(a0 + (a1 - a0) * i / 7)
+                rows.append([bm.verts.new((q * math.cos(a), w, 0.075 + q * math.sin(a))) for q, w in ((r, -thick / 2), (r + 0.011, -thick / 2), (r + 0.011, thick / 2), (r, thick / 2))])
+            for a, b in zip(rows, rows[1:]):
+                for i in range(4):
+                    bm.faces.new((a[i], a[(i + 1) % 4], b[(i + 1) % 4], b[i]))
+            bm.faces.new(rows[0])
+            bm.faces.new(rows[-1][::-1])
+            bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+            lean = Matrix.Translation((0, 0, 0.025)) @ Matrix.Rotation(math.radians(open_ if a0 > 0 else 0), 4, "Y") @ Matrix.Translation((0, 0, -0.025))
+            put("steel", bm, c @ at(0, 0.030, 0.012, 12) @ lean, smooth="round")
+        put("amber", box((0.026, 0.006, 0.010), (0.034, -0.048, 0.026)), c)
+        for i in range(7):
+            put_at = Vector((0.03 + 0.012 * i + 0.02 * math.sin(i * 1.1 + n), 0.050 + 0.026 * i, 0.010))
+            link(c @ at(*put_at, 90 - 40 * way, 0, 90 if i % 2 else 10))
     # the ledge in front, level again, where her things lie
     x, y, z = LEDGE
-    put("wood", box((2.10, 0.20, 0.034), (x, y, z - 0.017)), bevel=0.008)
-    put("brass", box((2.12, 0.016, 0.016), (x, y - 0.104, z - 0.017)), bevel=0.003)
-    put("navy", box((2.04, 0.12, 0.07), (x, y + 0.05, z - 0.070)), bevel=0.012)
-    put("strip", box((1.96, 0.008, 0.016), (x, y - 0.014, z - 0.075)))
+    put("wood", box((1.70, 0.20, 0.034), (x, y, z - 0.017)), bevel=0.008)
+    put("brass", box((1.72, 0.016, 0.016), (x, y - 0.104, z - 0.017)), bevel=0.003)
+    put("navy", box((1.64, 0.12, 0.07), (x, y + 0.05, z - 0.070)), bevel=0.012)
+    put("strip", box((1.56, 0.008, 0.016), (x, y - 0.014, z - 0.075)))
     # what carries it
     x, y, z = TABLE
-    put("panel", box((1.10, 0.62, 0.46), (x, y + 0.02, 0.36)), bevel=0.03)
-    for k in (-1, 0, 1):
-        put("panel", box((0.34, 0.03, 0.36), (x + k * 0.36, y - 0.300, 0.36)), bevel=0.010)
-        put("paint", box((0.16, 0.03, 0.022), (x + k * 0.36, y - 0.322, 0.47)), bevel=0.004)
+    put("navy", box((0.95, 0.60, 0.52), (x, y + 0.02, 0.50)), bevel=0.05, segments=2)
     for s in (-1, 1):
-        put("steel", between((x + s * 0.40, y + 0.12, 0.50), (x + s * 0.40, y + 0.26, 0.82), 0.045, 0.045, 14), smooth="round")
-    put("navy", box((1.34, 0.86, 0.14), (x, y, 0.09)), bevel=0.03)
-    put("strip", box((1.20, 0.006, 0.014), (x, y - 0.432, 0.13)))
+        put("panel", box((0.36, 0.03, 0.36), (x + s * 0.22, y - 0.290, 0.50)), bevel=0.012)
+        put("paint", box((0.18, 0.03, 0.022), (x + s * 0.22, y - 0.312, 0.60)), bevel=0.004)
+        put("steel", between((x + s * 0.55, y + 0.10, 0.30), (x + s * 0.55, y + 0.24, z), 0.040, 0.040, 14), smooth="round")
+        put("iron", between((x + s * 0.55, y + 0.08, 0.15), (x + s * 0.55, y + 0.17, 0.62), 0.060, 0.060, 14), smooth="round")
+    put("navy", box((1.40, 0.92, 0.20), (x, y, 0.12)), bevel=0.05, segments=2)
+    put("lampy", box((1.20, 0.006, 0.016), (x, y - 0.462, 0.14)))
+    # the screen beside her, on its arm
+    m = Matrix.Translation(seen_at(0.575, 0.290, 6.5)) @ at(0, 0, 0, 10, 4)
+    monitor("screen_a", m, 0.34)
+    p = m.translation
+    put("iron", between(p + Vector((0, 0.09, -0.02)), (p.x + 0.12, p.y + 0.20, 1.10), 0.018, 0.018, 8), smooth="round")
+    put("iron", between((p.x + 0.12, p.y + 0.20, 1.10), (p.x + 0.12, p.y + 0.20, 0.0), 0.024, 0.030, 10), smooth="round")
+    for x, z, turn, words in ((-0.13, -0.165, 5, "sleep!"), (0.10, -0.170, -6, "listen|again")):
+        name = "label " + words
+        surface(name, (1, 1, 1), rough=0.9, relief=0, dirt=0.2, picture=paint_label(words).image(name))
+        picture(name, quad(0.110, 0.080, m @ at(x, -0.006, z, 0, 8, turn)))
 
 
-GATE = 0.60
+ARM = [Vector(p) for p in ((-0.92, 0.42, 1.25), (-0.86, 0.34, 1.96), (-0.36, -0.16, 2.02), (-0.33, -0.21, 1.86))]  # shoulder, elbow, wrist, tip
 
 
-def scanner():
-    """It glides along the rail behind them, and looks through them with a thin sheet of light, see `effects`."""
-    p = moves("scanner", DECK @ Vector((-0.86, 0, 0)))
-    moving[p].rotation_euler = (math.radians(TILT), 0, 0)
-    put("navy", box((0.150, 0.080, 0.080), (0, 0.550, 0.050)), bevel=0.014, part=p)
-    put("paint", box((0.052, 0.040, GATE - 0.10), (0, 0.560, GATE / 2 + 0.03)), bevel=0.010, part=p)
-    put("navy", box((0.120, 0.120, 0.090), (0, 0.530, GATE)), bevel=0.020, part=p)
-    put("strip", box((0.020, 0.012, 0.064), (0, 0.467, GATE)), part=p)
-    put("amber", box((0.050, 0.008, 0.014), (0, 0.468, GATE - 0.034)), part=p)
+def robot():
+    """A small arm over the table, with a fine light that cuts. All of it turns on its foot, a little."""
+    p = moves("arm", ARM[0])
+    s, e, w, t = [q - ARM[0] for q in ARM]
+    put("iron", between((ARM[0].x, ARM[0].y, 0.7), (ARM[0].x, ARM[0].y, 1.14), 0.075, 0.075, 16), smooth="round")
+    put("iron", rings([(-0.10, 0.10), (-0.02, 0.10), (0.0, 0.085), (0.04, 0.085)], 18), bevel=0.006, part=p, smooth="round")
 
+    def limb(a, b, thick, thin):
+        q = (b - a).to_track_quat("Z", "Y").to_matrix().to_4x4()
+        long = (b - a).length
+        put("yellow", rings([(0.0, thick * 0.85), (0.06, thick), (long * 0.55, thick * 0.80), (long - 0.05, thin), (long, thin * 0.8)], 8), Matrix.Translation(a) @ q, bevel=0.004, part=p, smooth="round")
+        put("dark", rings([(long * 0.38, thick * 0.90), (long * 0.44, thick * 0.88)], 8), Matrix.Translation(a) @ q, part=p)
 
-RING = Vector((0.33, -0.58, 2.235))
-
-
-def lamp():
-    """The ring lamp over the table, on an arm that hangs from the ceiling."""
-    way = (Vector((-0.10, -1.08, 0.80)) - RING).normalized()
-    m = Matrix.Translation(RING) @ way.to_track_quat("Z", "Y").to_matrix().to_4x4() @ Matrix.Scale(0.86, 4)
-
-    def ring(name, sections, sides=48):
-        bm = bmesh.new()
-        loops = [[bm.verts.new((r * math.cos(2 * math.pi * i / sides), r * math.sin(2 * math.pi * i / sides), z)) for i in range(sides)] for r, z in sections]
-        for a, b in zip(loops, loops[1:] + loops[:1]):
-            for i in range(sides):
-                bm.faces.new((a[i], a[(i + 1) % sides], b[(i + 1) % sides], b[i]))
-        put(name, bm, m, smooth="round")
-
-    ring("cream", [(0.172, 0.010), (0.166, -0.020), (0.182, -0.045), (0.222, -0.045), (0.240, -0.020), (0.235, 0.010)])
-    ring("lamp", [(0.182, 0.006), (0.226, 0.006), (0.223, 0.014), (0.185, 0.014)])
-    put("steel", between((-0.19, 0, -0.030), (0.19, 0, -0.030), 0.012, 0.012, 8), m, smooth="round")
-    put("dark", rings([(-0.075, 0.030), (-0.060, 0.045), (-0.020, 0.045), (-0.006, 0.036)], 20), m, bevel=0.004, smooth="round")
-    put("brass", rings([(-0.006, 0.030), (0.006, 0.026)], 20), m, smooth="round")
-    hub = m @ Vector((0, 0, -0.07))
-    elbow, shoulder = Vector((0.52, -0.34, 2.34)), Vector((0.50, -0.02, 2.42))
-    for a, b, r in ((hub, elbow, 0.024), (elbow, shoulder, 0.030)):
-        put("cream", between(a, b, r, r, 12), smooth="round")
-    side = Vector((0.0, 0.032, 0.02))
-    put("steel", between(hub.lerp(elbow, 0.15) + side, hub.lerp(elbow, 0.8) + side, 0.006, 0.006, 8), smooth="round")
-    for p in (hub, elbow):
-        put("dark", between(p - Vector((0, 0.035, 0)), p + Vector((0, 0.035, 0)), 0.034, 0.034, 16), smooth="round", bevel=0.004)
-    put("navy", box((0.20, 0.24, 0.12), (0, 0.04, 0.07)), Matrix.Translation(shoulder), bevel=0.02)
-    put("rubber", cable([hub + Vector((0, 0, 0.02)), hub.lerp(elbow, 0.4) + Vector((0, 0, -0.07)), elbow, elbow.lerp(shoulder, 0.5) + Vector((-0.07, 0, -0.03)), shoulder], 0.007, 8, 6), smooth=True)
+    side = Vector(((w - e).y, -(w - e).x, 0)).normalized()
+    limb(s, e, 0.048, 0.034)
+    limb(e, w, 0.037, 0.025)
+    for q, r in ((s + Vector((0, 0, 0.05)), 0.056), (e, 0.048), (w, 0.036)):
+        put("iron", between(q - side * r * 0.95, q + side * r * 0.95, r, r, 16), part=p, smooth="round")
+        put("paint", between(q - side * r * 1.05, q + side * r * 1.05, r * 0.6, r * 0.6, 12), part=p, smooth="round")
+    put("steel", between(w, w.lerp(t, 0.55), 0.026, 0.022, 12), part=p, smooth="round")
+    put("strip", between(w.lerp(t, 0.55), w.lerp(t, 0.62), 0.024, 0.024, 12), part=p)
+    put("steel", between(w.lerp(t, 0.62), t, 0.018, 0.006, 12), part=p, smooth="round")
+    put("rubber", cable([s + Vector((0.05, 0.04, 0)), s.lerp(e, 0.5) + Vector((0.09, 0.05, 0)), e + Vector((0.02, 0.05, 0.10)), e.lerp(w, 0.5) + Vector((0, 0, 0.12)), w + Vector((0, 0.02, 0.06))], 0.010, 6, 5), part=p, smooth=True)
 
 
 def small_things():
-    """What twelve years in one room leave behind."""
+    """What lies at the edge of the table: her notebook, her tools, tea, and what she means to give back."""
     y, z = LEDGE.y - 0.010, LEDGE.z
+    x0 = LEDGE.x
     larger = Matrix.Scale(1.45, 4)
     # the notebook, and a pencil on it
-    place = at(-0.02, y, z, -9) @ larger
+    place = at(x0 + 0.02, y, z, -9) @ larger
     put("leather", box((0.215, 0.150, 0.008), (0, 0, 0.004)), place, bevel=0.002)
     picture("notes", quad(0.205, 0.142, place @ at(0, 0, 0.0095, 0, -90)))
     put("brass", between((0.02, -0.045, 0.0145), (0.10, 0.030, 0.0145), 0.0035, 0.0035, 6), place)
     # the ember she means to give back: on a cloth, in a dish
-    place = at(-0.40, y, z, 6) @ larger
+    place = at(x0 - 0.34, y, z, 6) @ larger
     put("cloth", box((0.20, 0.125, 0.004), (0, 0, 0.002)), place, bevel=0.001)
     put("brass", rings([(0.004, 0.036), (0.008, 0.050), (0.022, 0.060), (0.024, 0.058), (0.012, 0.046), (0.0105, 0.010)], 24), place, smooth="round")
     for px, py, way in ((-0.018, 0.008, (-0.5, 0.2, 0.5)), (0.016, 0.012, (0.4, 0.3, 0.6)), (0.004, -0.020, (0.2, -0.7, 0.5))):
@@ -1032,84 +1371,89 @@ def small_things():
     name = "label give back"
     surface(name, (1, 1, 1), rough=0.8, relief=0, dirt=0.2, picture=paint_label("to give|back").image(name))
     picture(name, quad(0.070, 0.042, place @ at(0.090, -0.040, 0.0235, -8, -28)))
-    # vials in a rack
-    place = at(-0.72, y + 0.010, z, 0) @ larger
-    put("steel", box((0.17, 0.045, 0.010), (0, 0, 0.005)), place, bevel=0.002)
-    put("steel", box((0.17, 0.045, 0.006), (0, 0, 0.050)), place, bevel=0.002)
-    for k in range(6):
-        p = (-0.068 + 0.027 * k, 0, 0)
-        put("ember" if k in (1, 4) else "vials", rings([(0.012, 0.007), (0.016, 0.009), (0.066 - 0.006 * (k % 3), 0.009)], 10), place @ Matrix.Translation(p), smooth="round")
-        put("cream", rings([(0.066, 0.0095), (0.078, 0.0095)], 10), place @ Matrix.Translation(p), smooth="round")
+    # on the left a small glass with a skitterer, and her tools
+    jar = at(x0 - 0.66, y + 0.03, z)
+    put("iron", rings([(0, 0.078), (0.022, 0.078), (0.028, 0.070)], 20), jar, smooth="round")
+    put("iron", rings([(0.215, 0.072), (0.222, 0.080), (0.250, 0.080), (0.256, 0.066)], 20), jar, smooth="round")
+    put("steel", cable([(-0.035, 0, 0.255), (-0.030, 0, 0.280), (0.030, 0, 0.280), (0.035, 0, 0.255)], 0.005, 6, 4), jar, smooth=True)
+    bm = bmesh.new()
+    rows = [[bm.verts.new((0.068 * math.cos(a), 0.068 * math.sin(a), h)) for a in [math.radians(-10 + 200 * i / 12) for i in range(13)]] for h in (0.028, 0.215)]
+    for i in range(12):
+        bm.faces.new((rows[0][i + 1], rows[0][i], rows[1][i], rows[1][i + 1]))
+    bm.transform(jar)
+    picture("flask green", bm).data.shade_smooth()
+    set_down("skitterer", creature("skitterer", None, "walk", 0.4)[0], jar @ at(0, -0.005, 0.075), 0.125, 215, 40)
+    jars.append((jar.copy(), 0.070, 0.028, 0.215))
+    place = at(x0 + 0.42, y, z, 4) @ larger
+    put("steel", box((0.24, 0.115, 0.006), (0, 0, 0.004)), place, bevel=0.002)
+    for n, (long, name) in enumerate(((0.17, "steel"), (0.15, "brass"), (0.18, "steel"), (0.13, "paint"))):
+        q = place @ at(-0.09 + 0.055 * n, 0, 0.012, 80 + 5 * n)
+        put(name, between((-0.05, 0, 0), (0.01, 0, 0), 0.0055, 0.0045, 8), q, smooth="round")
+        put("steel", between((0.01, 0, 0), (long * 0.33, 0, 0), 0.003, 0.0012, 6), q)
     # her tea
-    place = at(0.27, y + 0.010, z, 35) @ larger
+    place = at(x0 + 0.72, y + 0.010, z, 35) @ larger
     put("cream", rings([(0.0, 0.050), (0.004, 0.062), (0.009, 0.064), (0.010, 0.060), (0.006, 0.040)], 24), place, smooth="round")
     put("enamel", rings([(0.008, 0.026), (0.014, 0.033), (0.050, 0.039), (0.082, 0.040), (0.082, 0.0365), (0.070, 0.036), (0.069, 0.004)], 24), place, smooth="round")
     put("tea", rings([(0.066, 0.0358), (0.0705, 0.0358)], 24), place)
     put("enamel", cable([(0.037, 0, 0.068), (0.062, 0, 0.066), (0.062, 0, 0.034), (0.036, 0, 0.026)], 0.0045, 8, 5), place, smooth=True)
-    # behind her on the right: the old lamp and the microscope
-    place = RIGHT(0.20, 0.25, 0.943) @ larger
-    put("brass", rings([(0, 0.070), (0.012, 0.072), (0.022, 0.030), (0.030, 0.010)], 24), place, smooth="round")
-    put("brass", cable([(0, 0, 0.02), (0, 0.02, 0.18), (0.0, 0.0, 0.31), (0.05, -0.05, 0.37)], 0.007, 8, 6), place, smooth=True)
-    shade = place @ at(0.07, -0.07, 0.345, 40, 0, 26)
-    put("enamel", rings([(0.045, 0.012), (0.040, 0.026), (0.020, 0.040), (-0.055, 0.082), (-0.057, 0.079), (0.012, 0.036)], 24), shade, smooth="round")
-    put("bulb", lump((0, 0, -0.028), 0.024, detail=(12, 8)), shade, smooth=True)
-    place = LEFT(LEFT.long - 0.60, 0.26, 0.943, 28) @ larger
-    put("dark", box((0.13, 0.18, 0.022), (0, 0, 0.011)), place, bevel=0.006)
-    put("cream", profile([(0.075, 0.02), (0.085, 0.20), (0.05, 0.27), (-0.01, 0.285), (-0.01, 0.255), (0.035, 0.235), (0.045, 0.18), (0.035, 0.02)], 0.045), place, bevel=0.006)
-    put("steel", box((0.11, 0.10, 0.008), (0, -0.015, 0.105)), place, bevel=0.002)
-    put("dark", between((0, -0.015, 0.255), (0, -0.015, 0.145), 0.022, 0.012, 14), place, smooth="round")
-    put("steel", between((0, -0.015, 0.150), (0, -0.015, 0.125), 0.008, 0.006, 10), place, smooth="round")
-    put("dark", between((0, 0.0, 0.27), (0, -0.075, 0.355), 0.015, 0.018, 14), place, smooth="round")
-    put("steel", between((-0.045, 0.06, 0.09), (0.045, 0.06, 0.09), 0.018, 0.018, 14), place, smooth="round")
-    # sample trays, left of the window; a drawing of the winged one by the shelves
-    for n in range(3):
-        put("steel", box((0.22, 0.15, 0.018), (0, 0, 0)), LEFT(LEFT.long - 0.98, 0.24, 0.953 + 0.021 * n, 4 * n - 5), bevel=0.004)
-    put("leather", box((0.17, 0.12, 0.03), (0, 0, 0)), LEFT(LEFT.long - 1.30, 0.22, 0.958, 12), bevel=0.004)
-    put("enamel", box((0.16, 0.115, 0.022), (0, 0, 0)), LEFT(LEFT.long - 1.30, 0.22, 0.985, -4), bevel=0.004)
+
+
+jars = []  # place, radius, from where to where the glass goes
 
 
 def lights():
     """What lights the room while it is baked."""
 
-    def light(kind, where, watts, colour, size=0.1, to=None, spread=180):
+    def light(kind, where, watts, colour, size=0.1, to=None, spread=180, high=None):
         data = bpy.data.lights.new("light", kind)
         data.energy, data.color = watts, colour
         if kind == "AREA":
-            data.shape, data.size, data.spread = "DISK", size, math.radians(spread)
+            data.shape, data.size, data.spread = "RECTANGLE" if high else "DISK", size, math.radians(spread)
+            if high:
+                data.size_y = high
         else:
             data.shadow_soft_size = size
         if kind == "SPOT":
             data.spot_size, data.spot_blend = math.radians(spread), 0.7
         o = bpy.data.objects.new("light", data)
         bpy.context.collection.objects.link(o)
-        o.location = where
+        o.location, o.visible_camera = where, False
         if to:
             o.rotation_euler = (Vector(to) - Vector(where)).to_track_quat("-Z", "Y").to_euler()
-        return o
 
-    teal, warm, ember, violet = (0.36, 1.0, 0.86), (1.0, 0.90, 0.76), (1.0, 0.30, 0.05), (0.45, 0.20, 1.0)
-    light("AREA", RING + Vector((-0.05, -0.05, -0.03)), 34, warm, 0.40, (-0.1, -0.85, 0.8), 130)
-    light("AREA", (-0.75, -1.30, 2.60), 26, warm, 0.40, (-0.15, -0.80, 0.8), 110)
+    warm, cool, dusk_, ember = (1.0, 0.74, 0.48), (0.55, 0.75, 1.0), (0.72, 0.30, 1.0), (1.0, 0.36, 0.08)
+    tints = {"green": (0.30, 1.0, 0.36), "violet": (0.55, 0.22, 1.0), "honey": (1.0, 0.45, 0.10)}
+    # daylight through the glass, dusk through the gate
+    for y, k in ((-0.1, 0.35), (2.9, 0.7), (5.9, 1.0), (8.3, 0.8)):
+        for i in (1, 3, 4):
+            light("AREA", (LEFT + (i + 0.5) * (RIGHT - LEFT) / 6, y, HIGH - 0.42), 24 * k, cool, 1.1, (LEFT + (i + 0.5) * (RIGHT - LEFT) / 6, y, 0), 150, 2.4)
+    light("AREA", (-2.1, 10.3, 2.0), 170, dusk_, 3.4, (-0.6, 3.0, 1.2), 170, 3.2)
+    light("AREA", (-2.1, 10.2, 0.6), 70, (1.0, 0.36, 0.40), 3.4, (-1.5, 5.0, 1.2), 170, 0.7)
+    # warm lamps: on what hangs, on the table, on the turret, on the wall
+    a = moving["alpha"].location
+    light("SPOT", (a.x + 1.6, 1.0, 3.9), 330, warm, 0.10, (a.x, CRANE, 2.35), 50)
+    light("SPOT", (a.x - 1.5, 1.6, 1.2), 45, (1.0, 0.50, 0.25), 0.2, (a.x, CRANE, 2.3), 60)
+    light("SPOT", (1.4, 0.6, 3.9), 150, warm, 0.10, (0.85, CRANE, 2.9), 46)
+    light("AREA", (-0.25, -1.55, 3.0), 24, (1.0, 0.92, 0.80), 0.5, TABLE, 100)
+    light("AREA", (-1.6, -0.6, 2.6), 7, (0.55, 0.80, 1.0), 0.5, TABLE, 100)
+    light("POINT", (-0.15, -0.55, 1.42), 3.0, ember, 0.25)
+    x, y, _ = seen_at(0.50, 0.40, 13.6)
+    light("SPOT", (x + 0.8, y - 3.2, 3.6), 70, warm, 0.1, (x, y, 1.2), 50)
+    light("POINT", (x, y - 1.1, 1.9), 8, (0.45, 0.50, 1.0), 0.3)
+    for x in (0.55, 2.05, 3.3):
+        light("POINT", (x, BACK - 0.7, 3.5), 26, ember, 0.15)
+    light("SPOT", (1.6, 6.6, 4.2), 90, (0.55, 0.75, 1.0), 0.2, (1.7, BACK, 2.2), 110)
     for name, ((x, y), r, z0, z1, liquid) in TANKS.items():
-        light("POINT", (x, y - 0.02, z0 + (z1 - z0) * 0.25), 5 if liquid == "liquid" else 0.5, teal if liquid == "liquid" else ember, r * 0.5)
-        if liquid == "liquid":
-            light("POINT", (x, y - r - 0.12, 1.2), 1.6, teal, 0.15)
-    for z in (1.14, 1.48, 1.82, 2.16):
-        for s in (0.28, 0.62, 0.95):
-            light("POINT", LEFT(LEFT.long - s, 0.27, z + 0.10).translation, 0.32, ember, 0.05)
-    for x in (-0.36, -0.12, 0.12, 0.36):
-        light("POINT", (x, 2.54, SILL + 0.10), 0.45, ember, 0.04)
-    light("AREA", (0.1, 3.5, 2.3), 75, (0.62, 0.36, 1.0), 0.9, (-0.1, -0.4, 0.5))
-    m = RIGHT(0.72, 0.20, 2.09)
-    light("AREA", m.translation, 5, (0.3, 0.95, 0.9), 0.7, m @ Vector((0, -1, -0.3)))
-    light("AREA", (HOLO.x, HOLO.y - 0.05, HOLO.z - 0.07), 5.0, violet, 0.22, (HOLO.x, HOLO.y - 0.05, 0))
-    light("POINT", (HOLO.x, HOLO.y, HOLO.z + 0.20), 1.0, teal, 0.10)
-    light("POINT", (RIGHT(0.20, 0.25, 0.943) @ Matrix.Scale(1.45, 4) @ at(0.07, -0.07, 0.345, 40, 0, 26) @ Vector((0, 0, -0.06))), 1.6, (1.0, 0.55, 0.20), 0.03)
-    for x, y in ((-1.3, 1.3), (1.3, 1.3)):
-        light("SPOT", (x, y, 2.68), 26, (0.62, 1.0, 0.92), 0.12, (x * 0.93, y + 0.35, 0.9), 110)
-    # a cold rest of light from the rest of the station, so that nothing is quite black
-    light("AREA", (1.6, -5.4, 2.6), 40, (0.40, 0.62, 0.85), 1.6, (0, 0, 0.8))
-    light("AREA", (-1.9, -3.4, 2.7), 30, (0.45, 0.85, 0.85), 1.0, (-0.3, 0, 0.6))
+        k = (r / 0.42) ** 1.5
+        light("POINT", (x, y - 0.05, z0 + (z1 - z0) * 0.22), 7 * k, tints[liquid], r * 0.5)
+        light("POINT", (x, y - r * 0.55, z1 - 0.12), 5 * k, tints[liquid], r * 0.4)
+        light("POINT", (x - 0.1, y - r - 0.35, z0 + (z1 - z0) * 0.55), 5 * k, tints[liquid], 0.2)
+    light("AREA", seen_at(0.575, 0.290, 6.3), 3, (0.3, 0.9, 1.0), 0.3, (0.3, -3, 1.2))
+    light("AREA", (-1.7, 0.6, 2.6), 40, cool, 0.6, (-1.9, 0.4, 0.9), 110)
+    light("AREA", (2.2, -0.5, 2.6), 40, warm, 0.6, (2.2, -0.4, 0.9), 110)
+    light("AREA", (-0.5, 2.4, 2.1), 26, warm, 0.7, (-0.4, 2.7, 0.9), 120)
+    # a cold rest of light, so that nothing is quite black
+    light("AREA", (1.6, -5.4, 3.4), 30, (0.45, 0.62, 0.95), 1.8, (0, 0, 0.8))
 
 
 # ── a first look ──
@@ -1181,15 +1525,30 @@ LENGTH = {  # how long each is as it was made, as the game has it (`length` in s
     "swarmling": 0.3, "shard": 0.3, "skitterer": 0.5, "spore": 0.6, "mender": 0.6, "crawler": 0.7, "wraith": 0.7, "husk": 0.7, "geode": 0.7, "magmite": 0.8, "warden": 0.8,
     "shellback": 0.9, "manta": 0.9, "brood": 0.9, "siphon": 1.0, "burrower": 1.6, "queen": 1.7, "titan": 2.0, "hulk": 2.0, "hollow": 2.0,
 }
-# How each of them has to be put on the table so that it lies on it and in its middle, all in the measure of `bench`:
-# how far to its right, ahead and up (x, y, z of Blender), how many degrees it is turned about the vertical, and how
-# much larger or smaller than 1 long it is shown. (In the game's axes: x, z = -y, y = z.)
+# How each of them has to be put on the table so that it lies there on its belly: how it is turned (a quaternion: w, x,
+# y, z), where its origin comes to be (to its right, ahead, up), both in the measure of `bench`, and how much larger
+# or smaller than 1 long it is shown. (These are Blender's axes. In the game's: x, z, -y, for both.)
 LIES = {
-    "swarmling": (0.03, -0.13, 0.01, 0, 0.85), "shard": (0.0, 0.01, 0.09, 0, 0.72), "skitterer": (-0.02, -0.17, 0.08, 0, 0.95), "spore": (-0.2, 0.07, 0.05, -25, 0.78),
-    "mender": (-0.01, -0.15, -0.03, 0, 1.0), "crawler": (-0.01, -0.0, -0.03, 0, 1.0), "wraith": (-0.14, 0.02, 0.03, -20, 0.85), "husk": (-0.02, -0.01, 0.02, 0, 1.0),
-    "geode": (-0.09, -0.01, 0.02, 0, 0.72), "magmite": (0.01, -0.1, 0.01, 0, 0.86), "warden": (-0.2, -0.22, 0.0, -15, 0.74), "shellback": (-0.09, 0.02, -0.1, 0, 0.86),
-    "manta": (0.08, 0.01, -0.04, 0, 1.05), "brood": (-0.04, -0.05, -0.07, 0, 1.25), "siphon": (-0.07, 0.12, 0.04, 0, 1.2), "burrower": (-0.04, -0.14, -0.02, 0, 1.2),
-    "queen": (-0.09, 0.08, -0.01, 0, 1.1), "titan": (0.01, -0.04, -0.02, 0, 0.86), "hulk": (0.01, -0.05, -0.02, 0, 0.84), "hollow": (-0.02, -0.02, -0.09, 0, 0.8),
+    "swarmling": ((0.115, 0.293, -0.948, -0.036), (0.092, -0.096, 0.229), 0.85),
+    "shard": ((0.668, 0.285, -0.62, -0.298), (0.11, -0.017, 0.244), 0.8),
+    "skitterer": ((0.073, -0.966, -0.247, -0.019), (-0.091, 0.114, 0.275), 1.0),
+    "spore": ((0.693, -0.073, -0.146, -0.702), (0.022, 0.164, 0.282), 0.85),
+    "mender": ((0.982, 0.0, -0.189, 0.0), (0.085, -0.166, -0.001), 1.05),
+    "crawler": ((0.192, 0.171, -0.966, -0.034), (0.127, 0.01, 0.359), 1.05),
+    "wraith": ((0.898, 0.067, 0.033, -0.434), (-0.158, 0.139, 0.022), 0.85),
+    "husk": ((0.192, 0.171, -0.966, -0.034), (0.125, 0.011, 0.334), 1.0),
+    "geode": ((0.887, 0.157, -0.428, -0.076), (0.087, 0.031, -0.01), 0.75),
+    "magmite": ((0.994, 0.072, -0.08, 0.002), (0.034, -0.089, 0.038), 0.9),
+    "warden": ((0.862, 0.443, -0.22, 0.113), (0.018, -0.017, -0.016), 0.75),
+    "shellback": ((0.099, 0.124, -0.987, -0.012), (0.164, 0.048, 0.467), 0.92),
+    "manta": ((0.936, -0.027, -0.075, 0.342), (0.038, -0.086, -0.032), 1.0),
+    "brood": ((0.985, 0.02, -0.174, 0.003), (0.056, -0.047, -0.025), 1.3),
+    "siphon": ((0.044, -0.955, -0.223, 0.189), (0.021, -0.112, 0.323), 1.1),
+    "burrower": ((0.925, 0.056, -0.367, 0.085), (0.13, -0.131, 0.015), 1.2),
+    "queen": ((0.974, 0.007, -0.151, -0.169), (-0.045, 0.126, -0.022), 1.1),
+    "titan": ((0.952, 0.024, -0.305, -0.008), (0.077, -0.039, 0.139), 0.9),
+    "hulk": ((0.952, 0.024, -0.305, -0.008), (0.08, -0.043, 0.135), 0.9),
+    "hollow": ((0.982, 0.079, -0.169, -0.014), (0.047, 0.015, -0.019), 0.8),
 }
 
 
@@ -1200,8 +1559,8 @@ def lying(name, place):
         m.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 0.8
     o = bpy.data.objects.new(name, mesh)
     bpy.context.collection.objects.link(o)
-    aside, ahead, up, turn, size = LIES.get(name, (0, 0, 0, 0, 1))
-    o.matrix_world = place @ Matrix.Translation((aside, ahead, up)) @ Matrix.Rotation(math.radians(turn), 4, "Z") @ Matrix.Scale(size / LENGTH[name], 4)
+    turn, where, size = LIES.get(name, ((1, 0, 0, 0), (0, 0, 0), 1))
+    o.matrix_world = place @ Matrix.Translation(where) @ Quaternion(turn).to_matrix().to_4x4() @ Matrix.Scale(size / LENGTH[name], 4)
     return o
 
 
@@ -1243,23 +1602,17 @@ EXPOSURE = 0.4
 
 def build():
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    for known in (moving, stuff, flasks, jars):
+        known.clear()
     materials()
-    moving.clear()
-    jars.clear()
-    shell()
-    window()
-    girder()
-    counters()
-    shelves()
+    hall()
+    cranes()
     tanks()
-    m = screen()
-    stand()
+    guns_and_tables()
     table()
-    scanner()
-    lamp()
+    robot()
     small_things()
     lights()
-    return m
 
 
 # ── what is not solid: glass, halos, bubbles, the hologram ──
@@ -1273,15 +1626,12 @@ PLACES = {  # where each lies on its sheet: left, top, right, bottom
     "bubble": (704, 0, 768, 64),
     "cone": (768, 0, 1024, 256),
     "mist": (640, 64, 768, 256),
-    "left": (0, 256, 512, 1024),
-    "right": (512, 256, 1024, 1024),
 }
 
 
 def paint_effects():
-    """Everything one can see through lies on one sheet: white, and coloured by the corners it hangs on. Only
-    what stands out of focus in front, at the edges, has colours of its own."""
-    rgb, a = np.ones((FX, FX, 3), np.float32), np.zeros((FX, FX), np.float32)
+    """Everything one can see through lies on one sheet: white, and coloured by the corners it hangs on."""
+    rgb, a = np.ones((FX // 4, FX, 3), np.float32), np.zeros((FX // 4, FX), np.float32)
 
     def field(name):
         x0, y0, x1, y1 = PLACES[name]
@@ -1307,49 +1657,7 @@ def paint_effects():
     where, u, v = field("mist")
     a[where] = np.exp(-(((u - 0.5 - 0.12 * np.sin(v * 7)) / 0.13) ** 2)) * np.sin(np.pi * v) ** 1.5
 
-    # in front, out of focus: leaves on the left, on the right a stand with a flask in which something glows
-    s = Sheet(512, 768, (0, 0, 0))
-    cover = np.zeros((768, 512), np.float32)
-    rng = random.Random(12)
-    for n in range(13):
-        x, y, way, long = rng.uniform(-40, 170), 800, rng.uniform(-0.35, 0.55), rng.uniform(300, 640)
-        line = []
-        for i in range(9):
-            t = i / 8
-            line.append((x + way * long * t**1.5 * 0.9, y - long * (t - 0.22 * t**3)))
-        for k, (p, q) in enumerate(zip(line, line[1:])):
-            w = 6 + 64 * math.sin(math.pi * min(1, (k + 0.6) / 8.2)) ** 0.9
-            c = s.cover([[p, q]], w)
-            light = 0.35 + 0.65 * k / 8 * rng.uniform(0.6, 1.0)
-            s.ink(c, (0.020 * light, 0.110 * light, 0.085 * light))
-            cover = np.maximum(cover, c)
-            s.ink(s.cover([[(p[0] + w * 0.36, p[1]), (q[0] + w * 0.36, q[1])]], 7) * 0.7 * light, (0.10, 0.42, 0.36))
-    here = PLACES["left"]
-    rgb[here[1] : here[3], here[0] : here[2]] = soft(s.a, 7) / np.maximum(soft(cover[..., None], 7), 0.02)
-    fade = np.clip((768 - np.arange(768)) / 160, 0, 1)[:, None]
-    a[here[1] : here[3], here[0] : here[2]] = soft(cover[..., None], 7)[..., 0] * np.clip((512 - np.arange(512)) / 60, 0, 1)[None, :] * fade
-    s = Sheet(512, 768, (0, 0, 0))
-    cover = np.zeros((768, 512), np.float32)
-    for lines, w, colour in (
-        ([[(300, 780), (300, 60)]], 26, (0.03, 0.05, 0.055)),
-        ([[(310, 780), (310, 60)]], 5, (0.20, 0.34, 0.33)),
-        ([[(150, 300), (330, 300)]], 20, (0.035, 0.06, 0.06)),
-        ([[(150, 294), (330, 294)]], 4, (0.22, 0.38, 0.36)),
-        ([[(200, 230), (200, 330)]], 54, (0.05, 0.10, 0.10)),
-        ([[(200, 440), (200, 446)]], 190, (0.10, 0.060, 0.030)),
-        ([[(200, 480), (200, 484)]], 120, (0.75, 0.24, 0.035)),
-        ([[(196, 490), (208, 480)]], 50, (1.0, 0.55, 0.16)),
-        ([[(130, 400), (150, 372), (178, 358)]], 7, (0.45, 0.70, 0.66)),
-        ([[(120, 620), (420, 620)]], 30, (0.03, 0.05, 0.05)),
-        ([[(120, 610), (420, 610)]], 5, (0.20, 0.34, 0.33)),
-    ):
-        c = s.cover(lines, w)
-        s.ink(c, colour)
-        cover = np.maximum(cover, c)
-    here = PLACES["right"]
-    rgb[here[1] : here[3], here[0] : here[2]] = soft(s.a, 7) / np.maximum(soft(cover[..., None], 7), 0.02)
-    a[here[1] : here[3], here[0] : here[2]] = soft(cover[..., None], 7)[..., 0] * fade * np.clip(np.arange(768) / 90, 0, 1)[:, None]
-    i = bpy.data.images.new("effects", FX, FX, alpha=True)
+    i = bpy.data.images.new("effects", FX, FX // 4, alpha=True)
     i.alpha_mode = "STRAIGHT"
     i.pixels.foreach_set(np.concatenate([np.clip(rgb, 0, 1), np.clip(a, 0, 1)[..., None]], 2)[::-1].astype(np.float32).ravel())
     i.file_format = "PNG"
@@ -1390,7 +1698,7 @@ class Veil:
         colours = [colours] * len(corners) if not isinstance(colours, list) else colours
         start = len(self.points)
         self.points += [tuple(place @ Vector(c) if place else c) for c in corners]
-        self.faces.append((range(start, start + len(corners)), [((x0 + (x1 - x0) * u) / FX, 1 - (y1 + (y0 - y1) * v) / FX) for u, v in uvs], colours))
+        self.faces.append((range(start, start + len(corners)), [((x0 + (x1 - x0) * u) / FX, 1 - (y1 + (y0 - y1) * v) / (FX // 4)) for u, v in uvs], colours))
 
     def card(self, wide, high, place, colour, mean="halo"):
         self.face([(-wide / 2, 0, -high / 2), (wide / 2, 0, -high / 2), (wide / 2, 0, high / 2), (-wide / 2, 0, high / 2)], [(0, 0), (1, 0), (1, 1), (0, 1)], colour, place, mean)
@@ -1420,9 +1728,6 @@ class Veil:
         return o
 
 
-TEAL, AMBER = (0.30, 1.0, 0.88), (1.0, 0.36, 0.06)
-
-
 def glass(v, place, r, z0, z1, colour, n=10):
     """The half of a glass that is towards us."""
     a = [math.radians(-172 + 164 * i / n) for i in range(n + 1)]
@@ -1435,165 +1740,108 @@ def glass(v, place, r, z0, z1, colour, n=10):
 
 def effects():
     effects_material()
-    # glasses
+    tints = {"green": (0.78, 1.0, 0.80, 1.0), "violet": (0.90, 0.80, 1.0, 1.0), "honey": (1.0, 0.86, 0.62, 1.0)}
+    glows = {"green": (0.25, 1.0, 0.35), "violet": (0.50, 0.24, 1.0), "honey": (1.0, 0.45, 0.10)}
+
+    def towards_us(x, y):
+        return math.degrees(math.atan2(EYE.x - x, y - EYE.y))
+
     for name, ((x, y), r, z0, z1, liquid) in TANKS.items():
         v = Veil(f"glass_{name}")
-        glass(v, at(x, y, 0, math.degrees(math.atan2(EYE.x - x, y - EYE.y))), r, z0, z1, (0.72, 1.0, 0.94, 1.0) if liquid == "liquid" else (1.0, 0.86, 0.60, 1.0), 14)
+        glass(v, at(x, y, 0, towards_us(x, y)), r, z0, z1, tints[liquid], 14)
+        # light that hangs in the air before it
+        v.card(r * 4.2, (z1 - z0) * 1.5, at(x, y - r - 0.04, (z0 + z1) / 2, towards_us(x, y)), (*glows[liquid], 0.09))
         v.done()
-    v = Veil("glass_jars")
-    for place, r, h in jars:
-        x, y = place.translation.xy
-        glass(v, Matrix.Translation(place.translation) @ Matrix.Rotation(math.atan2(EYE.x - x, y - EYE.y), 4, "Z"), r, 0.004, h, (1.0, 0.88, 0.72, 0.85), 8)
-        v.card(r * 4.4, h * 1.7, Matrix.Translation(place.translation + Vector((0, 0.0, h * 0.42))), (1.0, 0.30, 0.04, 0.34))
+    v = Veil("glass_small")
+    for place, r, h, neck in flasks:
+        p = place.translation
+        turn = at(p.x, p.y, p.z, towards_us(p.x, p.y))
+        for z0, z1, a, b in ((0.0, 0.5 * h, 1.0, 1.0), (0.5 * h, 0.66 * h, 1.0, neck), (0.66 * h, h, neck, neck)):
+            for i in range(6):
+                q = [math.radians(-172 + 164 * k / 6) for k in (i, i + 1)]
+                u = [0.5 + 0.5 * math.cos(k) for k in q]
+                v.face([(r * a * math.cos(q[0]), r * a * math.sin(q[0]), z0), (r * a * math.cos(q[1]), r * a * math.sin(q[1]), z0), (r * b * math.cos(q[1]), r * b * math.sin(q[1]), z1), (r * b * math.cos(q[0]), r * b * math.sin(q[0]), z1)], [(u[0], 0), (u[1], 0), (u[1], 1), (u[0], 1)], (0.86, 0.96, 1.0, 0.9), turn, "glass")
+    for place, r, z0, z1 in jars:
+        p = place.translation
+        glass(v, at(p.x, p.y, p.z, towards_us(p.x, p.y)), r, z0, z1, (0.86, 1.0, 0.88, 1.0), 8)
+        v.card(r * 3.6, 0.34, at(p.x, p.y - r - 0.01, p.z + 0.12), (0.25, 1.0, 0.35, 0.22))
     v.done()
-    # each shelf swells and fades a little, as if it breathed
-    for n, z in enumerate((1.14, 1.48, 1.82, 2.16)):
-        p = moves(f"breath_{n}", LEFT(LEFT.long - 0.50, 0.24, z + 0.07).translation)
-        v = Veil(p, p)
-        v.card(0.90, 0.36, Matrix(), (1.0, 0.30, 0.04, 0.17))
-        v.done()
-    # light that hangs in the air: before the ring lamp, the tanks, the desk lamp, the plants
     v = Veil("halos")
-    v.card(0.60, 0.60, Matrix.Translation(RING + Vector((0, -0.10, 0))), (1.0, 0.92, 0.78, 0.20))
-    for name in ("wing", "shell"):
-        (x, y), r, z0, z1, _ = TANKS[name]
-        v.card(0.95, 0.75, at(x, y - r - 0.03, z0 + 0.08), (0.25, 1.0, 0.85, 0.16))
-    v.card(0.60, 0.60, RIGHT(0.26, 0.46, 1.36), (1.0, 0.55, 0.20, 0.30))
-    v.card(0.60, 0.40, at(HOLO.x, HOLO.y - 0.16, HOLO.z - 0.16), (0.50, 0.24, 1.0, 0.24))
+    for x in (0.55, 2.05, 3.3):
+        v.card(1.1, 1.4, at(x, BACK - 0.42, 3.55), (1.0, 0.45, 0.10, 0.34))
+    x, y, _ = seen_at(0.50, 0.40, 13.6)
+    v.card(2.6, 2.6, at(x, y - 1.3, 2.1), (0.42, 0.46, 1.0, 0.30))
+    m = seen_at(0.575, 0.290, 6.35)
+    v.card(0.80, 0.62, at(*m), (0.20, 0.80, 1.0, 0.20))
     v.done()
-    # the egg round the young one
-    v = Veil("egg", "float_egg")
-    n, m = 14, 8
-    for j in range(m):
-        for i in range(n):
-            corner = []
-            for a, b in ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)):
-                th, ph = 2 * math.pi * a / n, math.pi * b / m
-                corner.append(Vector((0.088 * math.sin(ph) * math.cos(th), 0.088 * math.sin(ph) * math.sin(th), -0.124 * math.cos(ph) * (1.0 + 0.10 * math.cos(ph)))))
-            if sum(c.y for c in corner) <= 1e-6:  # (only what is towards us)
-                tints = [(1.0, 0.50 - 0.18 * (abs(c.x) / 0.088) ** 2, 0.14, 0.26 + 0.55 * (abs(c.x) / 0.088) ** 3 + 0.25 * max(0, -c.z / 0.124) ** 2) for c in corner]
-                v.face(corner, [(0, 0)] * 4, tints)
+    # the evening that falls in through the gate, and the day through the roof
+    v = Veil("shafts")
+    for x, wide, aside, thick in ((-3.0, 1.5, 0.9, 0.20), (-1.9, 1.7, 1.2, 0.24), (-0.9, 1.1, 1.3, 0.18)):
+        a, b = Vector((x, 9.2, 3.6)), Vector((x + aside, 4.4, 0.4))
+        v.face([(b.x - wide * 0.9, b.y, b.z), (b.x + wide * 0.9, b.y, b.z), (a.x + wide / 2, a.y, a.z), (a.x - wide / 2, a.y, a.z)], [(0, 0), (1, 0), (1, 1), (0, 1)], (0.70, 0.36, 1.0, thick), None, "mist")
+    for x, y, wide, thick in ((0.25, 5.9, 1.7, 0.16), (1.6, 5.9, 1.7, 0.18), (1.6, 2.9, 1.5, 0.13)):
+        v.face([(x - wide * 0.8, y - 0.9, 0.6), (x + wide * 0.8, y - 0.9, 0.6), (x + wide / 2, y, HIGH), (x - wide / 2, y, HIGH)], [(0, 0), (1, 0), (1, 1), (0, 1)], (0.60, 0.80, 1.0, thick), None, "mist")
     v.done()
     bubbles()
-    hologram()
-    # the light by which the scanner sees: thin sheets from its eye to the table, and the line where they end
-    v = Veil("scanner_light", "scanner")
-    eye, low, d = Vector((0, 0.455, GATE)), 0.006, 0.46
-    for lean, thick in ((-0.16, 0.30), (0.0, 0.22), (0.16, 0.30)):  # (one is seen on edge, the others from the side)
-        a, b = Vector((lean * 0.55, d, low)), Vector((lean, -d, low))
-        v.face([tuple(b), tuple(a), tuple(eye + Vector((0, 0, -0.03))), tuple(eye + Vector((0, 0, 0.03)))], [(0, 0), (1, 0), (1, 1), (0, 1)], (*TEAL, thick), None, "sheet")
-        v.face([(a.x - 0.007, a.y, low), (b.x - 0.007, b.y, low), (b.x + 0.007, b.y, low), (a.x + 0.007, a.y, low)], [(0, 0)] * 4, (0.70, 1.0, 0.96, 0.70 if lean else 0.95))
-    v.face([(-0.34, -d * 1.2, low - 0.002), (0.34, -d * 1.2, low - 0.002), (0.34, d * 1.2, low - 0.002), (-0.34, d * 1.2, low - 0.002)], [(0, 0), (1, 0), (1, 1), (0, 1)], (*TEAL, 0.50), None, "halo")
-    v.card(0.34, 0.34, at(0, 0.44, GATE), (*TEAL, 0.60))
+    # the light with which the arm cuts: fine, and it goes as deep as whatever lies there lets it
+    v = Veil("arm_light", "arm")
+    t = ARM[3] - ARM[0]
+    for wide, thick, colour in ((0.007, 1.0, (0.92, 1.0, 1.0)), (0.034, 0.34, (0.35, 0.90, 1.0))):
+        for k in (0, 90):
+            q = Matrix.Translation(t) @ Matrix.Rotation(math.radians(k), 4, "Z")
+            v.face([(-wide / 2, 0, -0.90), (wide / 2, 0, -0.90), (wide / 2, 0, 0), (-wide / 2, 0, 0)], [(0, 0)] * 4, [(*colour, thick * 0.9)] * 2 + [(*colour, thick * 0.6)] * 2, q)
+    v.card(0.22, 0.22, Matrix.Translation(t + Vector((0, -0.03, 0))), (0.45, 0.95, 1.0, 0.80))
     v.done()
-    # the shade of whatever lies on the table: it is lit from below, but not there
+    # the shade of whatever lies on the table
     v = Veil("shade")
     lie = ON_TABLE @ Matrix.Rotation(math.radians(90), 4, "Z") @ Matrix.Rotation(math.radians(-90), 4, "X")
-    v.card(1.42, 0.92, lie, (0.0, 0.045, 0.055, 0.85))
-    v.card(1.15, 0.58, lie @ Matrix.Translation((0, -0.001, 0)), (0.0, 0.016, 0.022, 0.95))
+    v.card(1.30, 0.74, lie, (0.030, 0.020, 0.030, 0.90))
+    v.card(1.05, 0.50, lie @ Matrix.Translation((0, -0.001, 0)), (0.015, 0.008, 0.012, 0.95))
     v.done()
-    # steam over the tea
+    # steam: over the tea, from the pipes, over the floor
     for n in range(2):
-        p = moves(f"steam_{n}", (0.27 + 0.006 * n, LEDGE.y, LEDGE.z + 0.12))
+        p = moves(f"steam_{n}", (LEDGE.x + 0.72 + 0.006 * n, LEDGE.y, LEDGE.z + 0.12))
         v = Veil(p, p)
         v.card(0.085, 0.22, at(0, 0, 0.11), (0.85, 0.95, 0.95, 0.20), "mist")
         v.done()
-    # what walks along the way on the screen
-    p = moves("walker", (0, 0, 0))
-    v = Veil(p, p)
-    v.card(0.085, 0.085, Matrix.Rotation(math.radians(RIGHT.turn), 4, "Z"), (1.0, 0.72, 0.30, 1.0))
-    v.card(0.030, 0.030, Matrix.Rotation(math.radians(RIGHT.turn), 4, "Z") @ at(0, -0.002, 0), (1.0, 0.95, 0.80, 1.0))
-    v.done()
-    # outside: fog that moves, and now and then one of those that look for a new place
-    for n, (y, z, wide, high, thick) in enumerate(((3.6, 1.25, 2.8, 0.70, 0.22), (5.2, 1.45, 4.0, 0.9, 0.26))):
-        p = moves(f"fog_{n}", (0, y, z))
+    for n, (x, y, z, wide, high, thick) in enumerate(((-0.9, 6.4, 0.9, 3.4, 1.5, 0.17), (1.5, 7.6, 1.1, 3.0, 1.7, 0.16), (-2.6, 1.6, 0.45, 2.6, 0.9, 0.14))):
+        p = moves(f"fog_{n}", (x, y, z))
         v = Veil(p, p)
-        v.card(wide, high, at(0.35, 0, 0), (0.30, 0.74, 0.60, thick))
-        v.card(wide * 0.8, high * 0.7, at(-0.5, -0.02, -0.10), (0.34, 0.80, 0.64, thick))
+        v.card(wide, high, Matrix(), (0.62, 0.56, 0.86, thick))
+        v.card(wide * 0.7, high * 0.7, at(0.4, -0.05, 0.25), (0.62, 0.66, 0.90, thick))
         v.done()
-    for n, size in enumerate((0.16, 0.10)):
-        p = moves(f"drifter_{n}", (1.2, 4.9 + n * 0.9, 1.9))
+    # sparks of ember that drift in from outside
+    for n in range(6):
+        p = moves(f"spark_{n}", (-1.5, 8, 2))
         v = Veil(p, p)
-        v.card(size * 1.9, size * 1.9, Matrix(), (1.0, 0.34, 0.06, 0.42))
-        v.card(size * 0.62, size * 0.70, at(0, -0.01, 0), (1.0, 0.62, 0.22, 1.0))
-        for k in (-1, 0, 1):
-            v.face([(k * size * 0.10 - 0.003, 0, -size * 0.12), (k * size * 0.10 + 0.003, 0, -size * 0.12), (k * size * 0.17, 0, -size * (0.75 - 0.15 * abs(k)))], [(0, 0)] * 3, [(1.0, 0.36, 0.08, 0.7), (1.0, 0.36, 0.08, 0.7), (1.0, 0.36, 0.08, 0.0)])
+        for k in range(4):
+            s = chance.uniform(0.020, 0.045)
+            q = at(chance.uniform(-0.7, 0.7), chance.uniform(-0.3, 0.3), chance.uniform(-0.6, 0.6))
+            v.card(s * 3.4, s * 3.4, q, (1.0, 0.32, 0.05, 0.55))
+            v.card(s, s, q @ at(0, -0.01, 0), (1.0, 0.75, 0.35, 1.0))
         v.done()
-    # moonlight that falls in through the window
-    v = Veil("moonlight")
-    for x, wide, aside, thick in ((-0.24, 0.62, -0.50, 0.30), (0.08, 0.50, -0.28, 0.24), (0.32, 0.42, -0.10, 0.18)):
-        a, b = Vector((x, 2.58, 2.75)), Vector((x + aside, 0.60, 0.20))
-        v.face([(b.x - wide * 0.9, b.y, b.z), (b.x + wide * 0.9, b.y, b.z), (a.x + wide / 2, a.y, a.z), (a.x - wide / 2, a.y, a.z)], [(0, 0), (1, 0), (1, 1), (0, 1)], (0.74, 0.55, 1.0, thick), None, "mist")
-    v.done()
-    # a few of the panes are coloured
-    v = Veil("panes")
-    r = OPEN * 2 / 3 / math.sqrt(3)
-    for col, row, tint in ((-1, 0, (0.10, 0.80, 0.70)), (1, 0, (1.0, 0.45, 0.10)), (0, -1, (0.95, 0.30, 0.45)), (0, 2, (0.10, 0.80, 0.70))):
-        c = Vector(((col + 0.5 * (row % 2)) * r * math.sqrt(3), 1.98 + row * r * 1.5))
-        ring = [c + r * Vector((math.cos(math.radians(30 + 60 * k)), math.sin(math.radians(30 + 60 * k)))) for k in range(6)]
-        ring = [(max(-OPEN, min(OPEN, p.x)), 2.875, min(p.y, SHOULDER + (OPEN - abs(p.x)) * math.tan(math.radians(30)))) for p in ring]
-        v.face(ring, [(0, 0)] * 6, (*tint, 0.26))
-    v.done()
-    # in front of everything, out of focus
-    v = Veil("front")
-    v.card(0.30, 0.45, at(EYE.x - 0.205, -5.15, 1.475), (1, 1, 1, 1), "left")
-    v.card(0.28, 0.42, at(EYE.x + 0.33, -5.15, 1.44), (1, 1, 1, 1), "right")
-    v.done()
+    # it still runs from the table, a drop now and then
+    for n, x in enumerate((-0.42, 0.40)):
+        p = moves(f"drop_{n}", DECK @ Vector((x, -0.53, -0.03)))
+        v = Veil(p, p)
+        v.card(0.055, 0.055, Matrix(), (1.0, 0.40, 0.05, 0.55))
+        v.card(0.018, 0.030, at(0, -0.004, 0), (1.0, 0.75, 0.28, 1.0))
+        v.done()
 
 
 def bubbles():
-    for name, count in (("wing", 4), ("shell", 4), ("egg", 2)):
-        (x, y), r, z0, z1, _ = TANKS[name]
+    for name, count in BUBBLES.items():
+        (x, y), r, z0, z1, liquid = TANKS[name]
         for n in range(count):
             p = moves(f"bubbles_{name}_{n}", (x, y, z0))
             v = Veil(p, p)
-            for k in range(5 if name != "egg" else 3):
-                size = chance.uniform(0.010, 0.026) * (1 if name != "egg" else 0.42)
-                v.card(size, size, at(chance.uniform(-0.62, 0.62) * r, chance.uniform(-0.7, -0.3) * r, chance.uniform(0, 0.16) * r / 0.2), (0.80, 1.0, 0.95, 0.80) if name != "egg" else (1.0, 0.85, 0.55, 0.8), "bubble")
+            for k in range(5):
+                size = chance.uniform(0.016, 0.044) * r / 0.3
+                v.card(size, size, at(chance.uniform(-0.62, 0.62) * r, chance.uniform(-0.7, -0.3) * r, chance.uniform(0, 0.16) * r / 0.2), {"green": (0.80, 1.0, 0.80, 0.85), "violet": (0.90, 0.75, 1.0, 0.85), "honey": (1.0, 0.85, 0.55, 0.85)}[liquid], "bubble")
             v.done()
 
 
-def hologram():
-    """A crawler in slices, as the scanner has seen it, with the bones that carry it and the ember by its nerves."""
-    x, y, z = HOLO
-    mesh, rods = creature("crawler")
-    p = moves("hologram", (x, y, z + 0.31))
-    v = Veil(p, p)
-    k = 0.68
-    middle = Vector((0, 0.02, 0.18))
-
-    def here(q):
-        return (Vector(q) - middle) * k
-
-    for f in mesh.polygons:
-        v.face([here(mesh.vertices[i].co) for i in f.vertices], [(0, 0)] * len(f.vertices), (*TEAL, 0.055))
-    for n in range(13):
-        bm = bmesh.new()
-        bm.from_mesh(mesh)
-        at_y = -0.34 + 0.72 * n / 12
-        cut = bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, at_y, 0), plane_no=(0, 1, 0))["geom_cut"]
-        for e in cut:
-            if isinstance(e, bmesh.types.BMEdge) and e.calc_length() > 0.004:
-                v.tube(here(e.verts[0].co), here(e.verts[1].co), 0.0012, (*TEAL, 0.50), 3)
-        bm.free()
-    for name, a, b in rods:
-        a, b = here(a), here(b)
-        long = (b - a).length
-        thick = min(0.010, long * 0.10) * (1.5 if name in ("chest", "belly", "head") else 1)
-        for t0, t1, r in ((0.02, 0.14, 1.5), (0.14, 0.86, 0.8), (0.86, 0.98, 1.4)):
-            v.tube(a.lerp(b, t0), a.lerp(b, t1), thick * r * 0.8, (0.70, 1.0, 0.95, 0.85), 5)
-    for q, size in (((0, 0.20, 0.20), 0.11), ((0, 0.05, 0.20), 0.14), ((0, -0.12, 0.21), 0.125)):
-        for turn in (0, 60, 120):
-            v.card(size, size, Matrix.Translation(here(q)) @ Matrix.Rotation(math.radians(turn), 4, "Z"), (1.0, 0.42, 0.08, 0.75))
-    v.done()
-    v = Veil("hologram_light")
-    n = 10
-    for i in range(n):
-        a, b = 2 * math.pi * i / n, 2 * math.pi * (i + 1) / n
-        lo, hi = 0.10, 0.26
-        v.face([(x + lo * math.cos(a), y + lo * math.sin(a), z + 0.03), (x + lo * math.cos(b), y + lo * math.sin(b), z + 0.03), (x + hi * math.cos(b), y + hi * math.sin(b), z + 0.52), (x + hi * math.cos(a), y + hi * math.sin(a), z + 0.52)], [(0.5, 0), (0.5, 0), (0.5, 1), (0.5, 1)], (*TEAL, 0.17), None, "cone")
-    v.card(0.60, 0.42, at(x, y - 0.02, z + 0.10), (*TEAL, 0.24))
-    v.done()
+BUBBLES = {"geode": 4, "siphon": 3, "young": 3, "spore": 3}
 
 
 # ── how it moves ──
@@ -1645,39 +1893,42 @@ def rises(name, start, up, begin, long, sway=0.0):
     track(name, "scale", [(f, (s, s, s)) for f, s in sorted(size.items())], True)
 
 
-def animate(screen_at):
+def animate():
     turn = 2 * math.pi
-    y, z = TABLE.y, TABLE.z
-    track("scanner", "location", [(0, (-0.95, y, z)), (50, (-0.95, y, z)), (235, (0.95, y, z)), (285, (0.95, y, z)), (465, (-0.95, y, z)), (LOOP, (-0.95, y, z))])
-    spin = [(LOOP * i // 8, Quaternion((0, 0, 1), turn * i / 8)) for i in range(9)]
-    track("hologram", "rotation_quaternion", spin, True)
-    for name, rounds, angle, bob in (("float_wing", 1, 0.20, 0.018), ("float_shell", 1, 0.26, 0.020), ("float_egg", 2, 0.18, 0.004)):
+
+    def sway(name, rounds, *swings):
+        """Swings of an angle about an axis, each at its own time; all of them come back at the end."""
+        steps = 12 * rounds
+        keys = []
+        for i in range(steps + 1):
+            q = Quaternion()
+            for axis, angle, late in swings:
+                q = Quaternion(axis, math.radians(angle) * math.sin(turn * i * rounds / steps + late)) @ q
+            keys.append((LOOP * i // steps, q))
+        track(name, "rotation_quaternion", keys)
+
+    sway("alpha", 2, ((0, 0, 1), 2.6, 0.0), ((1, 0, 0), 0.7, 1.0), ((0, 1, 0), 0.5, 2.0))
+    sway("arm_0", 3, ((0, 0, 1), 5.0, 0.4), ((0, 1, 0), 0.8, 1.0))
+    sway("arm_1", 2, ((0, 0, 1), 6.0, 2.4), ((0, 1, 0), 0.7, 0.0))
+    sway("small", 3, ((0, 0, 1), 7.0, 1.4), ((1, 0, 0), 0.8, 0.5))
+    track("arm", "rotation_quaternion", [(f, Quaternion((0, 0, 1), math.radians(a))) for f, a in ((0, -9), (40, -9), (110, 4), (150, 4), (215, 14), (280, 14), (345, 0), (375, 0), (445, -9), (LOOP, -9))])
+    for name, rounds, angle, bob in (("geode", 1, 0.24, 0.030), ("siphon", 1, 0.26, 0.030), ("young", 2, 0.22, 0.014), ("spore", 1, 0.25, 0.03), ("shard", 1, 0.25, 0.03)):
+        name = f"float_{name}"
         home, steps = moving[name].location.copy(), 12 * rounds
         track(name, "location", [(LOOP * i // steps, home + Vector((0, 0, bob * math.sin(turn * i * rounds / steps)))) for i in range(steps + 1)])
         track(name, "rotation_quaternion", [(LOOP * i // steps, Quaternion((0, 0, 1), angle * math.sin(turn * i * rounds / steps + 0.9)) @ Quaternion((0, 1, 0), 0.05 * math.sin(turn * i * rounds / steps))) for i in range(steps + 1)])
-    for n in range(4):
-        beats = 4  # in twenty seconds: slow, like somebody asleep
-        track(f"breath_{n}", "scale", [(LOOP * i // (beats * 2), (k := 1.0 + (0.16 if (i + n) % 2 else -0.14), k, k)) for i in range(beats * 2 + 1)])
-    for name, count, long in (("wing", 4, 210), ("shell", 4, 240), ("egg", 2, 200)):
+    for name, count in BUBBLES.items():
         (x, yy), r, z0, z1, _ = TANKS[name]
         for n in range(count):
-            rises(f"bubbles_{name}_{n}", (x, yy, z0 + 0.01), z1 - z0 - 0.05 - 0.16 * r / 0.2, LOOP * n // count + 17, long - 12 * n, 0.05 * r)
+            rises(f"bubbles_{name}_{n}", (x, yy, z0 + 0.01), z1 - z0 - 0.05 - 0.16 * r / 0.2, LOOP * n // count + 17, 230 - 12 * n, 0.05 * r)
     for n in range(2):
         rises(f"steam_{n}", moving[f"steam_{n}"].location.copy(), 0.07, 40 + n * LOOP // 2, 220, 0.006)
-    points = way(0)
-    keys, steps = [], len(points) - 1
-    for i, (px, py) in enumerate(points):
-        keys.append((60 + round(360 * i / steps), screen_at @ Vector(((px / 1024 - 0.5) * SCREEN[0], -0.012, (0.5 - py / 768) * SCREEN[1]))))
-    track("walker", "location", [(0, keys[0][1]), *keys, (LOOP - 1, keys[-1][1]), (LOOP, keys[0][1])], True)
-    small = (0.001,) * 3
-    track("walker", "scale", [(0, small), (55, small), (75, (1, 1, 1)), (420, (1, 1, 1)), (445, small), (LOOP, small)], True)
-    for n, wide in enumerate((0.16, -0.24)):
+        rises(f"drop_{n}", moving[f"drop_{n}"].location.copy(), -0.55, 90 + 210 * n, 26)
+    for n, wide in enumerate((0.35, -0.30, 0.25)):
         home = moving[f"fog_{n}"].location.copy()
-        track(f"fog_{n}", "location", [(LOOP * i // 8, home + Vector((wide * math.sin(turn * i / 8), 0, 0.03 * math.cos(turn * i / 8)))) for i in range(9)])
-    for n, (begin, long, side) in enumerate(((20, 440, 1), (150, 300, -1))):
-        home = moving[f"drifter_{n}"].location.copy()
-        keys = [(begin + long * i // 10, Vector((side * (1.25 - 0.25 * i), home.y, home.z + 0.10 * math.sin(i * 1.3 + n) + 0.02 * i))) for i in range(11)]
-        track(f"drifter_{n}", "location", [(0, keys[0][1]), *keys, (LOOP - 1, keys[-1][1]), (LOOP, keys[0][1])], True)
+        track(f"fog_{n}", "location", [(LOOP * i // 8, home + Vector((wide * math.sin(turn * i / 8), 0, 0.05 * math.cos(turn * i / 8)))) for i in range(9)])
+    for n in range(6):
+        rises(f"spark_{n}", (-3.2 + 0.55 * n, 7.6 - 0.5 * (n % 3), 0.7 + 0.2 * (n % 2)), 1.9, n * LOOP // 6, 380, 0.22)
     # one animation of all of them
     for name, o in moving.items():
         action = o.animation_data.action
@@ -1699,8 +1950,9 @@ SIGHT = 2856 / 2 / math.tan(math.radians(22.5))  # points of a phone for one met
 
 # how much there is to see in what is made of it: what is smooth or foggy can do with few points
 DETAIL = {
-    "far": 0.36, "marsh": 0.40, "liquid": 0.16, "honey": 0.25, "floor": 0.40, "wall": 0.42, "panel": 0.45, "top": 0.55, "dark": 0.55, "rubber": 0.4, "slab": 0.85, "screen": 1.25,
-    "label": 1.7, "notes": 1.5, "ember": 1.0, "brass": 0.9, "navy": 0.5, "paint": 0.7, "enamel": 1.0, "cream": 0.8, "leaf": 0.8, "wood": 0.75, "steel": 0.65, "strip": 0.3, "lamp": 0.3, "violet": 0.2, "amber": 0.3,
+    "outside": 0.55, "green": 0.16, "violet": 0.16, "honey": 0.16, "flask": 0.4, "floor": 0.30, "wall": 0.50, "panel": 0.55, "top": 0.45, "dark": 0.45, "rubber": 0.35, "slab": 0.85, "screen": 1.25,
+    "label": 1.7, "notes": 1.4, "ember": 1.0, "brass": 0.9, "navy": 0.5, "paint": 0.6, "yellow": 0.6, "enamel": 1.0, "cream": 0.8, "wood": 0.75, "steel": 0.65, "iron": 0.5, "strip": 0.25, "lampy": 0.25,
+    "amber": 0.25, "sky": 0.15, "baked": 0.95, "flesh": 0.7, "horn": 0.7, "mane": 0.5, "rope": 0.5,
 }
 
 
@@ -1762,6 +2014,26 @@ def cull(o, others):
     bm.to_mesh(o.data)
     bm.free()
     whole.free()
+
+
+def trim(o):
+    """Takes away the back of what moves only a little, and says how fine the rest should be."""
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    fine = bm.faces.layers.float.new("fine")
+    detail = [next((k for name, k in DETAIL.items() if m.name.startswith(name)), 0.6) for m in o.data.materials]
+    world, gone = o.matrix_world, []
+    for f in bm.faces:
+        p, normal = world @ f.calc_center_median(), world.to_3x3() @ f.normal
+        if max(normal.dot((eye - p).normalized()) for eye in (EYE, NEAR)) < -0.36:
+            gone.append(f)
+        else:
+            f[fine] = max(25.0, seen(EYE, DOWN, p, (EYE - p).normalized()), 0.6 * seen(NEAR, NEAR_DOWN, p, (NEAR - p).normalized())) * detail[f.material_index] * 0.8
+    n = len(bm.faces)
+    bmesh.ops.delete(bm, geom=gone, context="FACES")
+    print(f"{o.name}: {len(gone)} of {n} faces are never seen")
+    bm.to_mesh(o.data)
+    bm.free()
 
 
 def islands(bm, uv):
@@ -1979,9 +2251,9 @@ SAMPLES = 400
 # ── into the game ──
 
 LAMPS = [  # where the game puts its lights: colour and watts
-    (Vector((-0.25, -5.20, 2.35)), (1.0, 0.90, 0.78), 75),
-    (Vector((-0.55, -1.75, 2.15)), (0.90, 1.0, 0.94), 115),
-    (Vector((1.35, -2.90, 1.85)), (0.55, 0.38, 1.0), 45),
+    (Vector((-0.25, -5.20, 2.25)), (1.0, 0.86, 0.72), 72),
+    (Vector((-0.55, -1.45, 2.25)), (1.0, 0.92, 0.82), 120),
+    (Vector((1.30, -2.85, 1.95)), (0.36, 1.0, 0.46), 44),
 ]
 
 
@@ -2008,7 +2280,7 @@ def points():
 
 def finish():
     """Joins, bakes and exports."""
-    m = build()
+    build()
     effects()
     solid = [o for o in bpy.data.objects if o.type == "MESH" and "veil" not in o]
     veils = [o for o in bpy.data.objects if o.type == "MESH" and "veil" in o]
@@ -2019,16 +2291,17 @@ def finish():
             if layer.name != "UVMap":
                 o.data.uv_layers.remove(layer)
         for a in list(o.data.color_attributes):
-            o.data.color_attributes.remove(a)
+            if a.name != "colour":  # (of what alphas wear)
+                o.data.color_attributes.remove(a)
     parts = {}
     for o in solid:
         parts.setdefault(o["part"], []).append(o)
     still = joined(parts.pop(""), "room_0")
     others = [joined(group, f"{name}_solid") for name, group in parts.items()]
-    for o in others:
-        o["fine"] = SIGHT / (o.matrix_world.translation - EYE).length * (0.85 if o["part"] != "float_shell" else 0.5)
     print("built:", triangles([still, *others]), "triangles, and", triangles(veils), "of what one can see through")
     cull(still, others)
+    for o in others:
+        trim(o)
     for o in veils:
         o.hide_render = True
     sheets = bake_room([still, *others], 96 if wanted("draft") else SAMPLES)
@@ -2038,14 +2311,14 @@ def finish():
         o.data.materials.clear()
         o.data.materials.append(made[1] if o.name == "room_1" else made[0])
         o.data.uv_layers.remove(o.data.uv_layers["UVMap"])
-        for name in ("fine", "sheet"):
+        for name in ("fine", "sheet", "colour"):
             if name in o.data.attributes:
                 o.data.attributes.remove(o.data.attributes[name])
     for o in veils:
         o.hide_render = False
     for o in [o for o in bpy.data.objects if o.type in ("LIGHT", "CAMERA")]:
         bpy.data.objects.remove(o)
-    animate(m)
+    animate()
     root = pivot("room")
     for o in [o for o in bpy.data.objects if o.parent is None and o != root]:
         o.parent = root
