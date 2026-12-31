@@ -114,6 +114,14 @@ impl Canvas {
         (self.right, self.up)
     }
 
+    /// How thick fire of that size may be there, up to 1: it is thin where somebody stands behind it, so that one sees them.
+    pub fn clear(&self, at: Vec3, size: f32) -> f32 {
+        let to = (self.eye - at).normalize_or_zero();
+        let beside = |c: &Vec3| (*c - at).reject_from_normalized(to).length();
+        let near = self.there.values().map(beside).fold(f32::MAX, f32::min);
+        if to == Vec3::ZERO { 1.0 } else { 0.35 + 0.65 * ((near - 0.08 - 0.5 * size) / 0.30).clamp(0.0, 1.0) }
+    }
+
     /// A face with sharp edges that stands in the field like any other thing: what is before it hides it.
     pub fn face(&mut self, light: bool, corners: [Vec3; 4], colours: [LinearRgba; 4]) {
         self.sheet(light).quad(corners, SOLID, colours);
@@ -377,4 +385,19 @@ pub fn plugin(app: &mut App) {
         .add_systems(Startup, setup)
         .add_systems(PreUpdate, look)
         .add_systems(PostUpdate, show.before(bevy::asset::AssetEventSystems));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fire_is_thin_where_somebody_stands_behind_it() {
+        let mut canvas = Canvas { eye: Vec3::Y * 10.0, ..default() };
+        assert_eq!(canvas.clear(Vec3::Y, 0.2), 1.0, "nobody is there");
+        canvas.there.insert(1, Vec3::ZERO);
+        let thick = |x: f32| canvas.clear(Vec3::new(x, 0.5, 0.0), 0.2);
+        assert_eq!((thick(0.0), thick(2.0)), (0.35, 1.0));
+        assert!(thick(0.0) < thick(0.3) && thick(0.3) < thick(2.0));
+    }
 }

@@ -452,9 +452,11 @@ fn towers(
                     }
                 }
             }
+            // (the great flames in the horns of a wildfire are too solid to burn beside real ones)
+            let still = t.on.is_empty() || t.stats.ending == Some(Ending::Wildfire);
             for e in &parts.fires {
                 if let Ok((mut fire, mut v)) = nodes.get_mut(*e) {
-                    *v = if t.on.is_empty() { Visibility::Hidden } else { Visibility::Inherited };
+                    *v = if still { Visibility::Hidden } else { Visibility::Inherited };
                     fire.scale = Vec3::splat(0.85 + 0.3 * fx.chance());
                 }
             }
@@ -1409,10 +1411,10 @@ fn draw(
             continue;
         }
         let mount = shown.towers.get(&t.id).and_then(|e| views.get(*e).ok());
-        let (muzzles, ahead) = mount.map_or((vec![], Vec3::NEG_Z), |m| (m.mouths(t), m.ahead(t)));
+        let (muzzles, ways, ahead) = mount.map_or((vec![], vec![], Vec3::NEG_Z), |m| (m.mouths(t), m.ways(t), m.ahead(t)));
         let arms = mount.map_or(vec![], |m| m.fired.iter().map(|f| m.muzzles[f.muzzle].number).collect());
         let mut stage =
-            fire::Stage { b: &b, t, at, muzzles, arms, ahead, now, dt, going, canvas: &mut canvas, fx: &mut fx, sounds: &mut sounds };
+            fire::Stage { b: &b, t, at, muzzles, ways, arms, ahead, now, dt, going, canvas: &mut canvas, fx: &mut fx, sounds: &mut sounds };
         match t.kind {
             Tower::Laser => fire::laser::burns(&mut stage, &mut beams),
             Tower::Pulse => fire::pulse::charges(&mut stage),

@@ -97,6 +97,11 @@ impl Mount {
         }
         self.active(t).iter().map(|i| self.muzzles[*i].now.translation).collect()
     }
+
+    /// And which way each of those that it uses now points.
+    pub fn ways(&self, t: &Built) -> Vec<Vec3> {
+        self.active(t).iter().map(|i| *self.muzzles[*i].now.forward()).collect()
+    }
 }
 
 /// How it gets to its goal.
