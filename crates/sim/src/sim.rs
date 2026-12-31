@@ -338,14 +338,14 @@ pub struct Creature {
     burn: f32,
     pub burn_time: f32,
     /// Its fire jumps on to others; dying in it, it blows up, and which tower that is to be thanked for.
-    wild: bool,
+    pub wild: bool,
     keg: Option<u32>,
     poison: f32,
     pub poison_time: f32,
     plague: bool,
     brittle: f32,
     pub brittle_time: f32,
-    pub corroded: f32,
+    corroded: f32,
     pub under: bool,
     /// What a warden's shield still holds back.
     pub shield: f32,

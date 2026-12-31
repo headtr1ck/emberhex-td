@@ -2,12 +2,13 @@
 //! muzzles are and calls these.
 
 use bevy::prelude::*;
-use game3_sim::hex::Pos;
+use game3_sim::hex::{Hex, Pos};
 use game3_sim::kinds::*;
+use game3_sim::map::Map;
 use game3_sim::sim::{Built, Shot, ShotKind, Sim};
 
 use crate::battle::Battle;
-use crate::board::world;
+use crate::board::{height, on_map, world};
 use crate::canvas::Canvas;
 use crate::effects::*;
 use crate::sound::Sounds;
@@ -65,6 +66,11 @@ pub struct Fired<'a> {
 pub fn aim(sim: &Sim, at: Pos) -> Vec3 {
     let up = sim.creatures.iter().find(|c| c.at.distance(at) < 0.12).is_some_and(|c| c.spec().flies);
     world(at, if up { HIGH } else { 0.12 })
+}
+
+/// The ground below or above that place, for what lies on it.
+pub fn floor(map: &Map, at: Vec3) -> Vec3 {
+    at.with_y(height(map.cell(Hex::at(on_map(at)))) + 0.03)
 }
 
 /// A tower fired, and this is heard of it. `hung` says that its shot is one that hung in it.

@@ -404,6 +404,8 @@ fn towers(
         }
         let quick = match t.kind {
             Tower::Pulse if t.stats.ending == Some(Ending::BulletStorm) => 0.6 + 9.0 * view.kick + 22.0 * t.heat,
+            // (three arms are to be seen as three)
+            Tower::Flamer if !t.on.is_empty() && t.stats.ending == Some(Ending::Wildfire) => 3.4,
             Tower::Flamer if !t.on.is_empty() => 7.0,
             Tower::Pulse | Tower::Flak => 0.6 + 14.0 * view.kick,
             Tower::Relay => 0.9,
@@ -1210,7 +1212,7 @@ fn draw(
         let mut stage = fire::Stage { b: &b, t, at, muzzles, now, dt, going, canvas: &mut canvas, fx: &mut fx, sounds: &mut sounds };
         match t.kind {
             Tower::Laser => fire::laser::burns(&mut stage),
-            Tower::Flamer if t.wall.is_some() || !t.on.is_empty() => fire::flamer::burns(&mut stage),
+            Tower::Flamer => fire::flamer::burns(&mut stage),
             Tower::Cryo => fire::cryo::breathes(&mut stage),
             Tower::Relay => fire::relay::feeds(&mut stage),
             _ => {}
