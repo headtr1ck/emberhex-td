@@ -1,0 +1,47 @@
+name: Check
+
+# Lints and tests every change, above all those that Dependabot proposes.
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**.md"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: check-${{ hashFiles('Cargo.lock') }}
+          restore-keys: check-
+      - name: What Bevy needs on Linux
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      # without the game's library, that is only built for a release
+      - name: The Java side and its libraries
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          cd android && ./gradlew --no-daemon assembleRelease
