@@ -718,6 +718,7 @@ fn others(
     mut fx: ResMut<Effects>,
     mut sounds: ResMut<Sounds>,
     time: Res<Time>,
+    mut step: Local<u32>,
 ) {
     let Some(b) = battle else { return };
     let dt = time.delta_secs();
@@ -811,12 +812,13 @@ fn others(
         let up = old + (up - old) * (dt * 4.0).min(1.0);
         let look = Quat::from_rotation_y(yaw(b.way(d.id, d.way))) * Quat::from_rotation_x(-0.18);
         seen.push((d.id, "drone", Transform::from_translation(world(at, up)).with_rotation(look)));
+        // (it says so until the next step, and that may be some pictures later)
         if d.shot
-            && !b.paused
+            && *step != sim.ticks
             && let Some(c) = d.target.and_then(|id| sim.creatures.iter().find(|c| c.id == id))
         {
             let to = world(b.at(c.id, c.at), if c.spec().flies { HIGH } else { 0.15 });
-            fire::drones::fires(&mut fx, d, world(at, up), to);
+            fire::drones::fires(&mut fx, sim, d, seen[seen.len() - 1].2, to);
             sounds.play("drone");
         }
     }
@@ -842,6 +844,7 @@ fn others(
             }
         }
     }
+    *step = sim.ticks;
     shown.others.retain(|id, e| {
         let there = seen.iter().any(|s| s.0 == *id);
         if !there {
@@ -909,7 +912,7 @@ fn events(
             }
             Event::Ray { tower, to } => {
                 let Some((t, from)) = muzzle(tower) else { continue };
-                fire::railgun::fires(&mut fx, t, from, world(to, 0.3));
+                fire::railgun::fires(&mut fx, &b, t, from, world(to, 0.3));
                 play("rail");
             }
             Event::Arc { tower, points } => {
@@ -1121,6 +1124,7 @@ fn draw(
     mut sounds: ResMut<Sounds>,
     progress: Res<Progress>,
     time: Res<Time>,
+    mut beams: Local<fire::laser::Beams>,
 ) {
     let Some(b) = battle else { return };
     let (sim, now, dt) = (&b.sim, time.elapsed_secs(), time.delta_secs());
@@ -1209,11 +1213,19 @@ fn draw(
             .map_or(vec![], |p| p.muzzles(t.level, t.form).filter_map(|m| spots.get(m).ok()).map(|g| g.translation()).collect());
         let mut stage = fire::Stage { b: &b, t, at, muzzles, now, dt, going, canvas: &mut canvas, fx: &mut fx, sounds: &mut sounds };
         match t.kind {
-            Tower::Laser => fire::laser::burns(&mut stage),
+            Tower::Laser => fire::laser::burns(&mut stage, &mut beams),
+            Tower::Railgun => fire::railgun::charges(&mut stage),
+            Tower::Tesla => fire::tesla::charges(&mut stage),
             Tower::Flamer if t.wall.is_some() || !t.on.is_empty() => fire::flamer::burns(&mut stage),
             Tower::Cryo => fire::cryo::breathes(&mut stage),
             Tower::Relay => fire::relay::feeds(&mut stage),
             _ => {}
+        }
+    }
+
+    for d in sim.drones.iter().filter(|_| going) {
+        if let Some(place) = shown.others.get(&d.id).and_then(|e| spots.get(*e).ok()) {
+            fire::drones::readies(&mut canvas, &b, d, &place.compute_transform());
         }
     }
 

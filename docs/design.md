@@ -247,6 +247,10 @@ Each writes a glTF file for the game and pictures to judge it by.
 - **Creatures:** at most about 4,000 triangles, since there can be hundreds. One skin on a skeleton,
   with its animations in the file. The finer detail is baked into textures from a detailed version.
 
+**Railgun, laser, tesla coil and drones** are told apart by shape and rhythm, not by colour alone. The railgun and
+the coil load where one sees it, in time with the rules, and what they leave behind (rings, cracks, crackling)
+fades slowly; the laser is one lasting beam whose colour is its heat; a drone's darts are small, quick and in pairs.
+
 **The dead** are thrown by what killed them, and fall limp. From the moment one
 lies still it is an empty shell, which fades within 45 seconds: it turns grey, then takes the colour
 of the ground, sinks in and breaks up. The next wave sweeps away what is left; after the last wave all

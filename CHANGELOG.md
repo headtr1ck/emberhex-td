@@ -7,6 +7,12 @@ that of its release.
 
 ### New
 
+- **Railgun, laser, tesla coil and drones fire each in a way of their own.** The railgun loads its rails from back
+  to front and then tears the air open. The laser's beam lives: ruby at first, white-gold once it is hot, and it
+  burns a trail into the ground. A charge climbs the coil before lightning strikes again and again. Drones shoot
+  pairs of mint green darts. And every path looks different: Twin Rails wind two strands round each other, Breaker
+  cracks the air like glass, Prism splits into three colours, Focus narrows to a needle, Overload holds its victims
+  in a cage of lightning.
 - **New music** for the menu, the deep, the ice and the bosses. After a boss the music of the place goes on
   where it was, and the notes that call a wave are in tune with it.
 

@@ -1,10 +1,12 @@
 //! How the towers fire: each has a file of its own for what is seen of it. `view.rs` finds out where its
 //! muzzles are and calls these.
 
+use std::f32::consts::TAU;
+
 use bevy::prelude::*;
 use game3_sim::hex::Pos;
 use game3_sim::kinds::*;
-use game3_sim::sim::{Built, Shot, ShotKind, Sim};
+use game3_sim::sim::{Built, DT, Shot, ShotKind, Sim};
 
 use crate::battle::Battle;
 use crate::board::world;
@@ -48,6 +50,11 @@ impl Stage<'_> {
     pub fn muzzle(&self) -> Vec3 {
         self.muzzles.first().copied().unwrap_or(self.at + Vec3::Y * 0.6)
     }
+
+    /// Seconds until it fires again, between two steps of the rules too.
+    pub fn waits(&self) -> f32 {
+        (self.t.waits() - self.b.part * DT).max(0.0)
+    }
 }
 
 /// A single shot, at the moment it is fired.
@@ -65,6 +72,28 @@ pub struct Fired<'a> {
 pub fn aim(sim: &Sim, at: Pos) -> Vec3 {
     let up = sim.creatures.iter().find(|c| c.at.distance(at) < 0.12).is_some_and(|c| c.spec().flies);
     world(at, if up { HIGH } else { 0.12 })
+}
+
+/// The directions to the side of a way and across that, for what winds round it.
+pub fn round(way: Vec3) -> (Vec3, Vec3) {
+    let side = way.cross(Vec3::Y).normalize_or(Vec3::X);
+    (side, side.cross(way).normalize_or(Vec3::Y))
+}
+
+/// A ring across a way: `side` and `up` as `round` gives them.
+pub fn hoop(canvas: &mut Canvas, at: Vec3, (side, up): (Vec3, Vec3), radius: f32, width: f32, colour: LinearRgba) {
+    const N: usize = 18;
+    canvas.ribbon(N, |i| {
+        let (sin, cos) = (i as f32 / N as f32 * TAU).sin_cos();
+        (at + (side * cos + up * sin) * radius, width, colour)
+    });
+}
+
+/// From 0 to 1, always the same for the same number: for what jumps about without a memory.
+pub fn chance(n: u32) -> f32 {
+    let n = (n ^ 0x9E37_79B9).wrapping_mul(0x85EB_CA6B);
+    let n = (n ^ (n >> 13)).wrapping_mul(0xC2B2_AE35);
+    ((n ^ (n >> 16)) & 0xFFFF) as f32 / 65535.0
 }
 
 /// A tower fired, and this is heard of it. `hung` says that its shot is one that hung in it.
