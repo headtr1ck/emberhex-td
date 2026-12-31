@@ -1,7 +1,7 @@
 //! A mission being played.
 
 use crate::hex::{Hex, Pos};
-use crate::kinds::{Ending, Enemy, EnemySpec, Harm, LAST, Reach, Stats, TOP, Tower, ending, path};
+use crate::kinds::{Body, Ending, Enemy, EnemySpec, Harm, LAST, Reach, Stats, TOP, Tower, ending, path};
 use crate::map::{Cell, Field, Map, bend};
 use crate::perks::Perks;
 use crate::powers::{POWERS, Power};
@@ -95,6 +95,20 @@ const PLATES: f32 = 9.0;
 const MENDS: f32 = 0.02;
 /// How many young come out of a brooding one each time.
 const YOUNG: usize = 5;
+/// From the middle of the way to the corners of the walls, or to the foot of a tower.
+pub const WALL: f32 = 0.36;
+/// The legs of an alpha may reach this far: a little over the edge.
+const WIDEST: f32 = 0.42;
+/// The middle of a body stays this near to the middle of the way, however small it is: so it is always on it.
+const ASIDE: f32 = 0.28;
+/// The same where there is open ground beside the way, with nothing built on it.
+const OPEN: f32 = 0.42;
+/// Seconds ahead they see that they will catch up with somebody.
+const FORESIGHT: f32 = 1.2;
+/// How much they hurry or wait at most to get out of each other's way, as a part of their speed.
+const WAIT: f32 = 0.15;
+/// How steeply they step aside at most, sideways for each step ahead.
+const STEEP: f32 = 0.55;
 /// What it costs when an alpha gets through, at least.
 const ALPHA_BITE: u32 = 5;
 
@@ -299,7 +313,14 @@ pub struct Creature {
     pub here: Hex,
     to: Hex,
     along: f32,
+    /// How far beside the middle of the way it walks just now, and where it would if it were alone; how fast
+    /// it steps aside, and how it hurries or waits because of others (1 is its own pace).
     lane: f32,
+    home: f32,
+    aside: f32,
+    haste: f32,
+    /// How high it climbs over somebody it can't get past.
+    pub over: f32,
     /// Hexes still to go, and how many it were at first.
     pub left: f32,
     pub whole: f32,
@@ -363,6 +384,23 @@ impl Creature {
     }
     pub fn size(&self) -> f32 {
         self.spec().size * if self.alpha > 1.0 { ALPHA_SIZE } else { 1.0 }
+    }
+    /// How fast it is when nothing holds it back.
+    fn speed(&self) -> f32 {
+        let own = self.spec().speed;
+        let (part, most) = self.breed.speed();
+        if self.alpha > 1.0 { (own * part).min(most) } else { own }
+    }
+    /// How much larger than its kind it is shown: an alpha as large as it should be, or as fits between the walls.
+    pub fn grown(&self) -> f32 {
+        match self.alpha > 1.0 {
+            true if self.spec().flies => ALPHA_SIZE,
+            true => ALPHA_SIZE.min(WIDEST / self.kind.body().legs).max(1.0),
+            false => 1.0,
+        }
+    }
+    pub fn body(&self) -> Body {
+        self.kind.body().times(self.grown())
     }
     fn there(&self) -> bool {
         !self.gone && !self.under && self.rising <= 0.0 && self.health > 0.0
@@ -564,6 +602,203 @@ pub fn boosted(kind: Tower, level: u8, form: u8, hex: Hex, relays: &[(Hex, [f32;
     s
 }
 
+/// How far beside the middle of the way one can walk whose legs are so wide.
+fn room(legs: f32) -> f32 {
+    (WALL - legs).clamp(0.0, ASIDE)
+}
+
+/// How far to its left and to its right (which is where `across` points) a walker can go where it is: up to
+/// the wall or the tower next to it, or a little way onto open ground.
+fn space(c: &Creature, map: &Map, field: &Field) -> [f32; 2] {
+    let close = room(c.body().legs);
+    let around = c.here.neighbours();
+    let find = |h: Hex| around.iter().position(|n| *n == h);
+    let (Some(from), Some(to)) = (find(c.from), find(c.to)) else { return [close; 2] };
+    let turn = (to + 6 - from) % 6;
+    if !(2..=4).contains(&turn) {
+        return [close; 2];
+    }
+    let free = |i: usize| match map.cell(around[(from + i) % 6]) {
+        Some(Cell::Ground) if field.steps(around[(from + i) % 6]).is_some() => close.max(OPEN),
+        _ => close,
+    };
+    // on each side one hex where it comes in, one where it goes out, and perhaps some between them
+    let side = |enter: usize, leave: usize| {
+        let least = (enter.min(leave)..=enter.max(leave)).map(free).fold(f32::MAX, f32::min);
+        let t = c.along * 2.0 - 1.0;
+        least + if t > 0.0 { (free(leave) - least) * t } else { (least - free(enter)) * t }
+    };
+    [side(1, turn - 1), side(5, turn + 1)]
+}
+
+/// What others see of a creature.
+struct Walker {
+    id: u32,
+    at: Pos,
+    way: Pos,
+    flies: bool,
+    /// Below ground, or gone.
+    away: bool,
+    /// It can't step aside: it is stunned, or lies there.
+    firm: bool,
+    body: Body,
+    weight: f32,
+    /// How far it can go to its left and to its right, from the middle of the way.
+    room: [f32; 2],
+    lane: f32,
+    left: f32,
+    /// The hexes it comes from, is on, and goes to next and after that.
+    track: [Hex; 4],
+    pace: f32,
+    /// Its speed when nothing holds it back.
+    speed: f32,
+}
+
+impl Walker {
+    fn of(c: &Creature, map: &Map, field: &Field) -> Self {
+        let (spec, body) = (c.spec(), c.body());
+        Self {
+            id: c.id,
+            at: c.at,
+            way: c.way,
+            flies: spec.flies,
+            away: c.under || c.gone || c.health <= 0.0,
+            firm: c.stun > 0.0 || c.rising > 0.0,
+            body,
+            weight: body.flank * body.head * if c.boss() { 4.0 } else { 1.0 },
+            room: if spec.flies { [9.0; 2] } else { space(c, map, field) },
+            lane: c.lane,
+            left: c.left,
+            track: [c.from, c.here, c.to, field.next(c.to).unwrap_or(c.to)],
+            pace: c.pace,
+            speed: c.speed(),
+        }
+    }
+
+    /// Whether another walks behind it, on the same hexes.
+    fn leads(&self, o: &Self) -> bool {
+        (0..3).any(|n| o.track[n..n + 2] == self.track[..2])
+    }
+
+    /// How far another is ahead of it, and how far to the side.
+    fn to(&self, o: &Self) -> (f32, f32) {
+        if !self.flies && (o.leads(self) || self.leads(o)) {
+            // along the way, whatever bends there are in it
+            return (self.left - o.left, o.lane - self.lane);
+        }
+        let (d, way) = (o.at - self.at, (self.way + o.way).unit());
+        (d.dot(way), d.dot(way.across()))
+    }
+}
+
+/// What others make a creature do.
+#[derive(Clone, Default)]
+struct Wish {
+    /// How far it should step aside, and whether there is anybody to mind at all.
+    aside: f32,
+    minds: bool,
+    haste: f32,
+    over: f32,
+}
+
+/// One creature behind another, `ahead` and `side` from it: what each does about it.
+#[allow(clippy::too_many_arguments)]
+fn meet(rear: &Walker, front: &Walker, ahead: f32, side: f32, wish: &mut [Wish], r: usize, f: usize) {
+    let (wide, long) = (rear.body.flank + front.body.flank, rear.body.head + front.body.head);
+    let gap = ahead - long;
+    let closing = rear.pace - front.pace;
+    let urgent = if gap <= 0.0 {
+        1.0
+    } else if closing > 0.03 {
+        1.0 - gap / closing / FORESIGHT
+    } else {
+        0.0
+    };
+    if urgent <= 0.0 {
+        return;
+    }
+    let need = wide + 0.03;
+    if side.abs() < need + 0.06 {
+        (wish[r].minds, wish[f].minds) = (true, true);
+    }
+    if side.abs() >= need {
+        return;
+    }
+    // who is lighter does more of it
+    let part = match (rear.firm, front.firm) {
+        (false, true) => 1.0,
+        (true, false) => 0.0,
+        _ => front.weight / (rear.weight + front.weight),
+    };
+    // on the side where it is, unless it would never get past there and could on the other
+    let mut way = if side.abs() > 0.02 {
+        side
+    } else if front.id % 2 != rear.id % 2 {
+        // in a row every other one goes left, or each would be held where it is by those before and behind it
+        (front.id % 2) as f32 - 0.5
+    } else {
+        front.id as f32 - rear.id as f32
+    }
+    .signum();
+    if gap > 0.0 {
+        // (`way` is where the other one is: it goes there, and this one away from it)
+        let far = |of: &Walker, way: f32| if way > 0.0 { of.room[1] } else { of.room[0] };
+        let most = |way: f32| far(rear, -way) + if front.firm { front.lane * way } else { far(front, way) };
+        if most(way) < need && most(-way) > most(way) + 0.04 {
+            way = -way;
+        }
+    }
+    let short = (need - side * way) * urgent;
+    wish[r].aside -= way * short * part;
+    wish[f].aside += way * short * (1.0 - part);
+    // (where they will be in a moment: it is too late to climb once one is there)
+    let soon = (ahead - closing.max(0.0) * 0.2).abs();
+    let inside = 1.0 - (side / wide).hypot(ahead / long);
+    let onto = 1.0 - (side / wide).hypot(soon / long);
+    if rear.flies {
+        return;
+    }
+    // No room beside each other. Small ones climb over large ones, and fast ones over slow ones, but nobody
+    // over a giant: there is room between its legs. Those of a kind queue.
+    let small = if rear.weight < front.weight { rear.weight / front.weight } else { front.weight / rear.weight };
+    let fast = rear.speed > front.speed * 1.15 || front.speed > rear.speed * 1.15;
+    if small < 0.7 || fast || rear.firm != front.firm {
+        let climbs = if small < 0.7 {
+            rear.weight < front.weight
+        } else if rear.firm != front.firm {
+            front.firm
+        } else {
+            rear.speed > front.speed
+        };
+        let (who, tall) = if climbs { (r, front.body.tall) } else { (f, rear.body.tall) };
+        if tall < 0.7 {
+            wish[who].over = wish[who].over.max(tall * 0.9 * (onto / 0.4).clamp(0.0, 1.0));
+        }
+    } else if inside > 0.0 {
+        wish[r].haste -= 2.0 * part * inside;
+        wish[f].haste += 2.0 * (1.0 - part) * inside;
+    }
+}
+
+impl Wish {
+    fn follow(self, c: &mut Creature, [left, right]: [f32; 2]) {
+        if c.stun > 0.0 || c.rising > 0.0 {
+            c.aside = 0.0;
+        } else {
+            let most = c.pace * STEEP;
+            let back = if self.minds || c.spec().flies { 0.0 } else { (c.home - c.lane) * 0.8 };
+            let aside = (self.aside * 5.0 + back).clamp(-most, most);
+            c.aside += (aside - c.aside) * 0.25;
+        }
+        if !c.spec().flies {
+            // no further than to the wall
+            c.aside = c.aside.clamp((-left - c.lane) / DT, (right - c.lane) / DT);
+        }
+        c.haste += (1.0 + self.haste.clamp(-1.0, 1.0) * WAIT - c.haste) * 0.2;
+        c.over += (self.over - c.over) * 0.2;
+    }
+}
+
 #[derive(Clone)]
 struct Coming {
     time: f32,
@@ -715,7 +950,7 @@ impl Sim {
         }
         if cell == Cell::Ground {
             let walkers = || self.creatures.iter().filter(|c| !c.spec().flies && !c.gone);
-            if walkers().any(|c| c.here == hex || (c.to == hex && c.along > 0.6)) {
+            if walkers().any(|c| c.here == hex || Hex::at(c.at) == hex || (c.to == hex && c.along > 0.6)) {
                 return Err(Refusal::Creature);
             }
             let field = self.field_with(hex);
@@ -1020,8 +1255,9 @@ impl Sim {
 
     fn new_creature(&mut self, kind: Enemy, more: f32) -> Creature {
         let id = self.id();
-        let lane = (self.chance() - 0.5) * 0.46;
         let spec = kind.spec();
+        // flyers have the whole sky, and those on the ground what is left between the walls
+        let home = (self.chance() - 0.5) * 2.0 * if spec.flies { 0.23 } else { room(kind.body().legs) };
         let health = spec.health * more;
         let nowhere = Hex::new(0, 0);
         Creature {
@@ -1037,7 +1273,11 @@ impl Sim {
             here: nowhere,
             to: nowhere,
             along: 0.0,
-            lane: if spec.boss { 0.0 } else { lane },
+            lane: home,
+            home,
+            aside: 0.0,
+            haste: 1.0,
+            over: 0.0,
             left: 99.0,
             whole: 0.0,
             wave: self.wave.saturating_sub(1),
@@ -1084,6 +1324,10 @@ impl Sim {
         if alpha > 1.0 && breed == Breed::Plated {
             c.armour += PLATES * more.powf(0.4);
         }
+        if alpha > 1.0 && !kind.spec().flies {
+            c.home = c.home.clamp(-room(c.body().legs), room(c.body().legs));
+            c.lane = c.home;
+        }
         c.here = hex;
         c.to = self.field.next(hex).unwrap_or(hex);
         // it comes in from outside, straight on
@@ -1111,7 +1355,35 @@ impl Sim {
         }
     }
 
+    /// How everybody gets on with those round it: who steps aside, who waits a little, and who climbs over
+    /// whom. Nobody is ever stopped by another, so nothing can jam; and whoever waits for another makes that
+    /// one hurry as much, so that on the whole they arrive when they would have.
+    fn steer(&mut self) {
+        let all: Vec<Walker> = self.creatures.iter().map(|c| Walker::of(c, &self.setup.map, &self.field)).collect();
+        let mut wish = vec![Wish::default(); all.len()];
+        for (i, a) in all.iter().enumerate() {
+            for (j, b) in all.iter().enumerate().skip(i + 1) {
+                if a.flies != b.flies || a.away || b.away {
+                    continue;
+                }
+                // too far apart to meet soon, which is most of them
+                let (far, reach) = (b.at - a.at, a.body.head + b.body.head + (a.pace - b.pace).abs() * FORESIGHT + 0.5);
+                if far.dot(far) > reach * reach {
+                    continue;
+                }
+                let (ahead, side) = a.to(b);
+                // (from here on the one behind, and the one before it)
+                let (rear, front, side) = if ahead >= 0.0 { (i, j, side) } else { (j, i, -side) };
+                meet(&all[rear], &all[front], ahead.abs(), side, &mut wish, rear, front);
+            }
+        }
+        for ((c, wish), a) in self.creatures.iter_mut().zip(wish).zip(&all) {
+            wish.follow(c, a.room);
+        }
+    }
+
     fn creatures_step(&mut self) {
+        self.steer();
         let map = &self.setup.map;
         let mut healers = vec![];
         let mut stamps = vec![];
@@ -1201,9 +1473,7 @@ impl Sim {
                 }
             }
             let slow = if c.slow_time > 0.0 { c.slow } else { 0.0 };
-            let (part, most) = c.breed.speed();
-            let own = if c.alpha > 1.0 { (spec.speed * part).min(most) } else { spec.speed };
-            c.pace = if c.stun > 0.0 { 0.0 } else { own * (1.0 - slow) * if c.under { 1.5 } else { 1.0 } };
+            c.pace = if c.stun > 0.0 { 0.0 } else { c.speed() * (1.0 - slow) * c.haste * if c.under { 1.5 } else { 1.0 } };
             let step = c.pace * DT;
             if spec.flies {
                 let to = map.goal(c.at) - c.at;
@@ -1213,8 +1483,9 @@ impl Sim {
                     c.gone = true;
                     continue;
                 }
-                c.way = to.unit();
-                c.at = c.at + c.way * step;
+                let way = to.unit();
+                c.at = c.at + way * step + way.across() * (c.aside * DT);
+                c.way = (way * c.pace + way.across() * c.aside).unit();
             } else {
                 c.along += step;
                 while c.along >= 1.0 {
@@ -1230,8 +1501,11 @@ impl Sim {
                     }
                 }
                 let (at, way) = bend(c.from, c.here, c.to, c.along);
-                c.way = way;
+                c.lane += c.aside * DT;
                 c.at = at + way.across() * c.lane;
+                if c.pace > 0.0 {
+                    c.way = (way * c.pace + way.across() * c.aside).unit();
+                }
                 c.left = f32::from(self.field.steps(c.here).unwrap_or(0)) - c.along;
                 c.whole = c.whole.max(c.left);
                 if self.setup.map.core.contains(&c.here) {
@@ -2006,6 +2280,8 @@ impl Sim {
             let apart = if count > 6 { 0.06 } else { 0.09 };
             c.along = (mother.along + (n as f32 - (count - 1) as f32 / 2.0) * apart).clamp(0.0, 0.99);
             c.at = mother.at;
+            // they come out where it was, and spread from there
+            c.lane = (mother.lane + c.home * 0.5).clamp(-room(c.body().legs), room(c.body().legs));
             (c.left, c.whole, c.wave) = (mother.left, mother.whole, mother.wave);
             self.creatures.push(c);
         }

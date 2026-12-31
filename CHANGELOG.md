@@ -29,6 +29,9 @@ that of its release.
 - **Much harder from the fifth wave on.** The first three levels stay gentle.
 - **Calmer waves.** The horn is kept for the first wave of a level and for the last. In between two soft
   notes are enough, and where a leader comes only its own roar is heard.
+- **Creatures have bodies.** They step aside for each other, overtake where there is room, climb over
+  slower ones where there is none, and keep off walls and towers. They are a little smaller for it, and
+  giants fit into their canyon.
 
 ### Fixed
 

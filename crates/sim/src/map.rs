@@ -174,7 +174,35 @@ pub fn bend(from: Hex, here: Hex, to: Hex, along: f32) -> (Pos, Pos) {
     let a = from.centre().lerp(c, 0.5);
     let b = c.lerp(to.centre(), 0.5);
     let t = along.clamp(0.0, 1.0);
+    if from == to {
+        // back where it came from: it goes in, turns on the spot and comes out again
+        let way = (c - a).unit();
+        let turn = ((t - 0.25) * 2.0).clamp(0.0, 1.0) * std::f32::consts::PI;
+        let at = a.lerp(c, (t * std::f32::consts::PI).sin() * 0.6);
+        return (at, way * turn.cos() + way.across() * turn.sin());
+    }
     let at = a * ((1.0 - t) * (1.0 - t)) + c * (2.0 * t * (1.0 - t)) + b * (t * t);
     let way = (c - a) * (1.0 - t) + (b - c) * t;
     (at, way.unit())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_way_has_no_breaks_wherever_it_turns() {
+        let here = Hex::new(4, 4);
+        let around = here.neighbours();
+        for (from, to) in around.iter().flat_map(|a| around.iter().map(move |b| (*a, *b))) {
+            let mut last = bend(from, here, to, 0.0);
+            assert!(last.0.distance(from.centre().lerp(here.centre(), 0.5)) < 1e-4);
+            for n in 1..=60 {
+                let now = bend(from, here, to, n as f32 / 60.0);
+                assert!(now.0.distance(last.0) < 0.05 && now.1.distance(last.1) < 0.25, "{from:?} {to:?} at {n}: {last:?} {now:?}");
+                last = now;
+            }
+            assert!(last.0.distance(to.centre().lerp(here.centre(), 0.5)) < 1e-4);
+        }
+    }
 }

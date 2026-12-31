@@ -1,9 +1,11 @@
 use bevy::prelude::*;
+use game3_sim::hex::Hex;
 use game3_sim::kinds::{Tower, path};
 use game3_sim::sim::Phase;
 
 use super::game::*;
 use crate::battle::Battle;
+use crate::camera::Near;
 use crate::save::Progress;
 use crate::ui::Screen;
 
@@ -49,6 +51,19 @@ fn a_script_sends_whom_it_wants() {
     assert_eq!(g.get::<Battle>().record, Some(0));
     g.until("one is dead", |g| g.get::<Battle>().sim.killed == 1);
     assert_eq!(g.get::<Battle>().sim.creatures.len(), 4);
+}
+
+#[test]
+fn a_script_looks_closely_at_a_giant() {
+    let mut g = told("level 1; wait 0.3; giants 3 1 1; skip 9; look 4 4 9", &veteran(5));
+    g.until("a look at it", |g| g.app.world().contains_resource::<Near>());
+    g.frames(2);
+    let c = g.get::<Battle>().sim.creatures[0].clone();
+    assert!(c.boss() && c.progress() > 0.1);
+    // it is in the middle of the picture
+    let at = g.on_screen(Hex::at(c.at));
+    let whole = Vec2::new(412.0, 915.0) * g.scale();
+    assert!((at / whole - 0.5).abs().max_element() < 0.4, "{at}");
 }
 
 #[test]

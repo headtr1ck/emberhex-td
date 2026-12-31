@@ -106,6 +106,12 @@ feet don't slide. (Sizes count too: a creature shown at 1.2 times its size has 1
 | `hulk` | Boss: a dead titan, half of it crystal | 2.0 | 0.72 | 2.500 | 0.958 |
 | `hollow` | Last boss: a white spider round an empty, glowing middle | 1.9 | 0.60 | 2.333 | 0.958 |
 
+The game shows most of them smaller than they were made, 0.55 to 1 times, so that they fit between the walls:
+the tips of their legs stay within 0.36 of the middle of the way (alphas 0.42, the walking bosses 0.5). That
+scale and the size of each body are in `Enemy::body` (`crates/sim/src/kinds.rs`), and `tools/models/measure.py`
+measures a model over its whole walk. The size a body has for hits is another one, `size`, about as wide as its
+trunk. After changing a model, measure it anew.
+
 What has no stride touches no ground: play its `walk` at any speed. Flyers and the wraith need a
 shadow on the ground below them, or nobody sees how high they are. A creature that has died should
 stop glowing: turn down `emissive`, on a copy of its material, as all of a kind share one.

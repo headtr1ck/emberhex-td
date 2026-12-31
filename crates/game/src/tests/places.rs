@@ -1,9 +1,10 @@
 use std::path::PathBuf;
 
 use game3_sim::hex::Hex;
-use game3_sim::kinds::{ENEMIES, TOWERS};
+use game3_sim::kinds::{ENEMIES, Enemy, TOWERS};
 use game3_sim::map::{Cell, Map};
 use game3_sim::maps::{self, MAPS};
+use game3_sim::sim::WALL;
 
 use crate::board::{deep, den, into_ground, middle_of_reactor};
 
@@ -65,5 +66,33 @@ fn every_form_of_a_tower_has_parts_and_a_mouth_of_its_own() {
         for form in 0..3 {
             assert!(about.contains(&format!("form_{form}")), "{id} looks the same in form {form}");
         }
+    }
+}
+
+/// The rules know how much room a body takes. Here it is compared with the model as it stands there.
+#[test]
+fn every_body_is_as_large_as_its_model() {
+    for e in ENEMIES {
+        let data = std::fs::read(assets().join(format!("models/{}.glb", e.spec().id))).unwrap();
+        let long = u32::from_le_bytes(data[12..16].try_into().unwrap()) as usize;
+        let about: serde_json::Value = serde_json::from_slice(&data[20..20 + long]).unwrap();
+        // left and right, ahead and behind
+        let (mut wide, mut far) = (0.0f64, 0.0f64);
+        for part in about["meshes"].as_array().unwrap().iter().flat_map(|m| m["primitives"].as_array().unwrap()) {
+            let at = &about["accessors"][part["attributes"]["POSITION"].as_u64().unwrap() as usize];
+            for end in ["min", "max"] {
+                wide = wide.max(at[end][0].as_f64().unwrap().abs());
+                far = far.max(at[end][2].as_f64().unwrap().abs());
+            }
+        }
+        let body = e.body();
+        let (legs, wide, head, far) = (body.legs / body.scale, wide as f32, body.head / body.scale, far as f32);
+        // (the crown of a warden floats above the walls)
+        assert!((0.95..1.25).contains(&(legs / wide)) || e == Enemy::Warden, "{e:?} is {wide} wide, not {legs}");
+        assert!((0.4..1.15).contains(&(head / far)), "{e:?} is {far} long, not {head}");
+        assert!(body.flank < body.legs);
+        // nothing is so small that one can't see what it is, and what walks fits between the walls: giants just so
+        assert!(body.scale >= 0.55);
+        assert!(e.spec().flies || body.legs <= WALL || e.spec().boss, "{e:?} is wider than its way");
     }
 }

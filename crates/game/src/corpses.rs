@@ -143,7 +143,7 @@ impl Corpse {
 
     /// Who is worth the least goes first when there are too many.
     fn worth(&self) -> f32 {
-        self.size * 100.0 - self.age
+        self.size * 100.0 - self.age * 0.2
     }
 }
 
