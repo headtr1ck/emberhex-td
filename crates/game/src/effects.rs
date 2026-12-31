@@ -116,6 +116,7 @@ const OVER: f32 = 0.24;
 const MOST: usize = 1300;
 const MOST_MARKS: usize = 70;
 const MOST_MOTES: usize = 90;
+const MOST_SHOWS: usize = 160;
 
 #[derive(Resource)]
 pub struct Effects {
@@ -124,6 +125,7 @@ pub struct Effects {
     waves: Vec<Wave>,
     marks: Vec<Mark>,
     motes: Vec<Mote>,
+    shows: Vec<Show>,
     /// Small fires on the ground: where, how long still, and how long in all.
     fires: Vec<(Vec3, f32, f32)>,
     /// Where ember goes.
@@ -134,10 +136,13 @@ pub struct Effects {
     pub shake: f32,
 }
 
-#[derive(Clone, Copy)]
-enum Later {
-    Explosion(Vec3, f32, LinearRgba),
-    End(Vec3, LinearRgba),
+type Later = Box<dyn FnOnce(&mut Effects) + Send + Sync>;
+
+/// Something with a look of its own, which draws itself: with what part of its time has passed.
+struct Show {
+    draw: Box<dyn FnMut(&mut Canvas, f32) + Send + Sync>,
+    age: f32,
+    life: f32,
 }
 
 impl Default for Effects {
@@ -148,6 +153,7 @@ impl Default for Effects {
             waves: vec![],
             marks: vec![],
             motes: vec![],
+            shows: vec![],
             fires: vec![],
             home: Vec3::ZERO,
             later: vec![],
@@ -180,6 +186,18 @@ impl Effects {
     pub fn bit(&mut self, bit: Bit) {
         if self.bits.len() < MOST {
             self.bits.push(bit);
+        }
+    }
+
+    /// Does something in so many seconds.
+    pub fn after(&mut self, time: f32, what: impl FnOnce(&mut Self) + Send + Sync + 'static) {
+        self.later.push((time, Box::new(what)));
+    }
+
+    /// Draws something for so many seconds, each frame anew. It is told what part of them has passed.
+    pub fn show(&mut self, life: f32, draw: impl FnMut(&mut Canvas, f32) + Send + Sync + 'static) {
+        if self.shows.len() < MOST_SHOWS {
+            self.shows.push(Show { draw: Box::new(draw), age: 0.0, life });
         }
     }
 
@@ -460,10 +478,13 @@ impl Effects {
         while when < time - 0.25 {
             let off = self.any() * Vec3::new(0.7, 0.35, 0.7);
             let radius = self.between(0.35, 0.7);
-            self.later.push((when, Later::Explosion(at + off, radius, colour)));
+            self.after(when, move |fx| {
+                fx.explosion(at + off, radius, colour);
+                fx.shake = fx.shake.max(0.35);
+            });
             when += self.between(0.10, 0.28);
         }
-        self.later.push((time, Later::End(at, colour)));
+        self.after(time, move |fx| fx.end(at, colour));
     }
 
     fn end(&mut self, at: Vec3, colour: LinearRgba) {
@@ -494,23 +515,19 @@ fn run(mut fx: ResMut<Effects>, mut canvas: ResMut<Canvas>, time: Res<Time>) {
     let fx = &mut *fx;
     fx.shake = (fx.shake - dt * 2.4).max(0.0);
 
-    let mut now = vec![];
-    fx.later.retain_mut(|(left, what)| {
-        *left -= dt;
-        if *left <= 0.0 {
-            now.push(*what);
+    fx.later.iter_mut().for_each(|l| l.0 -= dt);
+    let (now, later): (Vec<_>, _) = std::mem::take(&mut fx.later).into_iter().partition(|l| l.0 <= 0.0);
+    fx.later = later;
+    now.into_iter().for_each(|(_, what)| what(fx));
+
+    fx.shows.retain_mut(|s| {
+        s.age += dt;
+        let there = s.age < s.life;
+        if there {
+            (s.draw)(&mut canvas, s.age / s.life);
         }
-        *left > 0.0
+        there
     });
-    for what in now {
-        match what {
-            Later::Explosion(at, radius, colour) => {
-                fx.explosion(at, radius, colour);
-                fx.shake = fx.shake.max(0.35);
-            }
-            Later::End(at, colour) => fx.end(at, colour),
-        }
-    }
 
     let mut fires = std::mem::take(&mut fx.fires);
     fires.retain_mut(|(at, left, whole)| {

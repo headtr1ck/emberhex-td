@@ -11,6 +11,7 @@ mod device;
 mod dress;
 mod ends;
 mod field;
+mod fire;
 mod game;
 mod menus;
 mod places;

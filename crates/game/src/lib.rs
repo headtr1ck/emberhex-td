@@ -12,6 +12,7 @@ mod corpses;
 mod device;
 mod dress;
 mod effects;
+mod fire;
 mod fps;
 mod hud;
 mod menus;
