@@ -69,6 +69,9 @@ impl Canvas {
 
     /// A line whose broad side faces the eye.
     pub fn line(&mut self, light: bool, a: Vec3, b: Vec3, width: f32, from: LinearRgba, to: LinearRgba) {
+        // nearer to the eye it covers the same place in the picture, but no rock cuts it off
+        let near = |p: Vec3| if light { p + (self.eye - p).normalize_or_zero() * 1.3 } else { p };
+        let (a, b) = (near(a), near(b));
         let side = (b - a).cross(self.eye - (a + b) * 0.5).normalize_or_zero() * width * 0.5;
         self.sheet(light).quad([a - side, b - side, b + side, a + side], BAND, [from, to, to, from]);
     }

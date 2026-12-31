@@ -742,7 +742,7 @@ fn draw(
                 for id in &t.on {
                     let Some(c) = sim.creatures.iter().find(|c| c.id == *id) else { continue };
                     let to = world(b.at(c.id, c.at), if c.spec().flies { HIGH } else { 0.14 });
-                    let hot = CYAN * (1.0 - t.heat) + LinearRgba::rgb(1.0, 0.35, 0.75) * t.heat;
+                    let hot = LinearRgba::rgb(1.0, 0.16, 0.5) * (0.8 + 0.4 * t.heat);
                     let flicker = 0.9 + 0.1 * (now * 40.0).sin();
                     canvas.line(true, muzzle, to, 0.05 + 0.11 * t.heat, hot * 1.4 * flicker, hot * 1.4 * flicker);
                     canvas.line(true, muzzle, to, 0.025 + 0.02 * t.heat, LinearRgba::WHITE * 2.5, LinearRgba::WHITE * 2.5);
@@ -782,6 +782,13 @@ fn draw(
                 }
             }
             Tower::Relay => {
+                // light that runs out along its arms
+                for n in t.hex.neighbours() {
+                    let out = (world(n.centre(), 0.0) - world(t.hex.centre(), 0.0)).normalize_or_zero();
+                    let part = (now * 1.4).fract();
+                    let colour = rgb(1.3, 0.85, 0.2) * (part * std::f32::consts::PI).sin();
+                    canvas.pool(true, at + out * (0.12 + 0.34 * part) + Vec3::Y * 0.08, 0.10, colour);
+                }
                 for n in t.hex.neighbours() {
                     if let Some(o) = sim.tower_at(n).filter(|o| o.kind != Tower::Relay) {
                         let to = world(o.at, height(map.cell(o.hex)) + 0.03);
@@ -789,6 +796,15 @@ fn draw(
                         let part = (now * 1.2 + t.id as f32 * 0.37).fract();
                         canvas.strip(true, from, to, 0.05, rgb(0.5, 0.33, 0.05), rgb(0.5, 0.33, 0.05));
                         canvas.pool(true, from.lerp(to, part), 0.12, rgb(1.6, 1.0, 0.2));
+                        // arrows that rise over whoever is made stronger
+                        for k in 0..2 {
+                            let part = (now * 0.7 + o.id as f32 * 0.37 + k as f32 * 0.5).fract();
+                            let tip = to + Vec3::new(0.0, 0.75 + 0.60 * part, -0.05);
+                            let gold = rgb(2.6, 1.6, 0.25) * (part * std::f32::consts::PI).sin();
+                            for x in [-0.17, 0.17] {
+                                canvas.line(true, tip + Vec3::new(x, -0.24, 0.06), tip, 0.10, gold, gold);
+                            }
+                        }
                     }
                 }
             }
