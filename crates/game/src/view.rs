@@ -718,20 +718,30 @@ pub(crate) fn glob_flown(s: &Shot, ahead: f32) -> f32 {
     ((s.flown * s.time - DT + ahead) / (s.time - DT)).clamp(0.0, 1.0)
 }
 
+/// So long a rocket or a bomb flies straight on, in seconds, until all of it is out of its tube and past its
+/// neighbours. (Less if it is hardly longer on its way.)
+const CLEARS: f32 = 0.11;
+
+/// How far it has turned from the way of its tube to its own, if that takes so many seconds in all.
+fn turned(age: f32, takes: f32) -> f32 {
+    let clears = CLEARS.min(0.4 * takes);
+    ((age - clears) / (takes - 0.5 * clears)).max(0.0)
+}
+
 /// Where a shot is so many seconds after its last step. `start` is where it left its tower, and which way
 /// it pointed there.
 pub(crate) fn on_its_way(s: &Shot, start: Option<(Vec3, Vec3)>, ahead: f32) -> Vec3 {
     let whole = s.from.distance(s.goal);
     // (its first step is already behind it)
     let first = |flown: f32| (flown - DT + ahead).max(0.0);
-    let (way, age, speed, turned) = if s.kind == ShotKind::Rocket {
+    let (way, age, speed, part) = if s.kind == ShotKind::Rocket {
         let age = first(s.flown / 2.0);
         // what it has flown, of all that it has to: so it comes down on whoever it is for, however near that is
         let (done, left) = (s.from.distance(s.at) + 5.5 * ahead, (s.at.distance(s.goal) - 5.5 * ahead).max(0.0));
         let flown = done / (done + left).max(0.01);
         let high = if s.high { HIGH } else { 0.15 };
         let up = 0.6 + (high - 0.6) * flown + (0.2 * (done + left)).min(0.5) * (flown * PI).sin();
-        (world(s.at + (s.goal - s.at).unit() * (5.5 * ahead), up), age, 5.5, 5.5 * age / (0.75 * whole).clamp(0.5, 2.0))
+        (world(s.at + (s.goal - s.at).unit() * (5.5 * ahead), up), age, 5.5, turned(age, (0.75 * whole).clamp(0.5, 2.0) / 5.5))
     } else {
         let age = first(s.flown * s.time);
         if s.kind == ShotKind::Glob {
@@ -740,12 +750,12 @@ pub(crate) fn on_its_way(s: &Shot, start: Option<(Vec3, Vec3)>, ahead: f32) -> V
         }
         let flown = (s.flown + ahead / s.time).min(1.0);
         let up = 0.6 * (1.0 - flown) + (flown * PI).sin() * (0.7 + whole * 0.32);
-        (world(s.from.lerp(s.goal, flown), up), age, 4.0, flown / 0.45)
+        (world(s.from.lerp(s.goal, flown), up), age, 4.0, turned(age, 0.45 * s.time))
     };
     // out of the tube the way it points, and from there to where it is going
     let Some((from, out)) = start else { return way };
     let straight = from + out * speed * age * (age / 0.12).min(1.0);
-    straight.lerp(way, smooth(turned))
+    straight.lerp(way, smooth(part))
 }
 
 /// Which goal each tube of a fan takes, so that no two ways cross: both are given by where they point to.

@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use game3_sim::kinds::*;
 
 use super::smoke::{self, BLACK, EARTH, HOT, Strand, WHITE};
+use super::way::{bursts as eases, fades};
 use super::{Landed, Make, ground, luck};
 use crate::canvas::{Canvas, Look};
 use crate::effects::*;
@@ -26,10 +27,10 @@ fn motor(make: &Make) -> Motor {
         (Some(Ending::Barrage), _) => Motor(0.75, 0.17, rgb(1.0, 0.45, 0.12), rgb(1.0, 0.95, 0.88)),
         (Some(Ending::Cataclysm), _) => Motor(1.15, 0.60, FIRE, HOT),
         (Some(Ending::Headhunter), _) => Motor(1.05, 0.18, RED, rgb(1.0, 0.62, 0.42)),
-        (Some(Ending::Hellfire), _) => Motor(0.60, 0.28, rgb(1.0, 0.20, 0.02), rgb(1.0, 0.55, 0.12)),
+        (Some(Ending::Hellfire), _) => Motor(0.50, 0.26, rgb(1.0, 0.07, 0.01), rgb(1.0, 0.34, 0.08)),
         (_, Some(0)) => Motor(0.42, 0.17, rgb(1.0, 0.45, 0.08), yellow),
         (_, Some(1)) => Motor(0.80, 0.40, FIRE, HOT),
-        (_, Some(_)) => Motor(0.52, 0.24, rgb(1.0, 0.22, 0.02), rgb(1.0, 0.60, 0.16)),
+        (_, Some(_)) => Motor(0.58, 0.22, rgb(1.0, 0.42, 0.05), yellow),
         _ => Motor(0.38 + 0.06 * f32::from(make.level), 0.17 + 0.02 * f32::from(make.level), FIRE, HOT),
     }
 }
@@ -70,19 +71,21 @@ pub fn trail(make: &Make) -> Vec<Strand> {
             Strand { sway: 0.015, ..Strand::smoke(0.60, 0.05, 0.12, lit(RED, 0.8), lit(WHITE, 0.55)) },
             Strand::glow(0.45, 0.11, RED * 2.6, RED * 1.2),
         ],
-        // the trail itself is on fire
+        // black as pitch, and it glows red inside
         (Some(Ending::Hellfire), _) => vec![
-            Strand { sway: 0.10, rise: 0.30, ..Strand::smoke(0.95, 0.14, 0.38, lit(rgb(0.9, 0.2, 0.03), 0.9), lit(BLACK, 0.8)) },
-            Strand { rise: 0.12, sway: 0.06, ..Strand::glow(0.55, 0.26, rgb(2.0, 0.65, 0.10), rgb(1.1, 0.15, 0.01)) },
+            Strand { sway: 0.12, rise: 0.34, ..Strand::smoke(1.25, 0.18, 0.50, lit(rgb(0.45, 0.05, 0.01), 0.95), lit(BLACK, 0.92)) },
+            Strand { rise: 0.14, sway: 0.05, ..Strand::glow(0.60, 0.12, rgb(1.8, 0.22, 0.03), rgb(0.9, 0.04, 0.0)) },
         ],
         (_, Some(0)) => vec![Strand { sway: 0.05, ..Strand::smoke(0.75, 0.07, 0.19, lit(warm, 0.8), lit(WHITE, 0.65)) }],
         (_, Some(1)) => vec![
             Strand { sway: 0.10, ..Strand::smoke(1.1, 0.20, 0.50, lit(warm, 0.8), lit(WHITE * 0.40, 0.65)) },
             Strand { sway: 0.08, rise: 0.18, ..Strand::smoke(0.9, 0.14, 0.28, lit(HOT, 0.9), lit(WHITE, 0.7)) },
         ],
+        // hardly any smoke: a ribbon of gold, and what it spills whirls round that
         (_, Some(_)) => vec![
-            Strand { sway: 0.08, rise: 0.2, ..Strand::smoke(0.85, 0.11, 0.30, lit(rgb(0.9, 0.25, 0.05), 0.85), lit(BLACK, 0.75)) },
-            Strand::glow(0.30, 0.17, rgb(1.8, 0.6, 0.1), rgb(1.0, 0.18, 0.01)),
+            Strand { sway: 0.05, ..Strand::smoke(0.50, 0.08, 0.18, lit(warm, 0.6), lit(WHITE, 0.35)) },
+            Strand::glow(0.34, 0.17, rgb(2.0, 1.0, 0.28), rgb(1.0, 0.36, 0.03)),
+            Strand { coil: 0.055, sway: 0.03, ..Strand::glow(0.60, 0.055, rgb(2.2, 0.95, 0.20), rgb(1.4, 0.35, 0.02)) },
         ],
         _ => {
             let k = 0.85 + 0.15 * f32::from(make.level);
@@ -96,10 +99,17 @@ pub fn leaves(fx: &mut Effects, make: &Make, tail: Vec3, out: Vec3, long: f32) {
     let k = big(make);
     // out of the rear comes what pushes it: light, and smoke
     let blow = 0.42 * k.sqrt();
-    fx.ray(tail, tail - out * blow * 1.3, 0.24 * k.sqrt(), FIRE * 1.7, 0.13);
+    fx.show(0.14, move |canvas, part| {
+        // (what stands behind it hides that)
+        let there = fades(part, 1.0);
+        canvas.lying(|c| c.tongue(tail, tail - out * blow * 1.3, 0.13 * k.sqrt(), HOT * (2.4 * there), FIRE * (1.6 * there)));
+    });
     let smoke = if make.path == Some(2) { BLACK } else { WHITE };
-    smoke::blown(fx, tail - out * 0.05, -out * blow, if k > 1.5 { 4 } else { 2 }, 0.20 * k.sqrt(), smoke.with_alpha(0.42));
     let tip = tail + out * long;
+    // (those that lie round a drum have nothing behind them: their smoke comes out of the slot after them)
+    let fan = make.path == Some(0) && make.ending.is_none();
+    let (at, way) = if fan { (tip, out * 0.10 + Vec3::Y * 0.10) } else { (tail - out * 0.05, -out * blow) };
+    smoke::blown(fx, at, way, if k > 1.5 { 4 } else { 2 }, 0.20 * k.sqrt(), smoke.with_alpha(0.42));
     match make.ending {
         // each of the row blows a ring as it comes out of the drum
         Some(Ending::Barrage) => smoke::ring(fx, tip, out * 0.30, 0.05, 0.17, 0.05, WHITE, 0.5),
@@ -109,7 +119,7 @@ pub fn leaves(fx: &mut Effects, make: &Make, tail: Vec3, out: Vec3, long: f32) {
             smoke::dust(fx, ground, 0.95, 9, WHITE.with_alpha(0.45));
             fx.flash(ground, 1.7, FIRE * 1.3, 0.5);
         }
-        _ => fx.bit(Bit { at: tip, life: 0.10, size: (0.14 * k, 0.05), colour: HOT * 1.4, ..default() }),
+        _ => fx.bit(Bit { at: tip, life: 0.10, size: (0.20 * k, 0.05), colour: FIRE * 2.4, look: Look::Star, ..default() }),
     }
 }
 
@@ -117,8 +127,10 @@ pub fn leaves(fx: &mut Effects, make: &Make, tail: Vec3, out: Vec3, long: f32) {
 pub fn ignites(fx: &mut Effects, make: &Make, tail: Vec3, back: Vec3) {
     let (k, Motor(.., outer, inner)) = (big(make), motor(make));
     let turn = fx.chance() * TAU;
-    let size = (0.30 * k.sqrt(), 0.10 * k.sqrt());
-    fx.bit(Bit { at: tail, life: 0.11, size, colour: inner * 2.4, look: Look::Star, turn, ..default() });
+    fx.show(0.11, move |canvas, part| {
+        let size = (0.30 - 0.20 * part) * k.sqrt();
+        canvas.lying(|c| c.stamp(true, Look::Star, tail, size, turn, inner * (2.4 * fades(part, 1.0))));
+    });
     fx.flash(tail.with_y(0.05), 0.75 * k.sqrt(), outer * 0.7, 0.22);
     if k > 1.5 || make.ending == Some(Ending::Headhunter) {
         smoke::ring(fx, tail, back * 0.35, 0.06 * k, 0.17 * k, 0.05 * k, WHITE, 0.5);
@@ -136,7 +148,8 @@ pub fn burns(canvas: &mut Canvas, make: &Make, (tail, back): (Vec3, Vec3), age: 
     let Motor(long, wide, outer, inner) = motor(make);
     let k = power(age);
     if k > 0.0 {
-        smoke::jet(canvas, tail, back, long * k, wide * k.sqrt(), (outer, inner), now);
+        // (what it has just left hides it)
+        canvas.lying(|canvas| smoke::jet(canvas, tail, back, long * k, wide * k.sqrt(), (outer, inner), now));
     }
     match make.ending {
         Some(Ending::Headhunter | Ending::Barrage) => {
@@ -203,10 +216,11 @@ pub fn bursts(fx: &mut Effects, l: &Landed, at: Vec3, radius: f32) {
             }
         }
         (Some(Ending::Hellfire), _) => {
-            // it breaks open, and fire runs out along the ground
-            smoke::blast(fx, at, radius * 0.55, 2, ground);
-            smoke::drops(fx, at, 8, on * 1.6 + Vec3::Y * 2.6, 1.9, 0.09, rgb(1.0, 0.16, 0.01));
-            fx.smoke(at + Vec3::Y * 0.2, 2, radius * 0.7, BLACK);
+            // the ground opens: a pillar of fire stands there, and a wall of it runs outward
+            smoke::blast(fx, at, radius * 0.45, 1, ground);
+            pillar(fx, at, radius, ground);
+            smoke::drops(fx, at, 5, on * 1.0 + Vec3::Y * 3.4, 1.4, 0.08, rgb(1.0, 0.10, 0.01));
+            fx.smoke(at + Vec3::Y * 0.6, 2, radius * 0.65, BLACK);
         }
         (_, Some(1)) => {
             smoke::blast(fx, at, radius, 9, ground);
@@ -238,6 +252,39 @@ pub fn bursts(fx: &mut Effects, l: &Landed, at: Vec3, radius: f32) {
             }
         }
     }
+}
+
+/// Hellfire: fire goes straight up, one ball above the other, and on the ground it runs outward in a ring.
+fn pillar(fx: &mut Effects, at: Vec3, radius: f32, ground: bool) {
+    const LONG: f32 = 0.62;
+    const N: u32 = 14;
+    let (turn, which) = (fx.chance() * TAU, (fx.chance() * 8.0) as u32);
+    fx.show(LONG, move |canvas, t| {
+        let there = ((1.0 - t) * 2.5).min(1.0);
+        for k in 0..4 {
+            // (the upper ones come a little later, and are smaller)
+            let own = t - 0.05 * k as f32;
+            if own > 0.0 {
+                let up = 0.12 + k as f32 * 0.34 * eases(own * 2.4) + 0.25 * own;
+                let red = rgb(1.9, 1.05, 0.75).with_alpha(0.9 * there);
+                canvas.blaze(at + Vec3::Y * up, radius * (0.36 - 0.05 * k as f32), turn, Vec3::Y * 0.16, own * 0.95, which + k, red);
+            }
+        }
+        if ground {
+            let far = radius * (0.25 + 0.60 * eases(t * 1.4));
+            let strong = there * (t * 12.0).min(1.0);
+            for i in 0..N {
+                let own = luck(which * 31 + i);
+                let (z, x) = (turn + (i as f32 + 0.5 * own) / N as f32 * TAU).sin_cos();
+                let out = Vec3::new(x, 0.0, z);
+                // (high enough for raised ground, which would cut it off)
+                let foot = (at + out * far).with_y(at.y.max(0.26));
+                let tip = foot + (Vec3::Y - out * 0.35) * (0.42 + 0.22 * own) * (1.0 - 0.5 * t);
+                canvas.tongue(foot, tip, 0.20, rgb(1.8, 0.22, 0.02) * strong, rgb(1.1, 0.05, 0.004) * strong);
+                canvas.tongue(foot, foot.lerp(tip, 0.6), 0.10, rgb(1.9, 0.75, 0.15) * strong, rgb(1.4, 0.25, 0.02) * strong);
+            }
+        }
+    });
 }
 
 /// Small flames that spring up round a place, from the middle outward, and burn down the same way.
