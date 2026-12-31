@@ -163,19 +163,14 @@ pub fn fired(shot: &mut Fired) -> Option<&'static str> {
 
 /// Whether the burst which is the `n`th thing that happened has a look of its own, and needs none of the usual fire.
 pub fn own_burst(b: &Battle, fx: &mut Effects, n: usize) -> bool {
-    let Event::Burst { at, high, radius, harm: Harm::Blast, by: None } = b.events[n] else { return false };
-    let is = |id: u32, what: &dyn Fn(&Built) -> bool| b.sim.tower(id).is_some_and(what);
-    // the flak's shells are there at once: the rules tell of the shot right after, and that one is drawn with its burst
-    if matches!(b.events.get(n + 1), Some(Event::Fired { tower, at: goal }) if *goal == at && is(*tower, &|t| t.kind == Tower::Flak)) {
+    let Event::Burst { at, high, radius, harm: Harm::Blast, by } = b.events[n] else { return false };
+    if by == Some(Ending::PowderKeg) {
+        pulse::blows_up(fx, world(at, if high { HIGH } else { 0.05 }), radius);
         return true;
     }
-    // and of who dies burning by a powder keg before it blows up
-    let kegs = b.sim.towers.iter().any(|t| t.stats.ending == Some(Ending::PowderKeg));
-    let keg = kegs && b.events[..n].iter().any(|e| matches!(e, Event::Died { at: dead, .. } if *dead == at));
-    if keg {
-        pulse::blows_up(fx, world(at, if high { HIGH } else { 0.05 }), radius);
-    }
-    keg
+    // the flak's shells are there at once: the rules tell of the shot right after, and that one is drawn with its burst
+    let flak = |id: u32| b.sim.tower(id).is_some_and(|t| t.kind == Tower::Flak);
+    by.is_none() && matches!(b.events.get(n + 1), Some(Event::Fired { tower, at: goal }) if *goal == at && flak(*tower))
 }
 
 /// What has landed bursts, each in its own way.

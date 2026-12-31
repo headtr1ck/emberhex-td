@@ -9,6 +9,7 @@ mod blasts;
 mod briefing;
 mod clouds;
 mod corpses;
+mod deaths;
 mod device;
 mod dress;
 mod ends;

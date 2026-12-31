@@ -72,7 +72,7 @@ fn every_form_of_the_flak_is_seen_and_cheap() {
 fn a_flyer_is_hit_up_there_also_when_it_dies_of_it() {
     let mut g = alone(Tower::Pulse, 1, 0);
     let (here, there) = (Pos::new(3.0, 3.0), Pos::new(5.0, 3.0));
-    let died = |enemy, at| Event::Died { id: 1, enemy, at, ember: 0, harm: Harm::Shot, cold: false, way: Pos::default() };
+    let died = |enemy, at| Event::Died { id: 1, enemy, at, ember: 0, harm: Harm::Shot, by: None, cold: false, way: Pos::default() };
     g.change::<Battle>().events = vec![died(Enemy::Spore, here), died(Enemy::Crawler, there)];
     let b = g.get::<Battle>();
     assert_eq!(aim(b, here).y, HIGH);
@@ -85,7 +85,7 @@ fn a_burst_of_the_flak_and_of_a_powder_keg_have_a_look_of_their_own() {
     let flak = g.get::<Battle>().sim.towers[0].id;
     let at = Pos::new(4.0, 4.0);
     let burst = |by| Event::Burst { at, high: true, radius: 1.15, harm: Harm::Blast, by };
-    let died = Event::Died { id: 1, enemy: Enemy::Crawler, at, ember: 0, harm: Harm::Fire, cold: false, way: Pos::default() };
+    let died = Event::Died { id: 1, enemy: Enemy::Crawler, at, ember: 0, harm: Harm::Fire, by: None, cold: false, way: Pos::default() };
     let own = |g: &mut Game, events: Vec<Event>, n: usize| {
         g.change::<Battle>().events = events;
         let world = g.app.world_mut();
@@ -94,11 +94,8 @@ fn a_burst_of_the_flak_and_of_a_powder_keg_have_a_look_of_their_own() {
     assert!(own(&mut g, vec![burst(None), Event::Fired { tower: flak, at }], 0));
     assert!(!own(&mut g, vec![burst(None), Event::Fired { tower: flak, at: Pos::default() }], 0), "that shot went elsewhere");
     assert!(!own(&mut g, vec![burst(Some(Ending::Earthshaker))], 0) && !own(&mut g, vec![died.clone()], 0));
-    // (without such a gun nobody dies like that)
-    assert!(!own(&mut g, vec![died.clone(), burst(None)], 1));
-    g.change::<Battle>().sim.towers[0].stats.ending = Some(Ending::PowderKeg);
-    assert!(own(&mut g, vec![died.clone(), burst(None)], 1));
-    assert!(!own(&mut g, vec![burst(None), died], 0), "that one died of the burst");
+    assert!(!own(&mut g, vec![died, burst(None)], 1), "somebody else's burst where one died burning");
+    assert!(own(&mut g, vec![burst(Some(Ending::PowderKeg))], 0));
     let before = drawn(&mut g);
     g.frames(3);
     assert!(drawn(&mut g) > before + 100, "it blows up");

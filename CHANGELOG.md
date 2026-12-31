@@ -38,6 +38,10 @@ that of its release.
   and its bomb trails fire, until the ground is thrown up; rockets are pushed out, catch fire and draw a
   ribbon of smoke; mines tumble, dig themselves in, click and blink. Every path and every ending has a tail
   and a blast of its own, from the corkscrews of the Hornets to the dome of light of the Cataclysm.
+- **Each weapon has a death of its own.** The laser cuts them in two, the railgun tears them along its line, a
+  mine flips them onto their back, flyers that flak has hit spiral down, who burns runs on for a few steps,
+  and poison swells them until they burst. Of a Cataclysm only the shadow is left, burnt into the ground.
+  What lies there afterwards still tells what it was.
 
 ### Changed
 

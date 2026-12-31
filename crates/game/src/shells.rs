@@ -37,6 +37,11 @@ pub struct Mould {
     /// Hung on the bones while it falls: with its colours, and without them for what is of one colour.
     pub limp: Handle<Mesh>,
     pub bare: Handle<Mesh>,
+    /// What is left when it is torn in two: the part with its head, and the other.
+    pub halves: [Half; 2],
+    /// The middle of it, and how far it reaches from there.
+    pub heart: Vec3,
+    pub reach: Vec3,
     at: Vec<Vec3>,
     normal: Vec<Vec3>,
     colour: Vec<Vec3>,
@@ -46,6 +51,19 @@ pub struct Mould {
     /// When each corner breaks off, as a part of the time it takes to fade.
     order: Vec<f32>,
 }
+
+/// A half of a shell.
+pub struct Half {
+    pub limp: Handle<Mesh>,
+    /// Which of the corners of the whole it has.
+    corners: Vec<u32>,
+    index: Vec<u32>,
+    /// Which bones it hangs on.
+    pub bones: Vec<bool>,
+}
+
+/// They are torn across the middle of their length.
+pub const TORN: f32 = 0.0;
 
 #[derive(Resource, Default)]
 pub struct Moulds {
@@ -68,6 +86,36 @@ fn luck(n: usize) -> f32 {
     h = h.wrapping_mul(0x85EB_CA6B);
     h ^= h >> 13;
     (h & 0xFFFF) as f32 / 65536.0
+}
+
+impl Half {
+    fn new(whole: &Mesh, meshes: &mut Assets<Mesh>, faces: &[u32]) -> Self {
+        let mut corners = faces.to_vec();
+        corners.sort_unstable();
+        corners.dedup();
+        let index = faces.iter().filter_map(|i| corners.binary_search(i).ok()).map(|i| i as u32).collect::<Vec<_>>();
+        let mut limp = whole.clone();
+        let mut bones = vec![];
+        fn some<T: Copy>(all: &mut Vec<T>, corners: &[u32]) {
+            *all = corners.iter().map(|i| all[*i as usize]).collect();
+        }
+        for (_, values) in limp.attributes_mut() {
+            match values {
+                VertexAttributeValues::Float32x2(v) => some(v, &corners),
+                VertexAttributeValues::Float32x3(v) => some(v, &corners),
+                VertexAttributeValues::Float32x4(v) => some(v, &corners),
+                VertexAttributeValues::Uint16x4(v) => {
+                    some(v, &corners);
+                    bones = vec![false; v.iter().flatten().max().map_or(0, |n| *n as usize + 1)];
+                    // (the first is the one it hangs on most)
+                    v.iter().for_each(|b| bones[b[0] as usize] = true);
+                }
+                _ => {}
+            }
+        }
+        limp.insert_indices(Indices::U32(index.clone()));
+        Self { limp: meshes.add(limp), corners, index, bones }
+    }
 }
 
 impl Mould {
@@ -96,10 +144,18 @@ impl Mould {
         };
         let order = at.iter().enumerate().map(when).collect();
         let (bones, weights) = (bones.clone(), weights.clone());
-        let mut bare = mesh.clone();
+        let index: Vec<u32> = index;
+        let whole = mesh.clone();
+        let side = |head: bool| -> Vec<u32> {
+            let there = |f: &&[u32]| (f.iter().map(|i| at[*i as usize].z).sum::<f32>() / 3.0 < TORN) == head;
+            index.chunks(3).filter(there).flatten().copied().collect()
+        };
+        let halves = [true, false].map(|head| Half::new(&whole, meshes, &side(head)));
+        let reach = at.iter().fold(Vec3::ZERO, |far, p| far.max((p - middle).abs()));
+        let mut bare = whole;
         bare.remove_attribute(Mesh::ATTRIBUTE_COLOR);
         let bare = meshes.add(bare);
-        Some(Self { limp, bare, at, normal, colour, bones, weights, index, order })
+        Some(Self { limp, bare, halves, heart: middle, reach, at, normal, colour, bones, weights, index, order })
     }
 }
 
@@ -170,6 +226,7 @@ struct Corner {
 
 struct Shell {
     kind: Enemy,
+    half: Option<usize>,
     size: f32,
     at: Vec3,
     radius: f32,
@@ -224,16 +281,22 @@ pub struct Seen {
     pub at: Vec3,
     pub gone: f32,
     pub hurries: bool,
-    /// How high its lowest corner is above the ground.
+    /// How high its lowest corner is above the ground, and its highest.
     pub above: f32,
+    pub tall: f32,
+    /// How far it stretches from its middle.
+    pub reach: f32,
+    pub half: Option<usize>,
 }
 
 #[cfg(test)]
 impl Heap {
     pub fn seen(&self) -> impl Iterator<Item = Seen> {
         self.shells.iter().map(|s| {
-            let above = s.corners.iter().map(|c| c.at.y - c.low).fold(9.0, f32::min);
-            Seen { kind: s.kind, at: s.at, gone: s.gone, hurries: s.haste.is_some(), above }
+            let high = || s.corners.iter().map(|c| c.at.y - c.low);
+            let (above, tall) = (high().fold(9.0, f32::min), high().fold(-9.0, f32::max));
+            let reach = s.corners.iter().map(|c| c.at.distance(s.at)).fold(0.0, f32::max);
+            Seen { kind: s.kind, at: s.at, gone: s.gone, hurries: s.haste.is_some(), above, tall, reach, half: s.half }
         })
     }
     /// A shell lies somewhere else.
@@ -245,6 +308,8 @@ impl Heap {
 /// What a shell is made from: a body that has come to rest.
 pub struct Rest<'a> {
     pub kind: Enemy,
+    /// Only this half of it is left.
+    pub half: Option<usize>,
     pub size: f32,
     pub at: Vec3,
     pub radius: f32,
@@ -318,6 +383,8 @@ impl Shells<'_, '_> {
         let dust = match body.worn {
             Worn::Ice | Worn::Rime => Vec3::new(0.14, 0.25, 0.32),
             Worn::Green => Vec3::new(0.09, 0.19, 0.05),
+            Worn::Slag => Vec3::new(0.15, 0.12, 0.10),
+            Worn::Shade => Vec3::splat(0.004),
             _ if body.kind.hollow() => Vec3::new(0.17, 0.15, 0.17),
             _ => Vec3::new(0.095, 0.086, 0.092),
         };
@@ -346,10 +413,14 @@ impl Shells<'_, '_> {
         };
         let mut shell = Shell {
             kind: body.kind,
+            half: body.half,
             size: body.size,
             at: body.at,
             radius: body.radius,
-            corners: (0..m.at.len()).map(corner).collect(),
+            corners: body.half.map_or_else(
+                || (0..m.at.len()).map(corner).collect(),
+                |h| m.halves[h].corners.iter().map(|i| corner(*i as usize)).collect(),
+            ),
             age: 0.0,
             gone: 0.0,
             pace: 1.0 / FADES,
@@ -428,7 +499,8 @@ fn show(mut heaps: Query<(&mut Heap, &Mesh3d, &mut Visibility)>, moulds: Res<Mou
         if news {
             let (mut index, mut first) = (vec![], 0);
             for s in &h.shells {
-                index.extend(moulds.get(s.kind).into_iter().flat_map(|m| &m.index).map(|i| i + first));
+                let faces = moulds.get(s.kind).map_or(&[][..], |m| s.half.map_or(&m.index, |h| &m.halves[h].index));
+                index.extend(faces.iter().map(|i| i + first));
                 first += s.corners.len() as u32;
             }
             mesh.insert_indices(Indices::U32(index));

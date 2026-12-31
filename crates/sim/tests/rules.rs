@@ -8,7 +8,7 @@ use game3_sim::map::{Cell, hex_of};
 use game3_sim::maps::{self, MAPS, spots};
 use game3_sim::perks::{MASTERY, Perks, THIRD};
 use game3_sim::powers::{POWERS, Power};
-use game3_sim::sim::{BREEDS, Breed, Creature, Event, Group, LEFT_OVER, PAUSE, Phase, Refusal, Setup, Sim, Wave, boosted, holds};
+use game3_sim::sim::{BREEDS, Breed, Creature, Event, Group, LEFT_OVER, PAUSE, Phase, Refusal, Setup, Sim, Wave, Weapon, boosted, holds};
 use game3_sim::strengths::ADVISED;
 
 fn field(which: usize, waves: Vec<Wave>) -> Sim {
@@ -886,4 +886,147 @@ fn every_sort_of_alpha_comes_early_and_no_level_has_only_one() {
     for b in BREEDS {
         assert!(!b.told().0.is_empty() && !b.told().1.is_empty());
     }
+}
+
+/// Of what everybody died, and whose it was.
+fn deaths(events: &[Event]) -> Vec<(Harm, Option<Weapon>)> {
+    events.iter().filter_map(|e| if let Event::Died { harm, by, .. } = e { Some((*harm, *by)) } else { None }).collect()
+}
+
+#[test]
+fn the_dead_tell_which_tower_killed_them() {
+    for kind in TOWERS.into_iter().filter(|t| *t != Tower::Relay) {
+        let ends = endings(kind).into_iter().map(|f| (LAST, f));
+        for (level, form) in [(1, 0), (3, 0), (TOP, 0), (TOP, 1), (TOP, 2)].into_iter().chain(ends) {
+            let enemy = if kind == Tower::Flak { Enemy::Spore } else { Enemy::Crawler };
+            let mut sim = field(0, vec![group(enemy, 10)]);
+            let id = put(&mut sim, kind, Hex::new(4, 6), level, form);
+            sim.call_wave();
+            let dead = deaths(&run(&mut sim, 60));
+            let by = Weapon::of(sim.tower(id).unwrap());
+            assert_eq!((by.path(), by.ending()), ((level >= TOP).then_some(path(form)), kind.ending(level, form)));
+            assert!(dead.iter().all(|d| d.1 == Some(by)), "{kind:?} {level} {form}: {dead:?}");
+            // (most of the cold only holds them)
+            assert!(!dead.is_empty() || kind == Tower::Cryo, "{kind:?} {level} {form}");
+            assert!(
+                dead.iter().any(|d| d.0 == kind.spec().harm) || dead.is_empty() || kind.spec().harm == Harm::Shot,
+                "{kind:?}: {dead:?}"
+            );
+        }
+    }
+}
+
+/// A tower does its work until that has begun which goes on without it; then it is sold, and everybody is near death.
+fn afterwards(kind: Tower, form: u8, level: u8, begun: impl Fn(&Sim) -> bool) -> (Vec<(Harm, Option<Weapon>)>, Weapon) {
+    let mut sim = field(0, vec![group(Enemy::Crawler, 12)]);
+    sim.setup.strength = 1e5;
+    let id = put(&mut sim, kind, Hex::new(4, 6), level, form);
+    let by = Weapon::of(sim.tower(id).unwrap());
+    sim.call_wave();
+    while !begun(&sim) {
+        assert!(sim.ticks < 3000, "{kind:?} {form} never began");
+        sim.step();
+    }
+    sim.sell(id);
+    sim.events.clear();
+    sim.creatures.iter_mut().for_each(|c| c.health = 0.5);
+    (deaths(&run(&mut sim, 8)), by)
+}
+
+#[test]
+fn what_works_on_after_a_tower_is_gone_is_still_its_own() {
+    let burns = |sim: &Sim| sim.creatures.iter().any(|c| c.burn_time > 0.0);
+    let lies = |sim: &Sim| sim.zones.iter().any(|z| sim.creatures.iter().any(|c| c.at.distance(z.at) < z.radius));
+    let ill = |sim: &Sim| sim.creatures.iter().any(|c| c.poison_time > 0.0);
+    let flies = |sim: &Sim| sim.shots.iter().any(|s| s.flown > 0.5);
+    let on = |f: fn(&Creature) -> bool, n: usize| move |sim: &Sim| sim.creatures.iter().filter(|c| f(c)).count() >= n;
+    type Works<'a> = &'a dyn Fn(&Sim) -> bool;
+    let cases: [(&str, Tower, u8, u8, Harm, Works); 9] = [
+        ("embers", Tower::Pulse, 1, TOP, Harm::Fire, &burns),
+        ("the fire of a flamethrower", Tower::Flamer, 0, 1, Harm::Fire, &burns),
+        ("a wildfire", Tower::Flamer, ending(0, 1), LAST, Harm::Fire, &on(|c| c.burn_time > 0.0, 4)),
+        ("a lake of fire", Tower::Mortar, ending(2, 0), LAST, Harm::Fire, &lies),
+        ("ground that burns", Tower::Rockets, ending(2, 0), LAST, Harm::Fire, &lies),
+        ("a cloud", Tower::Toxin, 0, 1, Harm::Toxin, &lies),
+        ("the plague", Tower::Toxin, 1, TOP, Harm::Toxin, &ill),
+        ("a bomb in the air", Tower::Mortar, 0, 1, Harm::Blast, &flies),
+        ("a rocket in the air", Tower::Rockets, 0, 1, Harm::Blast, &flies),
+    ];
+    for (what, kind, form, level, harm, begun) in cases {
+        let (dead, by) = afterwards(kind, form, level, begun);
+        assert!(!dead.is_empty(), "nobody died of {what}");
+        assert!(dead.iter().all(|d| d.1 == Some(by)) && dead.iter().any(|d| d.0 == harm), "{what}: {dead:?}");
+    }
+}
+
+#[test]
+fn a_powder_keg_is_told_from_the_shots_and_the_fire_before_it() {
+    let (_, events, _) = against(Tower::Pulse, ending(1, 1), Enemy::Crawler, 20, 60);
+    let dead = deaths(&events);
+    let ends = |d: &(Harm, Option<Weapon>)| d.1.and_then(|w| w.ending()) == Some(Ending::PowderKeg);
+    assert!(dead.iter().all(ends));
+    assert!(dead.iter().any(|d| d.0 == Harm::Blast), "nobody was blown up: {dead:?}");
+}
+
+#[test]
+fn the_burst_of_a_powder_keg_is_known_whoever_dealt_the_last_blow() {
+    let keg = |e: &Event| matches!(e, Event::Burst { by: Some(Ending::PowderKeg), .. });
+    let mut sim = field(0, vec![group(Enemy::Shellback, 6)]);
+    put(&mut sim, Tower::Pulse, Hex::new(4, 6), LAST, ending(1, 1));
+    sim.call_wave();
+    while !sim.creatures.iter().any(|c| c.burn_time > 0.0) {
+        assert!(sim.ticks < 3000 && !sim.events.iter().any(keg));
+        sim.step();
+    }
+    sim.events.clear();
+    let laser = Weapon { id: 99, kind: Tower::Laser, level: 1, form: 0 };
+    let c = sim.creatures.iter_mut().find(|c| c.burn_time > 0.0).unwrap();
+    (c.health, c.last, c.by) = (0.0, Harm::Energy, Some(laser));
+    sim.step();
+    assert!(deaths(&sim.events).iter().any(|d| d.1 == Some(laser)), "{:?}", sim.events);
+    assert_eq!(sim.events.iter().filter(|e| keg(e)).count(), 1);
+}
+
+#[test]
+fn mines_are_whose_they_were() {
+    // those of the minelayer, and the bombs of a mortar that stayed where they fell
+    for (kind, form, level) in [(Tower::Minelayer, 0, 1), (Tower::Mortar, ending(1, 1), LAST)] {
+        let mut sim = field(0, vec![group(Enemy::Shellback, 10)]);
+        sim.setup.strength = if kind == Tower::Mortar { 300.0 } else { 0.01 };
+        let id = put(&mut sim, kind, Hex::new(4, 6), level, form);
+        let by = Weapon::of(sim.tower(id).unwrap());
+        sim.call_wave();
+        while sim.mines.iter().all(|m| m.arming > 0.0) {
+            assert!(sim.ticks < 3000, "{kind:?} laid none");
+            sim.step();
+        }
+        // from here on it only lies there
+        sim.shots.clear();
+        sim.setup.perks = Perks::default();
+        sim.events.clear();
+        let mut dead = vec![];
+        for _ in 0..3000 {
+            sim.towers[0].out = 1.0;
+            let goes_off = sim.mines.len();
+            sim.creatures.iter_mut().for_each(|c| c.health = c.health.min(0.5));
+            sim.step();
+            let now = deaths(&std::mem::take(&mut sim.events));
+            assert!(now.is_empty() || sim.mines.len() < goes_off);
+            dead.extend(now);
+        }
+        assert!(!dead.is_empty() && dead.iter().all(|d| *d == (Harm::Blast, Some(by))), "{kind:?}: {dead:?}");
+    }
+}
+
+#[test]
+fn the_lance_has_no_tower() {
+    let perks = Perks { powers: [3; 4], ..Perks::default() };
+    let mut sim = Sim::new(Setup { waves: vec![group(Enemy::Crawler, 6)], perks, ..plain() });
+    sim.call_wave();
+    run(&mut sim, 4);
+    sim.charge = [0.0; 4];
+    let at = sim.creatures[2].at;
+    assert!(sim.power(Power::Lance, at));
+    let dead = deaths(&run(&mut sim, 3));
+    assert!(!dead.is_empty() && dead.iter().all(|d| *d == (Harm::Blast, None)), "{dead:?}");
 }

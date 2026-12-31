@@ -138,6 +138,8 @@ pub struct Effects {
     pub kept: HashMap<u32, [f32; 6]>,
     luck: u32,
     pub shake: f32,
+    /// How many of the dead fall just now: the more there are, the less is made of each.
+    pub falling: usize,
     /// Which shape the last strike from the sky had.
     pub struck: usize,
 }
@@ -166,6 +168,7 @@ impl Default for Effects {
             kept: HashMap::new(),
             luck: 0x1234_5678,
             shake: 0.0,
+            falling: 0,
             struck: 0,
         }
     }

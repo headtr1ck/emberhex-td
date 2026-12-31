@@ -264,13 +264,15 @@ pub enum Event {
         at: Pos,
         closed: bool,
     },
-    /// `harm` is what killed it, `cold` whether it was slowed by frost, `way` where it was going.
+    /// `harm` is what killed it and `by` whose it was, if not a power of the player; `cold` whether it was
+    /// slowed by frost, `way` where it was going.
     Died {
         id: u32,
         enemy: Enemy,
         at: Pos,
         ember: u32,
         harm: Harm,
+        by: Option<Weapon>,
         cold: bool,
         way: Pos,
     },
@@ -303,6 +305,29 @@ pub enum Event {
     },
     Won,
     Lost,
+}
+
+/// The tower that did something, as it was then: its bombs, mines, fire and poison go on when it has become
+/// another one, or is gone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Weapon {
+    pub id: u32,
+    pub kind: Tower,
+    pub level: u8,
+    pub form: u8,
+}
+
+impl Weapon {
+    pub fn of(t: &Built) -> Self {
+        Self { id: t.id, kind: t.kind, level: t.level, form: t.form }
+    }
+    /// The path it has taken, if it is that far.
+    pub fn path(&self) -> Option<u8> {
+        (self.level >= TOP).then_some(path(self.form))
+    }
+    pub fn ending(&self) -> Option<Ending> {
+        self.kind.ending(self.level, self.form)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -344,11 +369,14 @@ pub struct Creature {
     stun_rest: f32,
     burn: f32,
     pub burn_time: f32,
+    /// Whose fire it is.
+    burner: Option<Weapon>,
     /// Its fire jumps on to others; dying in it, it blows up, and which tower that is to be thanked for.
     pub wild: bool,
-    keg: Option<u32>,
+    keg: Option<Weapon>,
     poison: f32,
     pub poison_time: f32,
+    poisoner: Option<Weapon>,
     plague: bool,
     brittle: f32,
     pub brittle_time: f32,
@@ -369,8 +397,9 @@ pub struct Creature {
     gone: bool,
     /// Its ember is worth more.
     rich: bool,
-    /// What hurt it last.
+    /// What hurt it last, and whose that was.
     pub last: Harm,
+    pub by: Option<Weapon>,
 }
 
 impl Shot {
@@ -426,7 +455,10 @@ impl Creature {
         self.boss() || self.spec().armour >= 9.0
     }
     /// Sets it on fire, or keeps the fire going.
-    fn ignite(&mut self, s: &Stats, by: u32) {
+    fn ignite(&mut self, s: &Stats, by: Weapon) {
+        if self.burn_time <= 0.0 || s.lasting >= self.burn {
+            self.burner = Some(by);
+        }
         self.burn = if self.burn_time > 0.0 { self.burn.max(s.lasting) } else { s.lasting };
         self.burn_time = self.burn_time.max(s.lasting_time);
         match s.ending {
@@ -451,7 +483,7 @@ impl Creature {
             self.stun_rest = time + 1.5;
         }
     }
-    fn hurt(&mut self, amount: f32, harm: Harm, pierce: f32) -> f32 {
+    fn hurt(&mut self, amount: f32, harm: Harm, pierce: f32, by: Option<Weapon>) -> f32 {
         if !self.there() {
             return 0.0;
         }
@@ -471,7 +503,7 @@ impl Creature {
         let done = whole.min(self.health);
         self.health -= done;
         if done > 0.0 {
-            self.last = harm;
+            (self.last, self.by) = (harm, by);
         }
         done
     }
@@ -536,6 +568,7 @@ pub struct Shot {
     target: Option<u32>,
     pub high: bool,
     pub tower: u32,
+    by: Weapon,
     stats: Stats,
     form: Option<u8>,
     /// It stays where it falls, as a mine.
@@ -558,7 +591,7 @@ pub struct Zone {
     brittle: f32,
     pub slow: f32,
     slow_time: f32,
-    tower: u32,
+    by: Weapon,
 }
 
 #[derive(Clone, Debug)]
@@ -1143,7 +1176,7 @@ impl Sim {
             let harm = Power::Lance.strength(rank) * self.more(Enemy::Crawler, wave);
             for c in self.creatures.iter_mut().filter(|c| c.there() && c.within(at, radius)) {
                 let far = (c.at.distance(at) / radius).clamp(0.0, 1.0);
-                c.hurt(harm * (1.0 - 0.4 * far), Harm::Blast, 1000.0);
+                c.hurt(harm * (1.0 - 0.4 * far), Harm::Blast, 1000.0, None);
             }
             self.events.push(Event::Struck { at, radius });
         }
@@ -1330,10 +1363,12 @@ impl Sim {
             stun_rest: 0.0,
             burn: 0.0,
             burn_time: 0.0,
+            burner: None,
             wild: false,
             keg: None,
             poison: 0.0,
             poison_time: 0.0,
+            poisoner: None,
             plague: false,
             brittle: 0.0,
             brittle_time: 0.0,
@@ -1349,6 +1384,7 @@ impl Sim {
             gone: false,
             rich: false,
             last: Harm::Shot,
+            by: None,
         }
     }
 
@@ -1387,12 +1423,12 @@ impl Sim {
         if !self.ticks.is_multiple_of(JUMPS as _) {
             return;
         }
-        let burning: Vec<_> =
-            self.creatures.iter().filter(|c| c.wild && c.there() && c.burn_time > 0.5).map(|c| (c.at, c.burn, c.burn_time)).collect();
+        let burning = self.creatures.iter().filter(|c| c.wild && c.there() && c.burn_time > 0.5);
+        let burning: Vec<_> = burning.map(|c| (c.at, c.burn, c.burn_time, c.burner)).collect();
         for c in self.creatures.iter_mut().filter(|c| c.there() && c.burn_time <= 0.0) {
-            if let Some((_, burn, time)) = burning.iter().find(|b| b.0.distance(c.at) < JUMP) {
+            if let Some((_, burn, time, by)) = burning.iter().find(|b| b.0.distance(c.at) < JUMP) {
                 // (a little shorter each time, or it would never go out)
-                (c.burn, c.burn_time, c.wild) = (*burn, time * 0.9, true);
+                (c.burn, c.burn_time, c.burner, c.wild) = (*burn, time * 0.9, *by, true);
             }
         }
     }
@@ -1454,10 +1490,10 @@ impl Sim {
             if c.burn_time <= 0.0 {
                 (c.wild, c.keg) = (false, None);
             } else {
-                c.hurt(c.burn * DT, Harm::Fire, 0.0);
+                c.hurt(c.burn * DT, Harm::Fire, 0.0, c.burner);
             }
             if c.poison_time > 0.0 {
-                c.hurt(c.poison * DT, Harm::Toxin, 0.0);
+                c.hurt(c.poison * DT, Harm::Toxin, 0.0, c.poisoner);
             }
             if c.rising > 0.0 {
                 c.rising -= DT;
@@ -1689,14 +1725,14 @@ impl Sim {
         let c = &mut self.creatures[i];
         let alive = c.health > 0.0;
         let amount = if by.stats.brute > 0.0 && c.brute() { amount * by.stats.brute } else { amount };
-        by.dealt += c.hurt(amount, harm, pierce);
+        by.dealt += c.hurt(amount, harm, pierce, Some(Weapon::of(by)));
         if alive && c.health <= 0.0 {
             by.kills += 1;
             c.rich = by.kind == Tower::Laser && by.level >= TOP && path(by.form) == 2;
         }
     }
 
-    fn blast(&mut self, at: Pos, high: bool, stats: &Stats, harm: Harm, reach: Reach, by: u32) -> (f32, u32) {
+    fn blast(&mut self, at: Pos, high: bool, stats: &Stats, harm: Harm, reach: Reach, by: Weapon) -> (f32, u32) {
         let mut dealt = 0.0;
         let mut kills = 0;
         for c in &mut self.creatures {
@@ -1708,7 +1744,7 @@ impl Sim {
             let far = (c.at.distance(at) / stats.radius.max(0.1)).clamp(0.0, 1.0);
             let part = 1.0 - 0.5 * ((far - 0.5) * 2.0).max(0.0);
             let more = if stats.brute > 0.0 && c.brute() { stats.brute } else { 1.0 };
-            dealt += c.hurt(stats.damage * part * more, harm, stats.pierce);
+            dealt += c.hurt(stats.damage * part * more, harm, stats.pierce, Some(by));
             kills += u32::from(c.health <= 0.0);
             if stats.stun > 0.0 {
                 c.hold(stats.stun);
@@ -1720,7 +1756,7 @@ impl Sim {
                 c.ignite(stats, by);
             }
         }
-        if let Some(t) = self.towers.iter_mut().find(|t| t.id == by) {
+        if let Some(t) = self.towers.iter_mut().find(|t| t.id == by.id) {
             t.dealt += dealt;
             t.kills += kills;
         }
@@ -1849,7 +1885,7 @@ impl Sim {
                     }
                     t.on.push(c.id);
                     self.hit(i, s.damage * DT, Harm::Fire, 0.0, t);
-                    self.creatures[i].ignite(&s, t.id);
+                    self.creatures[i].ignite(&s, Weapon::of(t));
                 }
             }
             Tower::Flamer => {
@@ -1869,7 +1905,7 @@ impl Sim {
                     let to = c.at - t.at;
                     if s.count == 3 || to.unit().dot(way) >= narrow || to.length() < 0.7 {
                         self.hit(i, s.damage * hotter * DT, Harm::Fire, 0.0, t);
-                        self.creatures[i].ignite(&s, t.id);
+                        self.creatures[i].ignite(&s, Weapon::of(t));
                     }
                 }
             }
@@ -1892,7 +1928,7 @@ impl Sim {
                             let at = self.creatures[i].at;
                             self.hit(i, s.damage, Harm::Shot, s.pierce, t);
                             if s.lasting > 0.0 {
-                                self.creatures[i].ignite(&s, t.id);
+                                self.creatures[i].ignite(&s, Weapon::of(t));
                             }
                             self.events.push(Event::Fired { tower: t.id, at });
                             if s.ending == Some(Ending::Ricochet) {
@@ -1920,7 +1956,7 @@ impl Sim {
                     Tower::Flak => {
                         let high = self.creatures[first].spec().flies;
                         let reach = if high { Reach::Air } else { Reach::Ground };
-                        let (dealt, kills) = self.blast(at, high, &s, Harm::Blast, reach, t.id);
+                        let (dealt, kills) = self.blast(at, high, &s, Harm::Blast, reach, Weapon::of(t));
                         t.dealt += dealt;
                         t.kills += kills;
                         self.events.push(Event::Fired { tower: t.id, at });
@@ -2008,6 +2044,7 @@ impl Sim {
             target,
             high,
             tower: t.id,
+            by: Weapon::of(t),
             stats: t.stats,
             form,
             sleeps,
@@ -2032,7 +2069,7 @@ impl Sim {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn zone(&mut self, harm: Harm, at: Pos, radius: f32, time: f32, s: &Stats, tower: u32, form: Option<u8>) {
+    fn zone(&mut self, harm: Harm, at: Pos, radius: f32, time: f32, s: &Stats, by: Weapon, form: Option<u8>) {
         let id = self.id();
         let (damage, lasting) = if harm == Harm::Fire { (s.lasting, s.lasting * 0.5) } else { (s.damage, s.lasting) };
         self.zones.push(Zone {
@@ -2050,7 +2087,7 @@ impl Sim {
             brittle: s.brittle,
             slow: s.slow,
             slow_time: s.slow_time,
-            tower,
+            by,
         });
     }
 
@@ -2094,9 +2131,9 @@ impl Sim {
                 let step = 5.5 * DT;
                 s.flown = (s.flown + DT * 2.0).min(1.0);
                 if to.length() <= step + 0.1 {
-                    self.blast(s.goal, s.high, &s.stats, Harm::Blast, Reach::Both, s.tower);
+                    self.blast(s.goal, s.high, &s.stats, Harm::Blast, Reach::Both, s.by);
                     if s.stats.ending == Some(Ending::Hellfire) && !s.high {
-                        self.zone(Harm::Fire, s.goal, s.stats.radius * 0.8, 1.8, &s.stats, s.tower, None);
+                        self.zone(Harm::Fire, s.goal, s.stats.radius * 0.8, 1.8, &s.stats, s.by, None);
                     }
                     return false;
                 }
@@ -2109,15 +2146,15 @@ impl Sim {
                 return true;
             }
             if s.kind == ShotKind::Glob {
-                self.zone(Harm::Toxin, s.goal, s.stats.radius, 3.6, &s.stats, s.tower, s.form);
+                self.zone(Harm::Toxin, s.goal, s.stats.radius, 3.6, &s.stats, s.by, s.form);
             } else if s.sleeps && self.sleeps_at(s) {
                 let id = self.id();
                 self.mines.push(Mine { id, from: s.goal, at: s.goal, arming: 0.3, tower: s.tower });
             } else {
-                self.blast(s.goal, false, &s.stats, Harm::Blast, Reach::Ground, s.tower);
+                self.blast(s.goal, false, &s.stats, Harm::Blast, Reach::Ground, s.by);
                 if s.kind == ShotKind::Shell && s.form == Some(2) {
                     let time = if s.stats.ending == Some(Ending::Eruption) { 6.0 } else { 3.4 };
-                    self.zone(Harm::Fire, s.goal, s.stats.radius * 0.9, time, &s.stats, s.tower, None);
+                    self.zone(Harm::Fire, s.goal, s.stats.radius * 0.9, time, &s.stats, s.by, None);
                 }
             }
             false
@@ -2148,18 +2185,24 @@ impl Sim {
                 if z.slow > 0.0 {
                     c.slow_down(z.slow, z.slow_time);
                 }
-                dealt += c.hurt(z.damage * DT, z.harm, 0.0);
+                dealt += c.hurt(z.damage * DT, z.harm, 0.0, Some(z.by));
                 kills += u32::from(c.health <= 0.0);
                 if z.harm == Harm::Fire {
+                    if c.burn_time <= 0.0 || z.lasting >= c.burn {
+                        c.burner = Some(z.by);
+                    }
                     c.burn = if c.burn_time > 0.0 { c.burn.max(z.lasting) } else { z.lasting };
                     c.burn_time = c.burn_time.max(1.0);
                 } else {
+                    if c.poison_time <= 0.0 || z.lasting >= c.poison {
+                        c.poisoner = Some(z.by);
+                    }
                     c.poison = if c.poison_time > 0.0 { c.poison.max(z.lasting) } else { z.lasting };
                     c.poison_time = z.lasting_time;
                     c.plague |= z.plague;
                 }
             }
-            if let Some(t) = self.towers.iter_mut().find(|t| t.id == z.tower) {
+            if let Some(t) = self.towers.iter_mut().find(|t| t.id == z.by.id) {
                 t.dealt += dealt;
                 t.kills += kills;
             }
@@ -2178,11 +2221,11 @@ impl Sim {
             if !self.creatures.iter().any(|c| c.there() && !c.spec().flies && c.within(m.at, 0.32)) {
                 return true;
             }
-            if let Some(mut s) = self.tower(m.tower).map(|t| t.stats) {
+            if let Some((mut s, by)) = self.tower(m.tower).map(|t| (t.stats, Weapon::of(t))) {
                 if s.ending == Some(Ending::Sleepers) {
                     s.damage *= 2.5;
                 }
-                self.blast(m.at, false, &s, Harm::Blast, Reach::Ground, m.tower);
+                self.blast(m.at, false, &s, Harm::Blast, Reach::Ground, by);
             }
             false
         });
@@ -2229,7 +2272,7 @@ impl Sim {
                         let (at, high) = (self.creatures[j].at, self.creatures[j].spec().flies);
                         let s = t.stats;
                         // (the pad is among the towers now: what was done is counted there)
-                        self.blast(at, high, &s, Harm::Blast, if high { Reach::Air } else { Reach::Ground }, t.id);
+                        self.blast(at, high, &s, Harm::Blast, if high { Reach::Air } else { Reach::Ground }, Weapon::of(&t));
                         continue;
                     }
                     self.hit(j, t.stats.damage, Harm::Shot, t.stats.pierce, &mut t);
@@ -2274,6 +2317,7 @@ impl Sim {
                     at: c.at,
                     ember,
                     harm: c.last,
+                    by: c.by,
                     cold: c.slow > 0.25 || c.brittle_time > 0.0,
                     way: c.way,
                 });
@@ -2281,7 +2325,7 @@ impl Sim {
                     kegs.push((c.at, c.spec().flies, c.most, by));
                 }
                 if c.plague && c.poison_time > 0.0 {
-                    plague.push((c.at, c.poison, c.poison_time));
+                    plague.push((c.at, c.poison, c.poison_time, c.poisoner));
                 }
                 if matches!(c.kind, Enemy::Brood | Enemy::Geode) {
                     young.push(c);
@@ -2306,11 +2350,15 @@ impl Sim {
         }
         self.creatures = left;
         for (at, high, most, by) in kegs {
-            let blast = Stats { damage: 55.0 + most * 0.12, radius: 1.15, ..Tower::Mortar.stats(1, 0) };
+            let ending = Some(Ending::PowderKeg);
+            let blast = Stats { damage: 55.0 + most * 0.12, radius: 1.15, ending, ..Tower::Mortar.stats(1, 0) };
             self.blast(at, high, &blast, Harm::Blast, Reach::Both, by);
         }
-        for (at, poison, time) in plague {
+        for (at, poison, time, by) in plague {
             for c in self.creatures.iter_mut().filter(|c| !c.spec().flies && c.at.distance(at) < 1.2) {
+                if c.poison_time <= 0.0 || poison > c.poison {
+                    c.poisoner = by;
+                }
                 c.poison = c.poison.max(poison);
                 c.poison_time = c.poison_time.max(time);
                 c.plague = true;

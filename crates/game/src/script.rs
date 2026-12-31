@@ -6,7 +6,9 @@
 //! game, `crowd N` sends N creatures that don't die (`crowd N KIND` all of one kind), `parade N` one of each kind every N seconds, `row KIND N SECONDS`
 //! N of one kind so far apart, and `giants` the same as alphas, `alpha KIND BREED` an alpha of that sort (more pairs send
 //! more of them, one behind the other), `wound PART` leaves all alphas that much of their health and `burn N` sets them on
-//! fire for N seconds, `strike COL ROW N` the lance's fireball in its Nth shape, `look COL ROW FAR DOWN` looks at a hex
+//! fire for N seconds, `kill HARM COLD` lets the first one die of a harm (its number), `kill ID LEVEL FORM COLD HARM` as if
+//! that tower had done it, or `kill lance`, `until COL ROW` waits until one is at a hex, `weak` leaves none of them any
+//! health, `strike COL ROW N` the lance's fireball in its Nth shape, `look COL ROW FAR DOWN` looks at a hex
 //! from close by (so many degrees down, or as usual), `skip N` lets N seconds of the game go by at once, `fired` waits until a tower fires
 //! and `bursts` for a blast, `hold N` lets nobody move for so long,
 //! `fps` prints how fast it runs, and with `GAME3_FAST` how long the graphics chip needs for each step.
@@ -19,15 +21,15 @@ use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::window::{PrimaryWindow, WindowEvent};
 use game3_sim::bot::Bot;
-use game3_sim::hex::Hex;
-use game3_sim::kinds::{ENEMIES, Enemy, HARMS, Tower, choice};
+use game3_sim::hex::{Hex, Pos};
+use game3_sim::kinds::{ENEMIES, Enemy, HARMS, Harm, Tower, choice};
 use game3_sim::perks::THIRD;
 use game3_sim::powers::Power;
-use game3_sim::sim::{BREEDS, Breed, Event, Group, Wave};
+use game3_sim::sim::{BREEDS, Breed, Creature, Event, Group, Sim, Wave, Weapon};
 use game3_sim::strengths::ADVISED;
 
 use crate::battle::{Battle, Begin};
-use crate::board::{height, world};
+use crate::board::{height, on_map, world};
 use crate::camera::{Near, PITCH};
 use crate::effects::Effects;
 use crate::menus::Nav;
@@ -41,6 +43,44 @@ struct Script {
     wait: f32,
     frames: u32,
     time: f32,
+}
+
+/// A creature dies as if a tower had done it, or by a harm that has a number, or by the lance.
+fn killed(sim: &mut Sim, i: usize, who: &str, [level, form, cold]: [f32; 3], harm: Option<&str>) {
+    let at = sim.creatures[i].at;
+    let c = &mut sim.creatures[i];
+    c.health = 0.0;
+    if let Some(harm) = who.parse().ok().and_then(|n: usize| HARMS.get(n)) {
+        (c.last, c.by, c.brittle_time) = (*harm, None, level);
+        return;
+    }
+    c.brittle_time = cold;
+    let Some(kind) = Tower::from_id(who) else {
+        (c.last, c.by) = (Harm::Blast, None);
+        sim.events.push(Event::Struck { at, radius: 1.0 });
+        return;
+    };
+    let by = sim.towers.iter().find(|t| t.kind == kind).map(|t| (t.id, t.at));
+    let (tower, from) = by.unwrap_or((0, at + Pos::new(-1.6, 0.4)));
+    let by = Weapon { id: tower, kind, level: level as u8, form: form as u8 };
+    let usual = if kind == Tower::Dronepad { Harm::Shot } else { kind.spec().harm };
+    c.last = harm.and_then(|h| h.parse().ok()).and_then(|n: usize| HARMS.get(n)).copied().unwrap_or(usual);
+    c.by = Some(by);
+    // what is seen of the shot
+    match (kind, c.last) {
+        (Tower::Railgun, _) => sim.events.push(Event::Ray { tower, to: from + (at - from).unit() * 5.0 }),
+        (Tower::Tesla, _) => sim.events.push(Event::Arc { tower, points: vec![from, at] }),
+        (Tower::Pulse, Harm::Shot) => sim.events.push(Event::Fired { tower, at }),
+        (_, Harm::Blast) => {
+            let stats = kind.stats(by.level, by.form);
+            let high = sim.creatures[i].spec().flies;
+            sim.events.push(Event::Burst { at, high, radius: stats.radius, harm: Harm::Blast, by: by.ending() });
+            if kind == Tower::Flak {
+                sim.events.push(Event::Fired { tower, at });
+            }
+        }
+        _ => {}
+    }
 }
 
 fn play(
@@ -58,6 +98,7 @@ fn play(
     time: Res<Time<Real>>,
     mut pace: ResMut<Time<Virtual>>,
     spans: Res<DiagnosticsStore>,
+    near: Option<Res<Near>>,
     mut fx: ResMut<Effects>,
 ) {
     script.frames += 1;
@@ -161,13 +202,29 @@ fn play(
             }
         }
         "kill" => {
-            // whoever is furthest dies: of which harm, and whether of cold
-            if let Some(mut b) = battle
-                && let Some(c) = b.sim.creatures.iter_mut().filter(|c| c.health > 0.0).min_by(|a, b| a.left.total_cmp(&b.left))
-            {
-                c.health = 0.0;
-                c.last = HARMS[number(1) as usize];
-                c.brittle_time = number(2);
+            // whoever is furthest dies, or whoever is nearest to where one looks: of which harm, and whether of cold;
+            // or by which tower, with its level and form, whether of cold, and of a harm that isn't its usual one
+            if let Some(mut b) = battle {
+                let near = near.map(|n| on_map(n.0));
+                let far = |c: &Creature| near.map_or(c.left, |n| c.at.distance(n));
+                let there = b.sim.creatures.iter().enumerate().filter(|(_, c)| c.health > 0.0);
+                let first = there.min_by(|a, b| far(a.1).total_cmp(&far(b.1))).map(|c| c.0);
+                if let Some(i) = first {
+                    killed(&mut b.sim, i, words[1], [number(2), number(3), number(4)], words.get(5).copied());
+                }
+            }
+        }
+        "until" => {
+            // somebody is at that hex, on the ground or above it
+            let hex = Hex::new(number(1) as i32, number(2) as i32);
+            if battle.is_some_and(|b| !b.sim.creatures.iter().any(|c| c.at.distance(hex.centre()) < 0.3)) {
+                script.lines.push_front(line.clone());
+            }
+        }
+        "weak" => {
+            // nobody has any health left to speak of
+            if let Some(mut b) = battle {
+                b.sim.creatures.iter_mut().for_each(|c| c.health = c.health.min(0.01));
             }
         }
         "row" | "giants" => {

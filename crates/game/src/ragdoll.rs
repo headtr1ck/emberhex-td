@@ -117,6 +117,11 @@ impl Limb {
         Self { on, joint, rest, long: long.max(0.01), thick, bends, tip, speed, from, now }
     }
 
+    /// Where it begins and where it ends.
+    pub fn ends(&self) -> (Vec3, Vec3) {
+        (self.from, self.tip)
+    }
+
     /// How it is turned, seen from what it hangs on.
     pub fn bent(&self, all: &[Limb], body: Quat) -> Quat {
         self.on.map_or(body, |i| all[i].now).inverse() * self.now
@@ -170,6 +175,18 @@ impl Body {
         }
     }
 
+    /// It is somewhere else now, and turned another way.
+    pub fn put(&mut self, at: Vec3, turn: Quat) {
+        let (was, back) = (self.at, turn * self.turn.inverse());
+        (self.at, self.turn) = (at + turn * self.middle, turn);
+        for c in &mut self.corners {
+            c.at = self.at + turn * c.rest;
+        }
+        for l in &mut self.limbs {
+            l.tip = self.at + back * (l.tip - was);
+        }
+    }
+
     /// Throws it: `push` is a speed, `spin` a turn in radians a second. Limbs get their share.
     pub fn push(&mut self, push: Vec3, spin: Vec3) {
         (self.still, self.calm, self.age) = (false, 0.0, 0.0);
@@ -178,6 +195,13 @@ impl Body {
         }
         for l in &mut self.limbs {
             l.speed += push * 0.8 + spin.cross(l.tip - self.at);
+        }
+    }
+
+    /// What was its upper side pulls down, and its lower side up, until it lies on its back.
+    pub fn turn_over(&mut self, dt: f32) {
+        if !self.still {
+            self.corners.iter_mut().for_each(|c| c.speed.y -= c.rest.y.signum() * 1.6 * GRAVITY * dt);
         }
     }
 
@@ -219,6 +243,7 @@ impl Body {
             // whatever is in the ground comes up slowly, and that is no speed
             let deep = self.corners.map(|c| (land.height(c.at.xz()) - c.at.y).max(0.0));
             let up = Vec3::Y * deep.iter().copied().fold(0.0, f32::max).min(0.02);
+            let before = self.corners.map(|c| c.at);
             self.corners.iter_mut().for_each(|c| c.at += up);
             let under = deep.map(|d| (d - up.y).max(0.0));
             let was = self.corners.map(|c| c.at);
@@ -235,12 +260,13 @@ impl Body {
                 }
                 self.stiffen();
             }
-            for ((c, was), hit) in self.corners.iter_mut().zip(was).zip(hits) {
+            for (((c, was), before), hit) in self.corners.iter_mut().zip(was).zip(before).zip(hits) {
                 c.speed = ((c.at - was) / dt * (1.0 - 0.3 * dt)).clamp_length_max(FASTEST);
                 if hit > 0.7 {
                     c.speed.y += hit * BOUNCE;
                 }
-                fastest = fastest.max(c.speed.length());
+                // (nor is it one to fall back by what it came up: so it goes on forever on the edge of a hex)
+                fastest = fastest.max(c.speed.length().min(c.at.distance(before) / dt));
             }
         }
         // a little life is left in them at first
