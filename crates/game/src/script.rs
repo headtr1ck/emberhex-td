@@ -3,7 +3,9 @@
 //! `GAME3_SCRIPT="wait 3; shot menu.png; tap 200 600; quit"`: positions are in units of the
 //! interface (412 wide). `hex COL ROW` touches a hex, `press`, `move` and `release` are single
 //! steps, `put ID COL ROW LEVEL FORM` builds a tower for nothing, `level N` starts a level, `endless N` the same without an end, `bot N` lets the scripted player play for N seconds of the
-//! game, `crowd N` sends N creatures that don't die, `parade N` one of each kind every N seconds, `fps` prints how fast it runs.
+//! game, `crowd N` sends N creatures that don't die, `parade N` one of each kind every N seconds, `row KIND N SECONDS`
+//! N of one kind so far apart, and `giants` the same as alphas, `look COL ROW FAR` looks at a hex from
+//! close by, `skip N` lets N seconds of the game go by at once, `fps` prints how fast it runs.
 
 use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::prelude::*;
@@ -18,6 +20,7 @@ use game3_sim::strengths::ADVISED;
 
 use crate::battle::{Battle, Begin};
 use crate::board::{height, world};
+use crate::camera::Near;
 use crate::menus::Nav;
 use crate::save::Progress;
 use crate::ui::Screen;
@@ -98,6 +101,13 @@ fn play(
             progress.cinders = number(1) as u32;
             nav.dirty = true;
         }
+        "skip" => {
+            // so many seconds of the game go by at once
+            if let Some(mut b) = battle {
+                (0..(number(1) * 30.0) as u32).for_each(|_| b.sim.step());
+                b.sim.events.clear();
+            }
+        }
         "charged" => {
             if let Some(mut b) = battle {
                 b.sim.charge = [0.0; 4];
@@ -148,7 +158,7 @@ fn play(
                 c.brittle_time = number(2);
             }
         }
-        "row" => {
+        "row" | "giants" => {
             // so many of one kind (its number), so many seconds apart, and perhaps more kinds
             if let Some(mut b) = battle {
                 let kinds = (0..).map(|i| 3 * i + 1).take_while(|i| words.get(*i).is_some());
@@ -158,7 +168,7 @@ fn play(
                     gap: number(i + 2),
                     start: 0.0,
                     entrance: 0,
-                    alpha: 1.0,
+                    alpha: if words[0] == "giants" { 4.0 } else { 1.0 },
                 };
                 b.sim.setup.waves = vec![Wave(kinds.map(group).collect())];
                 b.sim.call_wave();
@@ -189,6 +199,7 @@ fn play(
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(String::from(words[1])));
             script.wait = 0.4;
         }
+        "look" => commands.insert_resource(Near(world(Hex::new(number(1) as i32, number(2) as i32).centre(), 0.0), number(3))),
         // the game runs so much slower: the script itself doesn't
         "slow" => pace.set_relative_speed(number(1)),
         "fps" => {
