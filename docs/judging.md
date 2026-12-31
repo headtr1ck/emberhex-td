@@ -515,3 +515,20 @@ After two rounds of repairs another judge saw ten of the thirteen towers, again 
 "Is the request met? No, not fully": laser and railgun are varied, and most endings exciting, but Wildfire shows three
 directions at each nozzle, the Blue Flame is again a thin blue line, and the first levels of pulse gun and drones, which
 a player sees first, are plain. A third round is on its way.
+
+## The deaths, second look
+
+Another judge saw the second round: bodies as black silhouettes before the fire, a grey skin and a cool rim, a death of
+its own for the Blue Flame, bosses that lose limb after limb.
+
+| Death | First | Second | | Death | First | Second |
+|---|---|---|---|---|---|---|
+| Laser | 8 | 9 | | Railgun; Lance | 6; 4 | 7; 7 |
+| Tesla coil | 8 | 8 | | Rockets; Hellfire's kind of blast | 6 | 7; 6 |
+| Cold | 9 | 8 | | Toxin | 6 | 7 |
+| Flamethrower | 5 | 8 | | Pulse gun; mortar | 6; 4 | 6; 6 |
+| Cataclysm; Headhunter | 9; 8 | 8; 8 | | Bunker Buster; Earthshaker | 5; 7 | 6; 5 |
+| Blue Flame; White Heat | 3; 7 | 7; 7 | | Flak | 6 | 4 |
+| Frozen, then shot | 3 | 7 | | Drones; Ricochet | 3; 4 | 4; 4 |
+
+The Queen 8 ("worthy"), the Titan 7: "both share the same script". Nothing is too gruesome.
