@@ -40,6 +40,8 @@ pub struct Stage<'a> {
     pub at: Vec3,
     /// Those it uses now, in their order.
     pub muzzles: Vec<Vec3>,
+    /// Of beams: the number of the muzzle that each of those is.
+    pub arms: Vec<u8>,
     /// Where its barrels point, tilted as they are.
     pub ahead: Vec3,
     pub now: f32,
