@@ -106,6 +106,7 @@ struct CreatureView {
     yaw: f32,
     /// Where it came from, seen from the entrance, and how much of that way it has done.
     from: Vec3,
+    door: Vec3,
     out: f32,
     deep: f32,
     player: Option<Entity>,
@@ -412,6 +413,9 @@ fn turning(mut nodes: Query<&mut Transform>, all: Query<(&Parts, &Turning)>, tim
     }
 }
 
+/// Where the slope out of a cave ends, as a part of the way from the entrance to its depth.
+const SLOPE: f32 = 0.3;
+
 fn creatures(
     mut commands: Commands,
     battle: Option<Res<Battle>>,
@@ -444,6 +448,7 @@ fn creatures(
                 yaw: if new { yaw(Pos::new(-from.x, -from.z)) } else { yaw(way) },
                 deep: low,
                 from,
+                door: world(c.here.centre(), 0.0),
                 out,
                 player: None,
                 dying: None,
@@ -466,7 +471,13 @@ fn creatures(
         view.out = (view.out + dt * speed * c.pace.max(0.4) / 1.6).min(1.0);
         let goal = if c.under { -1.3 } else { low };
         view.deep += (goal - view.deep) * (dt * 6.0 * speed).min(1.0);
-        place.translation = world(at, view.deep) + view.from * (1.0 - view.out);
+        place.translation = world(at, view.deep) + view.from.with_y(0.0) * (1.0 - view.out);
+        if view.out < 1.0 {
+            // it is as deep as the slope where it is: at the entrance it is out, however far it still lags behind
+            let way = view.from.with_y(0.0);
+            let behind = (place.translation - view.door).dot(way) / way.length_squared();
+            place.translation.y += view.from.y * ((behind - SLOPE) / (1.0 - SLOPE)).clamp(0.0, 1.0);
+        }
         view.iced = c.stun > 0.0 && c.slow >= 0.6;
         // stunned, it shivers
         if c.stun > 0.0 && playing && !view.iced {
