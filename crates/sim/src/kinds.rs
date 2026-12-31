@@ -241,7 +241,7 @@ impl Enemy {
                 stunned: 0.25,
                 boss: true,
                 ember: 140,
-                bite: 10,
+                bite: 6,
                 worth: 150.0,
                 gap: 6.0,
                 size: 0.55,
@@ -259,7 +259,7 @@ impl Enemy {
                 flies: true,
                 boss: true,
                 ember: 160,
-                bite: 10,
+                bite: 8,
                 worth: 170.0,
                 gap: 7.0,
                 size: 0.6,
@@ -277,7 +277,7 @@ impl Enemy {
                 stunned: 0.0,
                 boss: true,
                 ember: 300,
-                bite: 20,
+                bite: 12,
                 worth: 420.0,
                 gap: 9.0,
                 size: 0.7,
@@ -344,7 +344,7 @@ impl Enemy {
                 speed: 0.95,
                 flies: true,
                 ember: 11,
-                bite: 2,
+                bite: 1,
                 worth: 13.0,
                 gap: 1.3,
                 size: 0.35,
@@ -362,7 +362,7 @@ impl Enemy {
                 stunned: 0.0,
                 boss: true,
                 ember: 320,
-                bite: 20,
+                bite: 12,
                 worth: 430.0,
                 gap: 9.0,
                 size: 0.7,
@@ -516,9 +516,9 @@ impl Ending {
     fn of(self, s: Stats) -> Stats {
         let s = Stats { ending: Some(self), ..s };
         match self {
-            BulletStorm => Stats { damage: 48.0, range: 3.0, ..s },
-            Ricochet => Stats { damage: 44.0, rate: 6.0, range: 3.1, ..s },
-            WhiteHeat => Stats { damage: 115.0, lasting: 110.0, lasting_time: 4.0, range: 3.3, ..s },
+            BulletStorm => Stats { damage: 45.0, range: 3.0, ..s },
+            Ricochet => Stats { damage: 36.0, rate: 6.0, range: 3.1, ..s },
+            WhiteHeat => Stats { damage: 125.0, lasting: 130.0, lasting_time: 4.0, range: 3.3, ..s },
             PowderKeg => Stats { damage: 90.0, lasting: 70.0, lasting_time: 4.0, range: 3.2, ..s },
             Hydra => Stats { damage: 38.0, rate: 3.6, range: 3.1, count: 5, ..s },
             Earthshaker => Stats { damage: 430.0, radius: 1.7, stun: 1.1, range: 5.2, ..s },
@@ -812,7 +812,14 @@ impl Tower {
 
     /// What the step up to a level costs. Level 1 is building it.
     pub fn price(self, level: u8) -> u32 {
-        let times = [1.0, 0.8, 1.4, 2.6, 5.0][level as usize - 1];
+        // (the last step makes most of a pulse gun, and the dear ones must be within reach at all)
+        let last = match self {
+            Self::Pulse => 6.5,
+            Self::Flamer => 4.6,
+            Self::Mortar => 4.3,
+            _ => 4.1,
+        };
+        let times = [1.0, 0.8, 1.4, 2.6, last][level as usize - 1];
         // to the next 5
         ((self.spec().cost as f32 * times / 5.0).round() * 5.0) as u32
     }

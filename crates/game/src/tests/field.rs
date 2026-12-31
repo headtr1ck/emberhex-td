@@ -2,7 +2,7 @@
 
 use game3_sim::hex::Hex;
 use game3_sim::kinds::{Enemy, Harm, Tower, choice};
-use game3_sim::sim::{Group, Phase, Wave};
+use game3_sim::sim::{Breed, Group, Phase, Wave};
 
 use super::game::*;
 use crate::battle::{Battle, Begin};
@@ -53,7 +53,8 @@ pub fn choose(g: &mut Game, hex: Hex, what: Choice) {
 
 /// Whoever is sent comes now, and none of them dies of what the towers do. The fight goes on after them.
 pub fn send(g: &mut Game, who: &[(Enemy, u32)]) {
-    let group = |&(enemy, count): &(Enemy, u32)| Group { enemy, count, gap: 0.25, start: 0.0, entrance: 0, alpha: 1.0 };
+    let group =
+        |&(enemy, count): &(Enemy, u32)| Group { enemy, count, gap: 0.25, start: 0.0, entrance: 0, alpha: 1.0, breed: Breed::Leader };
     send_wave(g, Wave(who.iter().map(group).collect()));
 }
 
@@ -63,7 +64,7 @@ pub fn send_wave(g: &mut Game, wave: Wave) {
     let now = sim.wave;
     sim.setup.waves.truncate(now);
     // somebody who never comes: so it isn't won
-    let never = Group { enemy: Enemy::Crawler, count: 1, gap: 0.0, start: 1e9, entrance: 0, alpha: 1.0 };
+    let never = Group { enemy: Enemy::Crawler, count: 1, gap: 0.0, start: 1e9, entrance: 0, alpha: 1.0, breed: Breed::Leader };
     sim.setup.waves.extend([wave, Wave(vec![never])]);
     sim.setup.strength = 1e6;
     (sim.integrity, sim.most_integrity) = (1_000_000, 1_000_000);

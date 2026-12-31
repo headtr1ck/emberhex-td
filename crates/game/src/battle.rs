@@ -10,7 +10,7 @@ use game3_sim::kinds::{Enemy, Tower};
 use game3_sim::levels::{self, LEVELS, Level, PER_SECTOR};
 use game3_sim::perks::Perks;
 use game3_sim::powers::Power;
-use game3_sim::sim::{DT, Event, Group, Phase, Sim, Wave};
+use game3_sim::sim::{Breed, DT, Event, Group, Phase, Sim, Wave};
 
 use crate::board::{self, OnField};
 use crate::effects::Effects;
@@ -42,7 +42,7 @@ pub struct Battle {
     pub over: f32,
     pub counted: bool,
     /// Who has just come, whether it is an alpha, and how long that is still said.
-    pub boss: Option<(Enemy, bool, f32)>,
+    pub boss: Option<(Enemy, Option<Breed>, f32)>,
     pub hurt: f32,
     /// In an endless mission: the most waves held here before.
     pub record: Option<u32>,
@@ -145,6 +145,7 @@ fn parade(level: usize, entrances: usize) -> Vec<Wave> {
             start: i as f32 * 0.6,
             entrance: (w + i) % entrances,
             alpha: 1.0,
+            breed: Breed::Leader,
         };
         Wave(kinds.iter().enumerate().map(group).collect())
     };

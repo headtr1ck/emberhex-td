@@ -1,7 +1,7 @@
 use game3_sim::hex::Hex;
 use game3_sim::kinds::{Enemy, TOWERS, Tower};
 use game3_sim::map::Cell;
-use game3_sim::sim::{Group, Phase, Wave};
+use game3_sim::sim::{Breed, Group, Phase, Wave};
 
 use super::field::*;
 use super::game::*;
@@ -304,7 +304,7 @@ fn the_first_level_teaches_how_to_play() {
 fn who_comes_next_is_seen_above_the_field() {
     let mut g = Game::with(&veteran(10));
     at_level(&mut g, 5, &[Tower::Pulse]);
-    let group = |enemy, count, alpha| Group { enemy, count, gap: 0.1, start: 0.0, entrance: 0, alpha };
+    let group = |enemy, count, alpha| Group { enemy, count, gap: 0.1, start: 0.0, entrance: 0, alpha, breed: Breed::Leader };
     let next = Wave(vec![group(Enemy::Crawler, 7, 1.0), group(Enemy::Spore, 5, 1.0), group(Enemy::Shellback, 1, 3.0)]);
     g.change::<Battle>().sim.setup.waves[1] = next.clone();
     g.tap(Act::Call);
@@ -312,9 +312,11 @@ fn who_comes_next_is_seen_above_the_field() {
     assert!(["7", "5", "ALPHA", "air"].iter().all(|w| words.lines().any(|l| l == *w)), "{words}");
     send_wave(&mut g, next);
     g.seconds(0.3);
-    assert!(g.words().contains("ALPHA SHELLBACK"), "{}", g.words());
+    for says in ["ALPHA\nSHELLBACK", "Large and tough."] {
+        assert!(g.words().contains(says), "{}", g.words());
+    }
     g.seconds(4.0);
-    assert!(!g.words().contains("ALPHA SHELLBACK"), "it is said for a while only: {}", g.words());
+    assert!(!g.words().contains("ALPHA\nSHELLBACK"), "it is said for a while only: {}", g.words());
 }
 
 #[test]

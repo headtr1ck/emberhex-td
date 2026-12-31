@@ -1429,8 +1429,8 @@ fn draw(
         for n in 0..t.level {
             let off = (f32::from(n) - f32::from(t.level - 1) / 2.0) * 0.17;
             let mark = at + Vec3::new(off, 0.05, 0.47);
-            canvas.bar(mark, 0.13, 0.085, 0.0, 1.0, LinearRgba::new(0.01, 0.01, 0.02, 0.8));
-            canvas.bar(mark, 0.095, 0.05, 0.0, 1.0, lamp);
+            canvas.bar(false, mark, 0.13, 0.085, 0.0, 1.0, LinearRgba::new(0.01, 0.01, 0.02, 0.8));
+            canvas.bar(false, mark, 0.095, 0.05, 0.0, 1.0, lamp);
         }
         if sim.surge > 0.0 {
             let beat = 0.7 + 0.3 * (now * 16.0 + t.id as f32).sin();
@@ -1735,8 +1735,8 @@ fn draw(
             let tall = if c.boss() { 0.13 } else { 0.075 };
             let over = world(at, body + 0.32 + c.size() * if c.boss() { 1.5 } else { 0.7 });
             let colour = if part > 0.5 { rgb(1.0, 0.5, 0.08) } else { rgb(1.0, 0.12, 0.05) };
-            canvas.bar(over, wide + 0.05, tall + 0.05, 0.0, 1.0, LinearRgba::new(0.01, 0.01, 0.02, 0.85));
-            canvas.bar(over, wide, tall, 0.0, part, colour);
+            canvas.bar(true, over, wide + 0.05, tall + 0.05, 0.0, 1.0, LinearRgba::new(0.01, 0.01, 0.02, 0.85));
+            canvas.bar(true, over, wide, tall, 0.0, part, colour);
         }
     }
 }

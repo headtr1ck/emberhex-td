@@ -8,7 +8,7 @@ use game3_sim::map::Cell;
 use game3_sim::maps::{self, MAPS};
 use game3_sim::perks::{MASTERY, Perks, THIRD};
 use game3_sim::powers::{POWERS, Power};
-use game3_sim::sim::{Event, Group, Phase, Refusal, Setup, Sim, Wave, boosted, holds};
+use game3_sim::sim::{BREEDS, Breed, Event, Group, Phase, Refusal, Setup, Sim, Wave, boosted, holds};
 use game3_sim::strengths::ADVISED;
 
 fn field(which: usize, waves: Vec<Wave>) -> Sim {
@@ -22,6 +22,7 @@ fn plain() -> Setup {
         waves: vec![],
         strength: 1.0,
         each: vec![],
+        bosses: 1.0,
         rise: (0, 1.0),
         few: 12,
         ember: 10_000,
@@ -30,7 +31,7 @@ fn plain() -> Setup {
 }
 
 fn group(enemy: Enemy, count: u32) -> Wave {
-    Wave(vec![Group { enemy, count, gap: 0.5, start: 0.0, entrance: 0, alpha: 1.0 }])
+    Wave(vec![Group { enemy, count, gap: 0.5, start: 0.0, entrance: 0, alpha: 1.0, breed: Breed::Leader }])
 }
 
 fn run(sim: &mut Sim, seconds: u32) -> Vec<Event> {
@@ -208,8 +209,8 @@ fn menders_heal_broods_burst_and_queens_drop_young() {
     let mut sim = field(
         0,
         vec![Wave(vec![
-            Group { enemy: Enemy::Crawler, count: 1, gap: 1.0, start: 0.0, entrance: 0, alpha: 1.0 },
-            Group { enemy: Enemy::Mender, count: 1, gap: 1.0, start: 0.3, entrance: 0, alpha: 1.0 },
+            Group { enemy: Enemy::Crawler, count: 1, gap: 1.0, start: 0.0, entrance: 0, alpha: 1.0, breed: Breed::Leader },
+            Group { enemy: Enemy::Mender, count: 1, gap: 1.0, start: 0.3, entrance: 0, alpha: 1.0, breed: Breed::Leader },
         ])],
     );
     sim.call_wave();
@@ -291,7 +292,7 @@ fn geodes_burst_and_the_hollowed_sheds_with_every_quarter() {
 
 #[test]
 fn wardens_shield_the_others_and_siphons_stop_towers() {
-    let one = |enemy, start| Group { enemy, count: 1, gap: 1.0, start, entrance: 0, alpha: 1.0 };
+    let one = |enemy, start| Group { enemy, count: 1, gap: 1.0, start, entrance: 0, alpha: 1.0, breed: Breed::Leader };
     let mut sim = field(0, vec![Wave(vec![one(Enemy::Crawler, 0.0), one(Enemy::Warden, 0.3)])]);
     sim.call_wave();
     let events = run(&mut sim, 6);
@@ -496,7 +497,7 @@ fn the_aegis_stops_only_half_of_a_boss() {
 #[test]
 fn an_alpha_is_never_too_fast_to_be_dealt_with() {
     let after = |alpha: f32| {
-        let one = Wave(vec![Group { enemy: Enemy::Skitterer, count: 1, gap: 1.0, start: 0.0, entrance: 0, alpha }]);
+        let one = Wave(vec![Group { enemy: Enemy::Skitterer, count: 1, gap: 1.0, start: 0.0, entrance: 0, alpha, breed: Breed::Leader }]);
         let mut sim = Sim::new(Setup { waves: vec![one], ..plain() });
         sim.call_wave();
         (0..120).for_each(|_| sim.step());
@@ -682,7 +683,7 @@ fn hornets_choose_many_and_a_barrage_one() {
 
 #[test]
 fn a_headhunter_goes_for_the_alpha_first() {
-    let alpha = Group { enemy: Enemy::Crawler, count: 1, gap: 1.0, start: 3.0, entrance: 0, alpha: 8.0 };
+    let alpha = Group { enemy: Enemy::Crawler, count: 1, gap: 1.0, start: 3.0, entrance: 0, alpha: 8.0, breed: Breed::Leader };
     let mut wave = group(Enemy::Crawler, 6);
     wave.0.push(alpha);
     let mut sim = field(0, vec![wave]);
@@ -697,4 +698,90 @@ fn a_headhunter_goes_for_the_alpha_first() {
         hit |= lead.is_some_and(|at| sim.shots.iter().any(|s| s.goal.distance(at) < 0.4));
     }
     assert!(hit);
+}
+
+/// One alpha of a kind, as strong as a hundred of it, and nobody else.
+fn leader(enemy: Enemy, breed: Breed) -> Sim {
+    let wave = Wave(vec![Group { enemy, count: 1, gap: 1.0, start: 0.0, entrance: 0, alpha: 10.0, breed }]);
+    let mut sim = field(0, vec![wave]);
+    sim.setup.strength = 10.0;
+    sim.call_wave();
+    let events = run(&mut sim, 2);
+    assert!(events.contains(&Event::Boss(enemy, Some(breed))));
+    sim
+}
+
+#[test]
+fn alphas_differ_in_pace_and_armour() {
+    let pace = |enemy, breed| leader(enemy, breed).creatures[0].pace;
+    let plain = pace(Enemy::Crawler, Breed::Leader);
+    for breed in [Breed::Plated, Breed::Brooding, Breed::Mending] {
+        assert!(pace(Enemy::Crawler, breed) < plain, "{breed:?}");
+    }
+    assert!(pace(Enemy::Spore, Breed::Drifter) < 0.5);
+    let armour = |breed| leader(Enemy::Shellback, breed).creatures[0].armour;
+    assert!(armour(Breed::Plated) > armour(Breed::Leader) + 9.0);
+}
+
+#[test]
+fn a_mending_alpha_heals_unless_it_burns() {
+    let mut sim = leader(Enemy::Crawler, Breed::Mending);
+    sim.creatures[0].health *= 0.5;
+    let was = sim.creatures[0].health;
+    run(&mut sim, 2);
+    let then = sim.creatures[0].health;
+    assert!(then > was * 1.05);
+    sim.creatures[0].burn_time = 5.0;
+    run(&mut sim, 2);
+    assert!(sim.creatures[0].health <= then);
+}
+
+#[test]
+fn a_brooding_alpha_lets_go_of_its_young_three_times() {
+    let mut sim = leader(Enemy::Crawler, Breed::Brooding);
+    let mut shed = 0;
+    for part in [0.9, 0.7, 0.45, 0.2, 0.1] {
+        sim.creatures[0].health = sim.creatures[0].most * part;
+        shed += run(&mut sim, 1).iter().filter(|e| matches!(e, Event::Shed { .. })).count();
+    }
+    assert_eq!((shed, count(&sim, Enemy::Swarmling)), (3, 15));
+    // they are no tougher than others of their wave
+    let young = sim.creatures.iter().find(|c| c.kind == Enemy::Swarmling).unwrap();
+    assert!(young.most < Enemy::Swarmling.spec().health * 11.0);
+}
+
+#[test]
+fn bosses_have_a_strength_of_their_own() {
+    let health = |bosses: f32, enemy, alpha| {
+        let mut sim = Sim::new(Setup { bosses, waves: vec![Wave(vec![Group { alpha, ..group(enemy, 1).0[0].clone() }])], ..plain() });
+        sim.call_wave();
+        run(&mut sim, 1);
+        sim.creatures[0].most
+    };
+    assert_eq!(health(0.5, Enemy::Titan, 1.0), 0.5 * health(1.0, Enemy::Titan, 1.0));
+    assert_eq!(health(0.5, Enemy::Crawler, 8.0), 0.5 * health(1.0, Enemy::Crawler, 8.0));
+    assert_eq!(health(0.5, Enemy::Crawler, 1.0), health(1.0, Enemy::Crawler, 1.0));
+}
+
+#[test]
+fn every_sort_of_alpha_comes_early_and_no_level_has_only_one() {
+    let sorts = |n: usize| {
+        let waves = LEVELS[n].waves(n);
+        let all = waves.iter().flat_map(|w| &w.0).filter(|g| g.alpha > 1.0).map(|g| (g.enemy, g.breed)).collect::<Vec<_>>();
+        for (enemy, breed) in &all {
+            assert_eq!(*breed == Breed::Drifter, enemy.spec().flies, "{enemy:?} {breed:?} in level {}", n + 1);
+        }
+        all.into_iter().map(|a| a.1).collect::<Vec<_>>()
+    };
+    let early: Vec<Breed> = (0..10).flat_map(sorts).collect();
+    assert!(BREEDS.iter().all(|b| early.contains(b)));
+    for n in 7..LEVELS.len() {
+        let mut found = sorts(n);
+        let all = found.len();
+        found.dedup();
+        assert_eq!(found.len(), all, "twice the same in level {}", n + 1);
+    }
+    for b in BREEDS {
+        assert!(!b.told().0.is_empty() && !b.told().1.is_empty());
+    }
 }

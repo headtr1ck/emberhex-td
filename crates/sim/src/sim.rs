@@ -27,9 +27,60 @@ pub struct Group {
     pub entrance: usize,
     /// How many times the health of its kind it has: more than 1 makes it an alpha.
     pub alpha: f32,
+    /// What sort of alpha.
+    pub breed: Breed,
 }
 
-/// How much larger an alpha is than its kind, and how much of its speed it has.
+/// What an alpha can do that the others of its kind can't.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Breed {
+    /// Large, and that is all.
+    #[default]
+    Leader,
+    /// Slow, under thick armour.
+    Plated,
+    /// Flies, and takes its time.
+    Drifter,
+    /// Lets go of its young with every quarter of its life it loses.
+    Brooding,
+    /// Its wounds close, unless fire or poison keeps them open.
+    Mending,
+}
+
+pub const BREEDS: [Breed; 5] = [Breed::Leader, Breed::Plated, Breed::Drifter, Breed::Brooding, Breed::Mending];
+
+impl Breed {
+    /// Its name, and what to know about it.
+    pub fn told(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Leader => ("Alpha", "Large and tough"),
+            Self::Plated => ("Plated Alpha", "Slow, under thick armour"),
+            Self::Drifter => ("Drifting Alpha", "It flies, and it takes its time"),
+            Self::Brooding => ("Brooding Alpha", "Wound it, and its young come out"),
+            Self::Mending => ("Mending Alpha", "Its wounds close. Fire and poison keep them open"),
+        }
+    }
+    /// How much of the speed of its kind it has, and how fast it is at most.
+    fn speed(self) -> (f32, f32) {
+        match self {
+            Self::Leader => (0.8, 1.05),
+            Self::Brooding | Self::Mending => (0.7, 0.85),
+            Self::Plated => (0.55, 0.5),
+            Self::Drifter => (0.5, 0.42),
+        }
+    }
+    /// How much of the health an alpha has it has.
+    fn health(self) -> f32 {
+        match self {
+            Self::Leader | Self::Plated => 1.0,
+            Self::Drifter => 1.15,
+            Self::Brooding => 0.8,
+            Self::Mending => 0.85,
+        }
+    }
+}
+
+/// How much larger an alpha is than its kind.
 pub const ALPHA_SIZE: f32 = 1.75;
 /// How many times faster a storm of bullets gets, on top of what it is at first.
 const STORM: f32 = 1.5;
@@ -38,9 +89,12 @@ const SLEEPERS: usize = 10;
 /// How often a wildfire jumps on, in steps, and how far.
 const JUMPS: u32 = 12;
 const JUMP: f32 = 0.9;
-const ALPHA_SPEED: f32 = 0.8;
-/// However fast its kind is, an alpha is never faster than this: one must have the time to deal with it.
-const ALPHA_FASTEST: f32 = 1.05;
+/// How much thicker the armour of a plated one is, before it grows with its strength.
+const PLATES: f32 = 9.0;
+/// How much of its health a mending one gets back in a second.
+const MENDS: f32 = 0.02;
+/// How many young come out of a brooding one each time.
+const YOUNG: usize = 5;
 /// What it costs when an alpha gets through, at least.
 const ALPHA_BITE: u32 = 5;
 
@@ -81,6 +135,8 @@ pub struct Setup {
     pub strength: f32,
     /// The same for each wave, on top of `growth`. Waves beyond these are like the last of them.
     pub each: Vec<f32>,
+    /// The same for alphas and bosses only, on top of all that.
+    pub bosses: f32,
     /// From which wave on (from 0) they get stronger still, and how many times with each wave.
     pub rise: (usize, f32),
     /// Whoever never has more towers than this, and loses nothing, gets the third star.
@@ -206,7 +262,7 @@ pub enum Event {
         radius: f32,
     },
     /// One arrives; or is it an alpha of an ordinary kind?
-    Boss(Enemy, bool),
+    Boss(Enemy, Option<Breed>),
     /// A power was used; for the lance this comes when it is called, and `Struck` when it hits.
     Power {
         power: Power,
@@ -234,6 +290,8 @@ pub struct Creature {
     pub kind: Enemy,
     pub health: f32,
     pub most: f32,
+    /// How much stronger than its kind it is by its wave, without what it has as a leader.
+    more: f32,
     pub armour: f32,
     pub at: Pos,
     pub way: Pos,
@@ -249,6 +307,7 @@ pub struct Creature {
     pub wave: usize,
     /// How many times the health of its kind it has.
     pub alpha: f32,
+    pub breed: Breed,
     /// How fast it is just now, in hexes a second.
     pub pace: f32,
     pub slow: f32,
@@ -511,6 +570,7 @@ struct Coming {
     entrance: usize,
     wave: usize,
     alpha: f32,
+    breed: Breed,
 }
 
 #[derive(Clone)]
@@ -831,7 +891,14 @@ impl Sim {
         let wave = self.wave;
         for g in &self.setup.waves[wave].0 {
             for n in 0..g.count {
-                self.coming.push(Coming { time: g.start + g.gap * n as f32, enemy: g.enemy, entrance: g.entrance, wave, alpha: g.alpha });
+                self.coming.push(Coming {
+                    time: g.start + g.gap * n as f32,
+                    enemy: g.enemy,
+                    entrance: g.entrance,
+                    wave,
+                    alpha: g.alpha,
+                    breed: g.breed,
+                });
             }
         }
         self.wave += 1;
@@ -934,7 +1001,7 @@ impl Sim {
         let mut now = vec![];
         self.coming.retain(|c| {
             if c.time <= 0.0 {
-                now.push((c.enemy, c.entrance, c.wave, c.alpha));
+                now.push((c.enemy, c.entrance, c.wave, (c.alpha, c.breed)));
             }
             c.time > 0.0
         });
@@ -961,6 +1028,7 @@ impl Sim {
             kind,
             health,
             most: health,
+            more,
             armour: spec.armour * more.powf(0.4),
             at: Pos::default(),
             way: Pos::new(0.0, 1.0),
@@ -973,6 +1041,7 @@ impl Sim {
             whole: 0.0,
             wave: self.wave.saturating_sub(1),
             alpha: 1.0,
+            breed: Breed::Leader,
             pace: spec.speed,
             slow: 0.0,
             slow_time: 0.0,
@@ -1001,13 +1070,19 @@ impl Sim {
         }
     }
 
-    fn spawn(&mut self, kind: Enemy, entrance: usize, wave: usize, alpha: f32) {
+    fn spawn(&mut self, kind: Enemy, entrance: usize, wave: usize, (alpha, breed): (f32, Breed)) {
         let more = self.more(kind, wave);
         let mut c = self.new_creature(kind, more);
         let hex = self.setup.map.entrances[entrance % self.setup.map.entrances.len()];
         c.wave = wave;
-        c.alpha = alpha;
-        (c.health, c.most) = (c.health * alpha, c.most * alpha);
+        (c.alpha, c.breed) = (alpha, breed);
+        if c.boss() {
+            c.most *= alpha * self.setup.bosses * if alpha > 1.0 { breed.health() } else { 1.0 };
+            c.health = c.most;
+        }
+        if alpha > 1.0 && breed == Breed::Plated {
+            c.armour += PLATES * more.powf(0.4);
+        }
         c.here = hex;
         c.to = self.field.next(hex).unwrap_or(hex);
         // it comes in from outside, straight on
@@ -1015,7 +1090,7 @@ impl Sim {
         c.from = ahead.unwrap_or(Hex::new(hex.col, hex.row - 1));
         c.at = hex.centre() + Pos::new(c.lane * 1.6, 0.0);
         if c.boss() {
-            self.events.push(Event::Boss(kind, alpha > 1.0));
+            self.events.push(Event::Boss(kind, (alpha > 1.0).then_some(breed)));
         }
         self.creatures.push(c);
     }
@@ -1085,7 +1160,7 @@ impl Sim {
                 }
                 Enemy::Queen if c.clock >= 3.6 => {
                     c.clock = 0.0;
-                    drops.push((c.at, c.most / spec.health / c.alpha));
+                    drops.push((c.at, c.more));
                 }
                 Enemy::Titan if c.clock >= 7.0 => {
                     c.clock = 0.0;
@@ -1112,8 +1187,21 @@ impl Sim {
                 }
                 _ => {}
             }
+            if c.alpha > 1.0 && c.health > 0.0 {
+                match c.breed {
+                    Breed::Mending if c.burn_time <= 0.0 && c.poison_time <= 0.0 => {
+                        c.health = (c.health + c.most * MENDS * DT).min(c.most);
+                    }
+                    Breed::Brooding if c.health < c.most * (0.75 - 0.25 * f32::from(c.broken)) => {
+                        c.broken += 1;
+                        pieces.push((c.clone(), YOUNG));
+                    }
+                    _ => {}
+                }
+            }
             let slow = if c.slow_time > 0.0 { c.slow } else { 0.0 };
-            let own = if c.alpha > 1.0 { (spec.speed * ALPHA_SPEED).min(ALPHA_FASTEST) } else { spec.speed };
+            let (part, most) = c.breed.speed();
+            let own = if c.alpha > 1.0 { (spec.speed * part).min(most) } else { spec.speed };
             c.pace = if c.stun > 0.0 { 0.0 } else { own * (1.0 - slow) * if c.under { 1.5 } else { 1.0 } };
             let step = c.pace * DT;
             if spec.flies {
@@ -1182,7 +1270,8 @@ impl Sim {
         }
         for (c, count) in pieces {
             self.events.push(Event::Shed { at: c.at });
-            self.burst(&c, Enemy::Shard, count);
+            let young = if c.alpha > 1.0 && !c.kind.hollow() { Enemy::Swarmling } else { Enemy::Shard };
+            self.burst(&c, young, count);
         }
         for c in calls {
             self.burst(&c, Enemy::Husk, 4);
@@ -1602,7 +1691,7 @@ impl Sim {
             let next = self.creatures.iter().enumerate().filter(|(i, c)| c.there() && !done.contains(i));
             let next = next.map(|(i, c)| (i, c.at.distance(here))).filter(|(_, d)| *d < 1.6).min_by(|a, b| a.1.total_cmp(&b.1));
             let Some((i, _)) = next else { break };
-            damage *= 0.75;
+            damage *= 0.7;
             let at = self.creatures[i].at;
             self.hit(i, damage, Harm::Shot, t.stats.pierce, t);
             self.events.push(Event::Bounced { from: here, at });
@@ -1885,7 +1974,7 @@ impl Sim {
         }
         self.creatures = left;
         for (at, high, most, by) in kegs {
-            let blast = Stats { damage: 70.0 + most * 0.2, radius: 1.15, ..Tower::Mortar.stats(1, 0) };
+            let blast = Stats { damage: 55.0 + most * 0.12, radius: 1.15, ..Tower::Mortar.stats(1, 0) };
             self.blast(at, high, &blast, Harm::Blast, Reach::Both, by);
         }
         for (at, poison, time) in plague {
@@ -1909,7 +1998,7 @@ impl Sim {
 
     /// Lesser creatures come out of a larger one, along its way.
     fn burst(&mut self, mother: &Creature, kind: Enemy, count: usize) {
-        let more = mother.most / mother.spec().health / mother.alpha;
+        let more = mother.more;
         for n in 0..count {
             let mut c = self.new_creature(kind, more);
             (c.from, c.here, c.to) = (mother.from, mother.here, mother.to);

@@ -3,8 +3,8 @@
 use crate::kinds::{ENEMIES, Enemy, TOWERS, Tower};
 use crate::maps::{self, MAPS};
 use crate::perks::Perks;
-use crate::sim::{Group, Setup, Wave};
-use crate::strengths::{FEW, STRENGTHS};
+use crate::sim::{Breed, Group, Setup, Wave};
+use crate::strengths::{BOSSES as STRONG, FEW, STRENGTHS};
 
 pub const SECTORS: [(&str, &str); 7] = [
     ("Violet Canyons", "Where the drill came down."),
@@ -241,11 +241,13 @@ impl Level {
         self.make(which, ENDLESS, &roster, &extra)
     }
 
-    /// Who leads a wave: in the middle of a level the alpha of an ordinary kind, at its end another one
-    /// or, from the second sector on in every other level, a real boss. How many times stronger than its
-    /// kind it is comes with it.
-    fn boss(&self, which: usize, wave: usize) -> Option<(Enemy, f32)> {
-        let (last, middle) = (wave + 1 == self.waves, wave == self.waves / 2 && which >= 3);
+    /// Who leads a wave: in the middle of a level the alpha of an ordinary kind, later on another one,
+    /// and at its end a third or, from the second sector on in every other level, a real boss. How many
+    /// times stronger than its kind it is comes with it, and what sort of alpha.
+    fn boss(&self, which: usize, wave: usize) -> Option<(Enemy, f32, Breed)> {
+        let last = wave + 1 == self.waves;
+        let late = wave == self.waves * 3 / 4 && which >= 6;
+        let middle = (wave == self.waves / 2 && which >= 3) || late;
         // (some levels have bosses of their own)
         let own = |x: &&(usize, Enemy, u32)| x.1.spec().boss && ((x.0 == self.waves) == last);
         if !(last || middle) || self.extra.iter().any(|x| own(&x)) {
@@ -258,14 +260,37 @@ impl Level {
                 50..60 => &[Queen],
                 _ => &[Queen, Hulk],
             };
-            return Some((known[which / 2 % known.len()], 1.0));
+            return Some((known[which / 2 % known.len()], 1.0, Breed::Leader));
         }
-        let fit = |e: &Enemy| !matches!(e, Mender | Warden | Siphon);
+        let breed = Self::breed(which, if last { 2 } else { usize::from(late) });
+        let large = budget(wave) * 0.4;
+        let tough = |kind: Enemy| (large / kind.spec().worth).clamp(5.0, 32.0).round();
+        if breed == Breed::Drifter {
+            let kind = if which < 14 { Spore } else { Manta };
+            return Some((kind, tough(kind), breed));
+        }
+        let fit = |e: &Enemy| !matches!(e, Mender | Warden | Siphon | Spore | Manta | Swarmling);
         let mut there = self.roster.iter().filter(|r| r.2 <= wave + 1).map(|r| r.0).filter(fit);
         // first the alpha of those one knows best, then that of the heaviest
         let kind = if last { there.max_by(|a, b| a.spec().health.total_cmp(&b.spec().health)) } else { there.next() };
         let kind = kind.unwrap_or(Crawler);
-        Some((kind, (budget(wave) * 0.4 / kind.spec().worth).clamp(5.0, 32.0).round()))
+        Some((kind, tough(kind), breed))
+    }
+
+    /// Which sort of alpha comes in a level: one after the other at first, and then always two or three
+    /// that differ, and others than in the level before.
+    fn breed(which: usize, slot: usize) -> Breed {
+        use Breed::*;
+        match (which, slot) {
+            (..=2, _) | (3, 0) | (4, 2) => Leader,
+            (3, _) => Plated,
+            (4, _) => Drifter,
+            (5, 0) => Brooding,
+            (5, _) => Leader,
+            (6, 0) => Plated,
+            (6, _) => Mending,
+            _ => [Plated, Brooding, Drifter, Mending, Leader][(which + slot * 2) % 5],
+        }
     }
 
     fn make(&self, which: usize, waves: usize, roster: &[(Enemy, u32, usize)], extra: &[(usize, Enemy, u32)]) -> Vec<Wave> {
@@ -297,6 +322,8 @@ impl Level {
                 let main = if main == Mender || main == Warden { roster[0].0 } else { main };
                 last = Some(main);
                 let mut whole = budget(w);
+                // (one has to get to know them first, those that fly most of all)
+                whole *= new.map_or(1.0, |r| if r.0.spec().flies { 0.65 } else { 0.8 });
                 let extra: Vec<_> = extra.iter().filter(|x| x.0 == w + 1).collect();
                 let boss = self.boss(which, w);
                 if !extra.is_empty() || boss.is_some() {
@@ -335,10 +362,11 @@ impl Level {
                                 start: start + gap * d as f32,
                                 entrance: d as usize,
                                 alpha,
+                                breed: Breed::Leader,
                             });
                         }
                     } else {
-                        groups.push(Group { enemy, count, gap, start, entrance: door % entrances, alpha });
+                        groups.push(Group { enemy, count, gap, start, entrance: door % entrances, alpha, breed: Breed::Leader });
                     }
                     gap * count as f32
                 };
@@ -365,8 +393,8 @@ impl Level {
                     start += 3.0;
                     door += 1;
                 }
-                if let Some((enemy, alpha)) = boss {
-                    groups.push(Group { enemy, count: 1, gap: 1.0, start: every, entrance: door % entrances, alpha });
+                if let Some((enemy, alpha, breed)) = boss {
+                    groups.push(Group { enemy, count: 1, gap: 1.0, start: every, entrance: door % entrances, alpha, breed });
                 }
                 Wave(groups)
             })
@@ -388,7 +416,7 @@ pub fn setup(which: usize, perks: Perks) -> Setup {
 
 /// The same place and the same creatures, but they don't stop coming.
 pub fn setup_endless(which: usize, perks: Perks) -> Setup {
-    Setup { waves: LEVELS[which].endless(which), rise: (LEVELS[which].waves - 1, RISE), ..setup(which, perks) }
+    Setup { waves: LEVELS[which].endless(which), bosses: 1.0, rise: (LEVELS[which].waves - 1, RISE), ..setup(which, perks) }
 }
 
 pub fn setup_with(which: usize, perks: Perks, each: Vec<f32>) -> Setup {
@@ -398,6 +426,7 @@ pub fn setup_with(which: usize, perks: Perks, each: Vec<f32>) -> Setup {
         waves: level.waves(which),
         strength: 1.0,
         each,
+        bosses: STRONG.get(which).copied().unwrap_or(1.0),
         rise: (level.waves - 1, 1.0),
         few: usize::MAX,
         ember: level.ember,

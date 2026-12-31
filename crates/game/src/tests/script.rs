@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use game3_sim::kinds::Tower;
+use game3_sim::kinds::{Tower, path};
 use game3_sim::sim::Phase;
 
 use super::game::*;
@@ -36,7 +36,8 @@ fn a_script_builds_and_fights() {
     let sim = &g.get::<Battle>().sim;
     assert_eq!(sim.phase, Phase::Fighting);
     let mortar = sim.towers.iter().find(|t| t.kind == Tower::Mortar).unwrap();
-    assert_eq!((mortar.level, mortar.form), (4, 1));
+    // (the scripted player may have made even more of it)
+    assert!(mortar.level >= 4 && path(mortar.form) == 1);
     assert_eq!(sim.charge, [0.0; 4]);
     g.seconds(1.0);
 }

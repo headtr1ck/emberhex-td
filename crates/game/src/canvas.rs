@@ -1,6 +1,6 @@
-//! Everything that glows, burns or hovers is drawn into three meshes, made anew each frame: one that
-//! adds light, one that covers, and fire, which does both. However much happens, that is three things to
-//! draw.
+//! Everything that glows, burns or hovers is drawn into four meshes, made anew each frame: one that
+//! adds light, one that covers, fire, which does both, and signs, which nothing may hide. However much
+//! happens, that is four things to draw.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
@@ -69,6 +69,7 @@ pub struct Canvas {
     pub light: Sheet,
     pub cover: Sheet,
     pub fire: Sheet,
+    pub signs: Sheet,
     eye: Vec3,
     right: Vec3,
     up: Vec3,
@@ -177,12 +178,14 @@ impl Canvas {
     }
 
     /// A hard-edged bar that faces the eye: `from` and `to` are parts of its width.
-    pub fn bar(&mut self, at: Vec3, width: f32, height: f32, from: f32, to: f32, colour: LinearRgba) {
+    /// With `sign` it lies over all light and fire.
+    pub fn bar(&mut self, sign: bool, at: Vec3, width: f32, height: f32, from: f32, to: f32, colour: LinearRgba) {
         let (r, u) = (self.right * width, self.up * height * 0.5);
         // in front of whatever stands around it
         let at = at + (self.eye - at).normalize_or_zero() * 1.6;
         let (a, b) = (at + r * (from - 0.5), at + r * (to - 0.5));
-        self.cover.quad([a - u, b - u, b + u, a + u], SOLID, [colour; 4]);
+        let sheet = if sign { &mut self.signs } else { &mut self.cover };
+        sheet.quad([a - u, b - u, b + u, a + u], SOLID, [colour; 4]);
     }
 }
 
@@ -191,6 +194,7 @@ pub enum Shown {
     Light,
     Cover,
     Fire,
+    Signs,
 }
 
 fn setup(
@@ -199,7 +203,7 @@ fn setup(
     mut materials: ResMut<Assets<StandardMaterial>>,
     assets: Res<AssetServer>,
 ) {
-    for which in [Shown::Light, Shown::Cover, Shown::Fire] {
+    for which in [Shown::Light, Shown::Cover, Shown::Fire, Shown::Signs] {
         let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
         let mut mesh = mesh;
         fill(&mut mesh, &mut Sheet::default());
@@ -212,8 +216,9 @@ fn setup(
                 alpha_mode: if which == Shown::Light { AlphaMode::Add } else { AlphaMode::Blend },
                 cull_mode: None,
                 double_sided: true,
-                // light over fire over cover
+                // signs over light over fire over cover
                 depth_bias: match which {
+                    Shown::Signs => 30.0,
                     Shown::Light => 20.0,
                     Shown::Fire => 15.0,
                     Shown::Cover => 10.0,
@@ -254,6 +259,7 @@ pub fn show(mut canvas: ResMut<Canvas>, shown: Query<(&Shown, &Mesh3d)>, mut mes
                 Shown::Light => &mut canvas.light,
                 Shown::Cover => &mut canvas.cover,
                 Shown::Fire => &mut canvas.fire,
+                Shown::Signs => &mut canvas.signs,
             };
             fill(&mut mesh, sheet);
         }

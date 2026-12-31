@@ -255,14 +255,16 @@ impl Bot {
         for (n, wave) in sim.setup.waves.iter().enumerate().skip(from).take(4) {
             let near = [1.0, 0.8, 0.55, 0.4][n - from];
             let mut kinds: Vec<(Enemy, f32, f32, f32)> = vec![];
-            for g in &wave.0 {
+            // each of those who lead is a threat of its own, however few they are
+            let leaders: Vec<&crate::sim::Group> = wave.0.iter().filter(|g| g.alpha > 1.0).collect();
+            for g in wave.0.iter().filter(|g| g.alpha <= 1.0) {
                 match kinds.iter_mut().find(|k| k.0 == g.enemy) {
                     Some(k) => {
-                        k.1 += g.count as f32 * g.alpha;
+                        k.1 += g.count as f32;
                         k.2 = k.2.min(g.start);
                         k.3 = k.3.max(g.start + g.gap * g.count as f32);
                     }
-                    None => kinds.push((g.enemy, g.count as f32 * g.alpha, g.start, g.start + g.gap * g.count as f32)),
+                    None => kinds.push((g.enemy, g.count as f32, g.start, g.start + g.gap * g.count as f32)),
                 }
             }
             if let Some(b) = kinds.iter().find(|k| k.0 == Enemy::Brood).copied() {
@@ -278,14 +280,26 @@ impl Bot {
             if let Some(q) = kinds.iter().find(|k| k.0 == Enemy::Queen).copied() {
                 kinds.push((Enemy::Spore, q.1 * 9.0, 0.0, 32.0));
             }
-            let sum: f32 = kinds.iter().map(|k| k.1 * k.0.spec().bite as f32).sum();
+            let sum: f32 = kinds.iter().map(|k| k.1 * k.0.spec().bite as f32).sum::<f32>() + 5.0 * leaders.len() as f32;
+            for g in leaders {
+                all.push(Threat {
+                    enemy: g.enemy,
+                    count: 1.0,
+                    length: 1.0,
+                    more: sim.setup.strength * sim.setup.of(n) * sim.setup.bosses * g.alpha * growth_of(g.enemy, n),
+                    weight: near * (0.25 + 0.75 * 5.0 / sum),
+                });
+            }
             for (enemy, count, start, end) in kinds {
                 let share = count * enemy.spec().bite as f32 / sum;
                 all.push(Threat {
                     enemy,
                     count,
                     length: end - start,
-                    more: sim.setup.strength * sim.setup.of(n) * growth_of(enemy, n),
+                    more: sim.setup.strength
+                        * sim.setup.of(n)
+                        * growth_of(enemy, n)
+                        * if enemy.spec().boss { sim.setup.bosses } else { 1.0 },
                     weight: near * (0.25 + 0.75 * share),
                 });
             }

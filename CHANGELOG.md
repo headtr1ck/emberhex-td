@@ -10,8 +10,15 @@ that of its release.
 - **One more step for the first four towers.** Pulse gun, mortar, flamethrower and rockets end each of
   their paths in one of two ways: twenty endings, each with a look, an effect and a trick of its own.
 
+- **Five sorts of alphas:** large ones, slow ones under thick plates, slow ones that fly, some whose
+  young come out when they are wounded, and some whose wounds close unless they burn. From the seventh
+  level on, up to three of them lead the waves.
+
 ### Changed
 
+- Alphas and bosses take less from the reactor when they get through, and are no longer a wall at the
+  end of a level.
+- Health bars lie over fire and light.
 - **Much harder from the fifth wave on.** The first three levels stay gentle.
 
 ### Fixed

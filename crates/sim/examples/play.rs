@@ -18,7 +18,7 @@
 use std::io::BufRead;
 
 use game3_sim::hex::Hex;
-use game3_sim::kinds::{TOWERS, Tower};
+use game3_sim::kinds::{HARMS, TOWERS, Tower};
 use game3_sim::levels::{LEVELS, setup, unlocked};
 use game3_sim::map::{COLS, Cell, ROWS};
 use game3_sim::perks::Perks;
@@ -55,13 +55,27 @@ fn waves(sim: &Sim) {
     for (n, w) in sim.setup.waves.iter().enumerate().skip(sim.wave).take(5) {
         let mut all: Vec<String> = vec![];
         for e in game3_sim::kinds::ENEMIES {
-            let count = w.count(e);
+            let count = w.0.iter().filter(|g| g.enemy == e && g.alpha <= 1.0).map(|g| g.count).sum::<u32>();
             if count > 0 {
-                all.push(format!("{count} {}", e.spec().name));
+                let s = e.spec();
+                let mut marks = vec![];
+                if s.flies {
+                    marks.push("flies".to_string());
+                }
+                if s.armour > 0.0 {
+                    marks.push(format!("armour {:.0}", s.armour));
+                }
+                marks.extend(HARMS.iter().filter(|h| e.takes(**h) == 0.0).map(|h| format!("immune to {h:?}").to_lowercase()));
+                all.push(format!(
+                    "{count} {}{}",
+                    s.name,
+                    if marks.is_empty() { String::new() } else { format!(" [{}]", marks.join(", ")) }
+                ));
             }
         }
         for g in w.0.iter().filter(|g| g.alpha > 1.0) {
-            all.push(format!("led by an ALPHA {}", g.enemy.spec().name));
+            let (name, about) = g.breed.told();
+            all.push(format!("led by a {} {} ({about})", name.to_uppercase(), g.enemy.spec().name));
         }
         println!("  wave {}: {}", n + 1, all.join(", "));
     }
@@ -90,7 +104,12 @@ fn step(sim: &mut Sim, worst: &mut f32) {
             Event::Leaked { enemy, bite } => {
                 println!("[{:4} s] {} got through: -{bite}, reactor {}", sim.ticks / 30, enemy.spec().name, sim.integrity)
             }
-            Event::Boss(e, alpha) => println!("[{:4} s] BOSS: {}{}", sim.ticks / 30, if alpha { "Alpha " } else { "" }, e.spec().name),
+            Event::Boss(e, alpha) => println!(
+                "[{:4} s] BOSS: {}{}",
+                sim.ticks / 30,
+                alpha.map_or(String::new(), |b| b.told().0.to_string() + " "),
+                e.spec().name
+            ),
             Event::Won => println!("[{:4} s] WON with {} stars", sim.ticks / 30, sim.stars()),
             Event::Lost => println!("[{:4} s] LOST in wave {}", sim.ticks / 30, sim.wave),
             _ => {}

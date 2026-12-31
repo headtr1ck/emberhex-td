@@ -5,7 +5,7 @@ use game3_sim::kinds::{Enemy, TOP, TOWERS, Tower};
 use game3_sim::map::hex_of;
 use game3_sim::maps;
 use game3_sim::perks::Perks;
-use game3_sim::sim::{Group, Phase, Setup, Sim, Wave};
+use game3_sim::sim::{Breed, Group, Phase, Setup, Sim, Wave};
 
 fn main() {
     let cases = [
@@ -32,7 +32,8 @@ fn main() {
                                     let map = maps::load(which);
                                     let gap = enemy.spec().gap * 0.8;
                                     let more = [2.0, 4.0, 8.0, 40.0][level as usize - 1];
-                                    let wave = Wave(vec![Group { enemy, count, gap, start: 0.0, entrance: 0, alpha: 1.0 }]);
+                                    let wave =
+                                        Wave(vec![Group { enemy, count, gap, start: 0.0, entrance: 0, alpha: 1.0, breed: Breed::Leader }]);
                                     let spots: Vec<_> = (0..map.cells.len()).filter(|i| map.cells[*i].buildable()).step_by(9).collect();
                                     for i in spots {
                                         let mut sim = Sim::new(Setup {
@@ -40,6 +41,7 @@ fn main() {
                                             waves: vec![wave.clone()],
                                             strength: more,
                                             each: vec![],
+                                            bosses: 1.0,
                                             rise: (0, 1.0),
                                             few: 12,
                                             ember: 100_000,

@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use game3_sim::kinds::{EVERYWHERE, Ending, Enemy, HARMS, Reach, Stats, TOP, Tower, path};
 use game3_sim::levels::{LEVELS, Level, reward};
 use game3_sim::powers::POWERS;
-use game3_sim::sim::{Phase, boosted, relays};
+use game3_sim::sim::{Breed, Phase, boosted, relays};
 
 use crate::battle::Battle;
 use crate::bloom::{Bloom, Choice, Control, then};
@@ -27,6 +27,7 @@ enum Shows {
     Speed,
     Message,
     BossName,
+    BossAbout,
 }
 
 #[derive(Component)]
@@ -126,8 +127,8 @@ pub fn spawn(commands: &mut Commands, art: &Art, powers: &[u8; 4]) {
             Pickable::IGNORE,
         ))
         .with_children(|b| {
-            b.spawn((Shows::BossName, art.strong("", 34.0, BAD)));
-            b.spawn(art.text("is coming", 17.0, INK));
+            b.spawn((Shows::BossName, art.strong("", 30.0, BAD), TextLayout::justify(Justify::Center)));
+            b.spawn((Shows::BossAbout, art.text("", 17.0, INK), TextLayout::justify(Justify::Center)));
         });
         hud.spawn((Node { padding: UiRect { left: px(10), right: px(10), bottom: px(26), top: px(0) }, ..column(8.0) }, Pickable::IGNORE))
             .with_children(|low| {
@@ -199,9 +200,14 @@ fn numbers(
                 None => (plated(hint(&b, &control, &progress)), OURS),
             },
             Shows::BossName => {
-                let name =
-                    |(e, alpha, _): (Enemy, bool, f32)| format!("{}{}", if alpha { "ALPHA " } else { "" }, e.spec().name.to_uppercase());
+                let name = |(e, breed, _): (Enemy, Option<Breed>, f32)| {
+                    let name = e.spec().name.to_uppercase();
+                    breed.map_or(name.clone(), |b| format!("{}\n{name}", b.told().0.to_uppercase()))
+                };
                 (b.boss.map_or(String::new(), name), BAD)
+            }
+            Shows::BossAbout => {
+                (b.boss.map_or(String::new(), |(_, breed, _)| breed.map_or("is coming".into(), |b| format!("{}.", b.told().1))), INK)
             }
         };
         if text.0 != now {
@@ -275,19 +281,19 @@ fn coming(mut commands: Commands, battle: Option<Res<Battle>>, mut strips: Query
         let mut strip = commands.entity(e);
         strip.despawn_related::<Children>();
         let Some(wave) = b.sim.setup.waves.get(b.sim.wave) else { continue };
-        let mut kinds: Vec<(Enemy, bool)> = vec![];
+        let mut kinds: Vec<(Enemy, Option<Breed>)> = vec![];
         for g in &wave.0 {
-            let kind = (g.enemy, g.alpha > 1.0);
+            let kind = (g.enemy, (g.alpha > 1.0).then_some(g.breed));
             if !kinds.contains(&kind) {
                 kinds.push(kind);
             }
         }
         // whoever leads them comes first
-        kinds.sort_by_key(|(k, alpha)| !(*alpha || k.spec().boss));
+        kinds.sort_by_key(|(k, alpha)| !(alpha.is_some() || k.spec().boss));
         strip.with_children(|s| {
             s.spawn(art.text("Next", 14.0, DIM));
             for (k, alpha) in kinds {
-                let edge = if alpha || k.spec().boss { BAD } else { EDGE };
+                let edge = if alpha.is_some() || k.spec().boss { BAD } else { EDGE };
                 let node = Node {
                     height: px(34),
                     padding: UiRect { left: px(3), right: px(9), ..default() },
@@ -298,8 +304,8 @@ fn coming(mut commands: Commands, battle: Option<Res<Battle>>, mut strips: Query
                 s.spawn((node, BackgroundColor(PANEL), BorderColor::all(edge), Pickable::IGNORE)).with_children(|c| {
                     c.spawn(art.portrait(k.spec().id, 30.0, Color::WHITE));
                     let alphas = wave.0.iter().filter(|g| g.enemy == k && g.alpha > 1.0).count() as u32;
-                    let says = if alpha { "ALPHA".into() } else { (wave.count(k) - alphas).to_string() };
-                    c.spawn(art.strong(says, 16.0, if alpha { BAD } else { INK }));
+                    let says = alpha.map_or_else(|| (wave.count(k) - alphas).to_string(), |b| b.told().0.to_uppercase());
+                    c.spawn(art.strong(says, if alpha.is_some() { 13.0 } else { 16.0 }, if alpha.is_some() { BAD } else { INK }));
                     if k.spec().flies {
                         c.spawn(art.text("air", 12.0, OURS));
                     }

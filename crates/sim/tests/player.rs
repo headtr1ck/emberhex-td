@@ -8,7 +8,7 @@ use game3_sim::map::{COLS, Cell, Map, ROWS, hex_of, index};
 use game3_sim::maps;
 use game3_sim::perks::{MASTERY, Perks, RANKS, RESEARCH, THIRD};
 use game3_sim::powers::{POWER_RANKS, POWERS, Power};
-use game3_sim::sim::{AIMS, Aim, CONDENSED, Event, Group, INTEGRITY, Phase, REFUND, Refusal, Setup, Sim, Wave};
+use game3_sim::sim::{AIMS, Aim, Breed, CONDENSED, Event, Group, INTEGRITY, Phase, REFUND, Refusal, Setup, Sim, Wave};
 
 fn field(waves: Vec<Wave>) -> Sim {
     Sim::new(Setup {
@@ -16,6 +16,7 @@ fn field(waves: Vec<Wave>) -> Sim {
         waves,
         strength: 1.0,
         each: vec![],
+        bosses: 1.0,
         rise: (0, 1.0),
         few: 12,
         ember: 10_000,
@@ -24,7 +25,7 @@ fn field(waves: Vec<Wave>) -> Sim {
 }
 
 fn one(enemy: Enemy, start: f32) -> Group {
-    Group { enemy, count: 1, gap: 1.0, start, entrance: 0, alpha: 1.0 }
+    Group { enemy, count: 1, gap: 1.0, start, entrance: 0, alpha: 1.0, breed: Breed::Leader }
 }
 
 fn group(enemy: Enemy, count: u32) -> Wave {
@@ -294,7 +295,17 @@ fn a_map_without_a_way_is_refused() {
     let mut rows = DRAWN;
     (rows[1], rows[9]) = ("#########", "####R####");
     let map = Map::read(&rows);
-    Sim::new(Setup { map, waves: vec![], strength: 1.0, each: vec![], rise: (0, 1.0), few: 12, ember: 0, perks: Perks::default() });
+    Sim::new(Setup {
+        map,
+        waves: vec![],
+        strength: 1.0,
+        each: vec![],
+        bosses: 1.0,
+        rise: (0, 1.0),
+        few: 12,
+        ember: 0,
+        perks: Perks::default(),
+    });
 }
 
 #[test]

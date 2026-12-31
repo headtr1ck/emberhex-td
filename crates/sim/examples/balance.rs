@@ -9,9 +9,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use game3_sim::bot::{Bot, HABITS, play_best, play_carelessly, play_with};
 use game3_sim::kinds::{TOWERS, Tower};
 use game3_sim::levels::{LEVELS, setup_with, unlocked};
+use game3_sim::maps;
 use game3_sim::perks::Perks;
 use game3_sim::sim::{Phase, Setup};
-use game3_sim::strengths::{ADVISED, FEW, STRENGTHS};
+use game3_sim::strengths::{ADVISED, BOSSES, FEW, STRENGTHS};
 
 /// So many waves are the first ones: they are for building up.
 const FIRST: usize = 4;
@@ -29,20 +30,33 @@ fn asked_at_first(level: usize) -> f32 {
 
 /// The scripted player bears a level if the reactor has lost no more than this. (Not nothing: it is no
 /// great player, and then a single one that slips through somewhere keeps all other waves weak.)
-const BEARS: u32 = 8;
+const BEARS: u32 = 4;
 
 /// How many of ten careless players win the first levels, at least: nobody should be stuck there.
 const CARELESS: [usize; 3] = [8, 6, 4];
 
 /// How many of ten careless players win.
-fn careless(level: usize, each: &[f32], six: &[Tower]) -> usize {
-    (1..=10).filter(|n| play_carelessly(setup_with(level, Perks::default(), each.to_vec()), six, *n).stars() > 0).count()
+fn careless(setup: Setup, six: &[Tower]) -> usize {
+    (1..=10).filter(|n| play_carelessly(setup.clone(), six, *n).stars() > 0).count()
 }
 
 /// The last wave is at least so many times as strong as the first ones, on top of there being more in it.
 const STEEP: f32 = 1.6;
 
+/// And at most so many times.
+const STEEPEST: f32 = 4.5;
+
+/// How much of what the scripted player can bear alphas and bosses have.
+const LEADERS: f32 = 0.88;
+/// Within these bounds: a boss is to be feared, but no wall.
+const WEAKEST: f32 = 0.45;
+const STRONGEST: f32 = 1.1;
+/// So much the waves of a level may be weakened for the sake of its bosses.
+const EASED: f32 = 0.78;
+
 struct Found {
+    /// How strong alphas and bosses are.
+    bosses: f32,
     each: Vec<f32>,
     six: Vec<Tower>,
     few: usize,
@@ -71,7 +85,8 @@ fn curve(level: usize, first: f32, steep: f32) -> Vec<f32> {
 /// How strong the waves of a level may be for a player with these towers and this habit: as strong at
 /// first as they should, and then as steep as can be borne.
 fn tune(level: usize, with: &[Tower], few: usize, steps: u32) -> Vec<f32> {
-    let set = |each: Vec<f32>| setup_with(level, Perks::default(), each);
+    // (as if nobody led them: how strong those are comes after)
+    let set = |each: Vec<f32>| Setup { bosses: 0.02, ..setup_with(level, Perks::default(), each) };
     let most = largest(0.1, 12.0, steps, |s| {
         let mut setup = set(vec![s]);
         setup.waves.truncate(FIRST);
@@ -81,7 +96,7 @@ fn tune(level: usize, with: &[Tower], few: usize, steps: u32) -> Vec<f32> {
     let bears = |first: f32, steep: f32| stands(set(curve(level, first, steep)), with, few).0;
     if bears(first, STEEP) {
         let most = largest(STEEP, 40.0, steps, |c| bears(first, c));
-        curve(level, first, (most * asked(level)).max(STEEP))
+        curve(level, first, (most * asked(level)).clamp(STEEP, STEEPEST))
     } else {
         curve(level, largest(first * 0.1, first, steps, |s| bears(s, STEEP)) * asked(level), STEEP)
     }
@@ -95,13 +110,13 @@ fn stands(setup: Setup, six: &[Tower], few: usize) -> (bool, usize) {
 
 /// How many towers the third star allows: somewhat fewer than the scripted player needs to bear the
 /// level at all, as people who tried got by with half of them.
-fn few(level: usize, each: &[f32], six: &[Tower]) -> usize {
-    let with = |few: usize| stands(setup_with(level, Perks::default(), each.to_vec()), six, few);
+fn few(level: usize, setup: Setup, six: &[Tower]) -> usize {
+    let with = |few: usize| stands(setup.clone(), six, few);
     let fewest = (3..=40).find(|n| with(*n).0).unwrap_or(40);
     // never fewer than people can do, nor so many that nobody has to think about it
     let most = (5 + level / 7).max((fewest as f32 * 0.6).round() as usize);
-    // (the third level is about a long maze)
-    let least = if level == 2 { 8 } else { 4 };
+    // (on open ground it takes some to make them walk at all)
+    let least = if maps::load(LEVELS[level].map).is_open() { 7 } else { 4 };
     ((fewest as f32 * 0.8).round() as usize).min(most).max(least)
 }
 
@@ -112,11 +127,12 @@ fn hard(each: &[f32]) -> f32 {
 
 fn find(level: usize) -> Found {
     let mut six: Vec<Tower> = TOWERS.into_iter().filter(|t| unlocked(*t, level)).collect();
-    let set = |each: &[f32]| setup_with(level, Perks::default(), each.to_vec());
+    let mut bosses = 0.6;
+    let set = |each: &[f32], bosses: f32| Setup { bosses, ..setup_with(level, Perks::default(), each.to_vec()) };
     if six.len() > 6 {
         // like a player, it may take only six along: those it used most
         let each = tune(level, &six, 10, 4);
-        let spent: HashMap<Tower, u32> = play_with(set(&each), Bot { few: 10, ..Bot::new(&six) }).1.spent;
+        let spent: HashMap<Tower, u32> = play_with(set(&each, bosses), Bot { few: 10, ..Bot::new(&six) }).1.spent;
         six.sort_by_key(|t| std::cmp::Reverse(spent.get(t).copied().unwrap_or(0)));
         six.truncate(6);
     }
@@ -125,32 +141,51 @@ fn find(level: usize) -> Found {
     if std::env::var_os("TELL").is_some() {
         all.iter()
             .zip(HABITS)
-            .for_each(|(e, few)| eprintln!("{:2} few {few:20} {:.2?} stands {}", level + 1, e, stands(set(e), &six, few).0));
+            .for_each(|(e, few)| eprintln!("{:2} few {few:20} {:.2?} stands {}", level + 1, e, stands(set(e, 0.02), &six, few).0));
     }
     let mut each = all.into_iter().max_by(|a, b| hard(a).total_cmp(&hard(b))).unwrap();
-    while !HABITS.iter().any(|few| stands(set(&each), &six, *few).0) {
+    let won = |each: &[f32], bosses: f32| HABITS.iter().any(|few| stands(set(each, bosses), &six, *few).0);
+    while !won(&each, 0.02) {
         each.iter_mut().skip(FIRST).for_each(|x| *x *= 0.97);
+    }
+    bosses = (largest(0.05, 1.6, 7, |b| won(&each, b)) * LEADERS).clamp(WEAKEST, STRONGEST);
+    // (some win against stronger ones, and not against these)
+    let mut eased = 1.0;
+    while !won(&each, bosses) {
+        // those who come along with a boss leave it some room, and only then it gets weaker itself
+        if eased > EASED {
+            each.iter_mut().skip(FIRST).for_each(|x| *x *= 0.97);
+            eased *= 0.97;
+        } else {
+            bosses *= 0.96;
+        }
     }
     // and the first ones are won even without much thought
     let need = CARELESS.get(level).copied().unwrap_or(0);
-    while careless(level, &each, &six) < need {
+    while careless(set(&each, bosses), &six) < need {
         each.iter_mut().for_each(|x| *x *= 0.95);
     }
-    let few = few(level, &each, &six);
-    Found { each, six, few }
+    let few = few(level, set(&each, bosses), &six);
+    Found { each, six, few, bosses }
 }
 
 /// What a level has now.
 fn as_it_is(level: usize) -> Found {
-    Found { each: STRENGTHS[level].to_vec(), six: ADVISED[level].iter().filter_map(|id| Tower::from_id(id)).collect(), few: FEW[level] }
+    Found {
+        each: STRENGTHS[level].to_vec(),
+        six: ADVISED[level].iter().filter_map(|id| Tower::from_id(id)).collect(),
+        few: FEW[level],
+        bosses: BOSSES[level],
+    }
 }
 
 /// How a level has turned out.
 fn tell(level: usize, f: &Found) {
-    let won = careless(level, &f.each, &f.six);
-    let (best, bot) = play_best(&setup_with(level, Perks::default(), f.each.clone()), &f.six);
+    let setup = Setup { bosses: f.bosses, ..setup_with(level, Perks::default(), f.each.clone()) };
+    let won = careless(setup.clone(), &f.six);
+    let (best, bot) = play_best(&setup, &f.six);
     println!(
-        "{:2} {:20} from {:5.2} by {:5.2} to {:5.2} (was {:5.2} to {:5.2}), wins in {:3.0} s with {:2} towers of {:2}, loses {:2}, few are {:2}, careless wins {:2} of 10  {}",
+        "{:2} {:20} from {:5.2} by {:5.2} to {:5.2} (was {:5.2} to {:5.2}), bosses {:4.2}, wins in {:3.0} s with {:2} towers of {:2}, loses {:2}, few are {:2}, careless wins {:2} of 10  {}",
         level + 1,
         LEVELS[level].name,
         f.each[0],
@@ -158,6 +193,7 @@ fn tell(level: usize, f: &Found) {
         f.each[f.each.len() - 1],
         STRENGTHS[level][0],
         STRENGTHS[level][STRENGTHS[level].len() - 1],
+        f.bosses,
         best.ticks as f32 / 30.0,
         best.stood,
         bot.few.min(99),
@@ -187,7 +223,7 @@ fn main() {
                     let f = match as_it_is(level) {
                         f if !which.contains(&level) => f,
                         // `few` leaves the waves as they are
-                        f if only_few => Found { few: few(level, &f.each, &f.six), ..f },
+                        f if only_few => Found { few: few(level, setup_with(level, Perks::default(), f.each.clone()), &f.six), ..f },
                         _ => find(level),
                     };
                     if which.contains(&level) {
@@ -212,6 +248,8 @@ fn main() {
     }
     out += "];\n\n/// How many towers may stand for the third star.\n#[rustfmt::skip]\npub const FEW: [usize; 70] = [\n    ";
     out += &found.iter().map(|f| f.as_ref().unwrap().few.to_string()).collect::<Vec<_>>().join(", ");
+    out += ",\n];\n\n/// How strong alphas and bosses are, on top of their waves.\n#[rustfmt::skip]\npub const BOSSES: [f32; 70] = [\n    ";
+    out += &found.iter().map(|f| format!("{:.2}", f.as_ref().unwrap().bosses)).collect::<Vec<_>>().join(", ");
     out += ",\n];\n\n/// The six towers the scripted player did best with.\n#[rustfmt::skip]\npub const ADVISED: [[&str; 6]; 70] = [\n";
     out += &advised;
     out += "];\n";
