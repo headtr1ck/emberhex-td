@@ -39,6 +39,7 @@ pub enum Setting {
     Shadows,
     Smooth,
     Shake,
+    Fps,
 }
 
 /// What touching something does.

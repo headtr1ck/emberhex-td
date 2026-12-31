@@ -17,6 +17,8 @@ pub struct Settings {
     pub shadows: bool,
     pub smooth: bool,
     pub shake: bool,
+    /// Show how many frames a second the game makes.
+    pub fps: bool,
     /// Set while a change to the picture is being tried out: if the game dies, it starts plain.
     pub trying: bool,
     /// These settings have run for a while on this device.
@@ -32,6 +34,7 @@ impl Default for Settings {
             shadows: cfg!(not(target_os = "android")),
             smooth: cfg!(not(target_os = "android")),
             shake: true,
+            fps: false,
             trying: false,
             proven: false,
         }

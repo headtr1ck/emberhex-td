@@ -203,6 +203,7 @@ fn act(
                     Setting::Shadows => s.shadows = !s.shadows,
                     Setting::Smooth => s.smooth = !s.smooth,
                     Setting::Shake => s.shake = !s.shake,
+                    Setting::Fps => s.fps = !s.fps,
                 }
                 if matches!(what, Setting::Glow | Setting::Shadows | Setting::Smooth) {
                     progress.settings.trying = true;
@@ -766,6 +767,7 @@ fn settings(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Ve
             (Setting::Shadows, "Shadows", "Costs some speed", s.shadows),
             (Setting::Smooth, "Smooth edges", "Costs some speed", s.smooth),
             (Setting::Shake, "Shaking", "The view shakes with heavy blows", s.shake),
+            (Setting::Fps, "FPS counter", "Shows how fast the game runs, in the corner", s.fps),
         ] {
             l.spawn(button(
                 Act::Set(what, 0),

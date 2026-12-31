@@ -9,6 +9,7 @@ mod board;
 mod camera;
 mod canvas;
 mod effects;
+mod fps;
 mod hud;
 mod menus;
 mod models;
@@ -56,6 +57,6 @@ pub fn main() {
         })
         .insert_resource(ClearColor(ui::NIGHT))
         .add_plugins((canvas::plugin, effects::plugin, models::plugin, sound::plugin, camera::plugin, script::plugin))
-        .add_plugins((ui::plugin, menus::plugin, battle::plugin, view::plugin, bloom::plugin, hud::plugin))
+        .add_plugins((ui::plugin, menus::plugin, battle::plugin, view::plugin, bloom::plugin, hud::plugin, fps::plugin))
         .run();
 }
