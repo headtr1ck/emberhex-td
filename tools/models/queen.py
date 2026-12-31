@@ -94,10 +94,10 @@ def build():
             return Vector((math.sin(w) * r, 0.365 - 0.10 * v * v, 0.965 + math.cos(w) * r))
         put("head", "flesh", grown(shape, 16, 12, 0.018))
     for s in (-1, 1):
-        for x, y, z, r in ((0.062, 0.500, 1.015, 0.030), (0.092, 0.455, 1.000, 0.023), (0.045, 0.505, 0.945, 0.016), (0.080, 0.470, 0.925, 0.014)):
+        for x, y, z, r in ((0.066, 0.520, 1.000, 0.018), (0.096, 0.470, 0.995, 0.015), (0.045, 0.505, 0.945, 0.016), (0.080, 0.470, 0.925, 0.014)):
             put("head", "orange", lump((s * x, y, z), r))
         n = 0 if s > 0 else 1
-        put(f"jaw_{n}", "horn", cable([(s * 0.060, 0.470, 0.895), (s * 0.125, 0.570, 0.865), (s * 0.090, 0.670, 0.845), (s * 0.015, 0.700, 0.835)], [0.034, 0.030, 0.020, 0.005], 16, 8))
+        put(f"jaw_{n}", "horn", cable([(s * 0.060, 0.470, 0.895), (s * 0.165, 0.600, 0.880), (s * 0.130, 0.740, 0.875), (s * 0.018, 0.800, 0.865)], [0.040, 0.038, 0.027, 0.006], 16, 8))
         put(f"jaw_{n}", "horn", cable([(s * 0.112, 0.560, 0.865), (s * 0.060, 0.585, 0.855)], [0.018, 0.005], 10, 5))
 
     for n, (root, bend, tip, deep) in enumerate(WINGS):
@@ -225,4 +225,4 @@ def death(t):
     return blend(walk(0), pose, smooth_step(0, 0.10, t))
 
 
-make_creature("queen", build, bones, weigh, ember, walk, death, budget=10000, height=0.86, distance=4.0, walk_frames=28, death_frames=23, texture=1024, voxel=0.0070, uneven=1.4)
+make_creature("queen", build, bones, weigh, ember, walk, death, budget=10000, height=0.86, distance=4.0, walk_frames=28, death_frames=23, texture=1024, voxel=0.0070, uneven=1.4, tones={"horn": ((0.50, 0.37, 0.30), (0.24, 0.15, 0.13))}, veins={"shell": (10, 0.05, 0.57)})
