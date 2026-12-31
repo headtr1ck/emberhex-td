@@ -218,6 +218,11 @@ It is measured, not guessed:
   later ones hardly ever.
 - A test plays all seventy levels with the scripted player and no research, and fails if one is lost.
 
+**Without a picture.** Two programs use the rules as they are, as fast as the processor can (a hundred
+thousand times real time). In `examples/play.rs` somebody plays a level in words, builds while they come, and
+has all the time in the world to think. `examples/arena.rs` is a laboratory: any tower against any creatures,
+and tables of how strong a wave each tower holds for what it costs, and how dangerous each creature is.
+
 ## Touch
 
 One control for everything, the **bloom**:
