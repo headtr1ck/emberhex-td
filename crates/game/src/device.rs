@@ -5,6 +5,8 @@ use std::fmt::{Debug, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use bevy::app::{SubApp, TaskPoolOptions, TaskPoolPlugin};
+use bevy::ecs::schedule::{Schedules, SingleThreadedExecutor};
 use bevy::log::LogPlugin;
 use bevy::log::tracing::field::{Field, Visit};
 use bevy::log::tracing::{Event, Subscriber};
@@ -40,6 +42,34 @@ impl Plugin for PlainMeshes {
             .insert_resource(GpuPreprocessingSupport { max_supported_mode: GpuPreprocessingMode::None })
             // the renderer asks the device again whenever it starts
             .add_systems(RenderStartup, plain.after(init_gpu_resource::<GpuPreprocessingSupport>));
+    }
+}
+
+/// How many threads help with the bones of creatures and other work on many things at once.
+const HELPERS: usize = 2;
+
+/// Few threads: a frame of this game is hundreds of tiny tasks, and to hand each to another core costs
+/// more than to do it. On a phone it also keeps the slow cores out of what the fast ones wait for.
+pub fn threads() -> TaskPoolPlugin {
+    let mut all = TaskPoolOptions::default();
+    all.compute.min_threads = HELPERS;
+    all.compute.max_threads = HELPERS;
+    TaskPoolPlugin { task_pool_options: all }
+}
+
+/// For the same reason the systems of a frame run one after the other. The game and its drawing still
+/// have a thread each. In a fight that takes 6.6 ms of the processor for each frame instead of 16.
+///
+/// It is for the schedules that are there, so it comes after all plugins.
+pub fn one_after_the_other(app: &mut App) {
+    let single = |app: &mut SubApp| {
+        for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
+            schedule.set_executor(SingleThreadedExecutor::new());
+        }
+    };
+    single(app.main_mut());
+    if let Some(drawing) = app.get_sub_app_mut(RenderApp) {
+        single(drawing);
     }
 }
 

@@ -74,6 +74,7 @@ fn app(engine: PluginGroupBuilder) -> App {
                 .set(WindowPlugin { primary_window: Some(window), ..default() })
                 .set(assets)
                 .set(device::log())
+                .set(device::threads())
                 .add_after::<RenderPlugin>(device::PlainMeshes),
         )
         // As fast as the screen allows while playing, next to nothing in the background.
@@ -99,5 +100,6 @@ fn app(engine: PluginGroupBuilder) -> App {
             powers::plugin,
             fps::plugin,
         ));
+    device::one_after_the_other(&mut app);
     app
 }

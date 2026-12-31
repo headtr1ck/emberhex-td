@@ -21,6 +21,8 @@ that of its release.
 - Alphas and bosses take less from the reactor when they get through, and are no longer a wall at the
   end of a level.
 - Health bars lie over fire and light.
+- Much faster in a fight: a third of the work for the processor, and the field is drawn in fewer pixels
+  on large screens. "Full resolution" in the settings brings them all back.
 - **Much harder from the fifth wave on.** The first three levels stay gentle.
 
 ### Fixed

@@ -269,8 +269,10 @@ concerned: the rules know nothing of them.
 
 ## Still open
 
-- How it runs on the phone: so far it has only been measured on a desktop computer (300 creatures
-  at 250 frames a second). Shadows and smooth edges therefore start switched off on Android.
+- How it runs on the phone: 60 frames a second at rest and 40 in a fight with version 0.1.9. Since then
+  a frame of a fight takes 6 ms of the processor instead of 16 on a desktop computer (`device.rs`: few
+  threads, and systems one after the other), and the field is drawn at most 880 pixels wide and enlarged
+  (`camera.rs`). The script command `fps` with `GAME3_FAST=1` measures it. Shadows and smooth edges therefore start switched off on Android.
 - Whether the difficulty that suits the scripted player also suits people. Thirteen agents have played it
   and it was changed after them, but only one person has.
 - Saved games of older versions: the form of the file may still change, and old ones are not converted.

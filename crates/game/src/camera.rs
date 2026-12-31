@@ -3,6 +3,7 @@
 //! The screen of a phone has more pixels than its graphics chip can light in time. Unless the settings
 //! ask for a fine picture, the field is drawn smaller and enlarged; the interface over it stays sharp.
 
+use bevy::anti_alias::fxaa::Fxaa;
 use bevy::camera::{Hdr, ImageRenderTarget, RenderTarget};
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::CascadeShadowConfigBuilder;
@@ -112,13 +113,14 @@ fn detail(
         images.remove(&old.handle);
     }
     if !coarse {
-        commands.entity(e).insert(RenderTarget::Window(WindowRef::Primary));
+        commands.entity(e).insert(RenderTarget::Window(WindowRef::Primary)).remove::<Fxaa>();
         return;
     }
     let image = images.add(Image::new_target_texture(want.x, want.y, TextureFormat::Rgba8UnormSrgb, None));
     // (places on the screen are the same for both)
     let small = ImageRenderTarget { handle: image.clone(), scale_factor: want.x as f32 / window.width() };
-    commands.entity(e).insert(RenderTarget::Image(small));
+    // steps along the edges would be enlarged as well
+    commands.entity(e).insert((RenderTarget::Image(small), Fxaa::default()));
     commands.spawn((Enlarged, Camera2d, Camera { order: 1, ..default() }, Msaa::Off));
     let whole = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
     commands.spawn((Enlarged, ImageNode::new(image), whole, GlobalZIndex(-1), Pickable::IGNORE));
