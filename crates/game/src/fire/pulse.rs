@@ -60,7 +60,8 @@ pub fn fires(s: &mut Fired) {
             fx.after(way.time, move |fx| breaks_open(fx, way.hit()));
         }
         (Some(_), _) => {
-            way.bend = across * side * 0.9;
+            // its necks stand out like the points of a star: each serpent leaves along its own and winds round
+            way = Way { time: quick + 0.05, ..way }.leaves((from - foot).with_y(0.0).normalize_or(Vec3::X));
             fx.show(way.time + 0.24, move |c, part| serpent(c, &way, part * (way.time + 0.24)));
         }
         _ if t.level < TOP => {
@@ -647,6 +648,17 @@ mod tests {
     fn a_higher_level_sends_more() {
         let much = |level| sizes(level).iter().sum::<f32>();
         assert!(much(1) < much(2) && much(2) < much(3));
+    }
+
+    #[test]
+    fn a_serpent_leaves_along_its_neck_and_arrives() {
+        let straight = Way { from: Vec3::Y, to: Vec3::new(2.0, 0.2, 0.0), bend: Vec3::ZERO, time: 0.1, luck: 0.3 };
+        for turn in [0.0, 50.0_f32, -104.0] {
+            let neck = Quat::from_rotation_y(turn.to_radians()) * Vec3::X;
+            let w = straight.leaves(neck);
+            assert!(w.ahead(0.0).angle_between(neck) < 0.01, "{turn}");
+            assert!(w.at(0.0).distance(w.from) < 1e-5 && w.at(1.0).distance(w.to) < 1e-5);
+        }
     }
 
     #[test]

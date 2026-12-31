@@ -18,6 +18,12 @@ pub struct Way {
 }
 
 impl Way {
+    /// It leaves this way, however far that is from where it goes, and comes round in one curve.
+    pub fn leaves(self, out: Vec3) -> Self {
+        let turn = self.from + out * (0.5 * self.long()).max(0.35);
+        Self { bend: (turn - (self.from + self.to) * 0.5) * 0.5, ..self }
+    }
+
     /// `part` of it done.
     pub fn at(&self, part: f32) -> Vec3 {
         self.from.lerp(self.to, part) + self.bend * (4.0 * part * (1.0 - part))
