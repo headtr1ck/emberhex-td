@@ -4,7 +4,7 @@ use game3_sim::bot::{play, play_best};
 use game3_sim::hex::Hex;
 use game3_sim::kinds::{ENEMIES, Ending, Enemy, Harm, LAST, TOP, TOWERS, Tower, choice, end, ending, path};
 use game3_sim::levels::{DEEP, DEEP_BOSSES, LEVELS, Level, reward, setup, setup_endless, unlocked};
-use game3_sim::map::Cell;
+use game3_sim::map::{Cell, hex_of};
 use game3_sim::maps::{self, MAPS, spots};
 use game3_sim::perks::{MASTERY, Perks, THIRD};
 use game3_sim::powers::{POWERS, Power};
@@ -254,8 +254,34 @@ fn menders_heal_broods_burst_and_queens_drop_young() {
 
     let mut sim = field(0, vec![group(Enemy::Queen, 1)]);
     sim.call_wave();
-    run(&mut sim, 12);
+    run(&mut sim, 14);
     assert!(sim.creatures.iter().filter(|c| c.kind == Enemy::Spore).count() >= 3);
+}
+
+#[test]
+fn nothing_reaches_them_in_their_tunnel() {
+    for kind in [Enemy::Crawler, Enemy::Manta] {
+        let mut sim = field(0, vec![group(kind, 1)]);
+        let door = sim.setup.map.entrances[0];
+        let near = (0..sim.setup.map.cells.len()).map(hex_of).filter(|h| h.centre().distance(door.centre()) < 2.5);
+        for (n, hex) in near.enumerate() {
+            let _ = sim.build([Tower::Flak, Tower::Pulse][n % 2], hex);
+        }
+        sim.call_wave();
+        let mut seen = 0;
+        while sim.creatures.first().is_none_or(|c| c.inside > 0.0) {
+            sim.step();
+            let Some(c) = sim.creatures.first() else { continue };
+            seen += 1;
+            assert!(c.health == c.most || c.inside <= 0.0);
+            // it stands at the edge of the first hex all the time, on the side of the tunnel
+            let edge = door.centre().lerp(sim.setup.map.tunnels[0].centre(), 0.5);
+            assert!(kind.spec().flies || c.at.distance(edge) < 0.45, "{:?}", c.at);
+        }
+        assert!(seen > 5);
+        run(&mut sim, 3);
+        assert!(sim.creatures.first().is_none_or(|c| c.health < c.most), "{kind:?} is hit when it is out");
+    }
 }
 
 #[test]
@@ -267,7 +293,7 @@ fn a_titans_stamp_knocks_towers_out() {
         }
     }
     sim.call_wave();
-    let events = run(&mut sim, 8);
+    let events = run(&mut sim, 11);
     assert!(events.iter().any(|e| matches!(e, Event::Stamp { .. })));
     assert!(sim.towers.iter().any(|t| t.out > 0.0));
 }
@@ -341,7 +367,7 @@ fn wardens_shield_the_others_and_siphons_stop_towers() {
 #[test]
 fn the_hollow_closes_and_calls_the_dead() {
     let mut sim = lone(Enemy::Hollow);
-    let events = run(&mut sim, 12);
+    let events = run(&mut sim, 15);
     let turns: Vec<bool> = events.iter().filter_map(|e| if let Event::Closed { closed, .. } = e { Some(*closed) } else { None }).collect();
     assert_eq!(turns, [true, false]);
     assert_eq!(count(&sim, Enemy::Husk), 4);

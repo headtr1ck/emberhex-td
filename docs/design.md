@@ -49,7 +49,7 @@ These four are enough for both kinds of mission, and for mixing them:
   and a crowd arrives when it would have if they could walk through each other. How large their bodies are
   is in `Enemy::body`; `size` is only for hits. The example `crowd` measures all this.
 - The reactor stands on three hexes and is attacked at the one they reach first.
-- They climb out of caves of three hexes just outside the field: shafts in the first sectors, the
+- They climb out of caves of three hexes just outside the field (nothing reaches them in there): shafts in the first sectors, the
   mounds they have built in the Hive, and rifts full of glass where the hollow ones come up.
 
 ## Towers

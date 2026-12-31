@@ -8,7 +8,7 @@ use game3_sim::perks::MASTERY;
 use super::field::*;
 use super::game::*;
 use crate::battle::Battle;
-use crate::board::{into_ground, world};
+use crate::board::world;
 use crate::canvas::Shown;
 use crate::save::Progress;
 use crate::sound::Sounds;
@@ -254,30 +254,54 @@ fn a_great_fight_does_not_grow_without_end() {
 }
 
 #[test]
-fn creatures_are_out_of_the_ground_when_they_reach_the_entrance() {
-    let mut g = Game::with(&veteran(3));
-    at_level(&mut g, 0, &[Tower::Pulse]);
-    send(&mut g, &[(Enemy::Crawler, 1)]);
-    let (door, down) = {
-        let map = &g.get::<Battle>().sim.setup.map;
-        let door = map.entrances[0];
-        (world(door.centre(), 0.0), world(into_ground(map, door), 0.0) - world(Default::default(), 0.0))
-    };
-    let (mut below, mut near) = (0.0f32, 0);
-    for _ in 0..90 {
-        g.frames(1);
+fn flyers_are_level_and_high_up_when_they_have_left_the_tunnel() {
+    for level in [0, 40] {
+        let mut g = Game::with(&veteran(60));
+        at_level(&mut g, level, &[Tower::Pulse]);
+        send(&mut g, &[(Enemy::Manta, 1)]);
+        g.until("it is out", |g| g.get::<Battle>().sim.creatures.first().is_some_and(|c| c.inside <= 0.0));
+        g.seconds(1.0);
         let all = g.app.world_mut();
-        for (_, at) in all.query::<(&CreatureView, &Transform)>().iter(all) {
-            below = below.min(at.translation.y);
-            // (how far it still is from the entrance, on the way up)
-            let behind = (at.translation - door).dot(down);
-            if (-0.3..0.3).contains(&behind) {
-                near += 1;
-                assert!(at.translation.y > -0.2, "it still is in the ground: {}", at.translation.y);
-            }
-        }
+        let at = all.query_filtered::<&Transform, With<CreatureView>>().single(all).unwrap();
+        // (their models hang as high up as they fly)
+        assert!(at.translation.y.abs() < 0.1, "{} in level {level}", at.translation.y);
+        assert!((at.rotation * Vec3::Z).y.abs() < 0.2, "it still is tilted in level {level}");
     }
-    assert!(below < -0.5 && near > 0, "it came from below ({below}), and by the entrance ({near})");
+}
+
+#[test]
+fn creatures_walk_out_of_their_tunnel_onto_the_first_hex() {
+    // a cave, whose way bends right behind the entrance, and the mound of the hive
+    for (level, nest) in [(5, false), (0, false), (40, true)] {
+        let mut g = Game::with(&veteran(60));
+        at_level(&mut g, level, &[Tower::Pulse]);
+        send(&mut g, &[(Enemy::Crawler, 1)]);
+        let door = world(g.get::<Battle>().sim.setup.map.entrances[0].centre(), 0.0);
+        let (mut last, mut lowest, mut highest, mut nearest) = (None::<Vec3>, 0.0f32, 0.0f32, 9.0f32);
+        let mut out = 0;
+        while out < 40 {
+            g.frames(1);
+            let sim = &g.get::<Battle>().sim;
+            let Some(c) = sim.creatures.first() else { continue };
+            let (inside, pace) = (c.inside > 0.0, c.pace);
+            out += u32::from(!inside);
+            let all = g.app.world_mut();
+            let Some(at) = all.query::<(&CreatureView, &Transform)>().iter(all).next().map(|v| v.1.translation) else { continue };
+            if let Some(last) = last {
+                // never faster than it walks, whatever it looks like
+                let step = (at - last).with_y(0.0).length();
+                assert!(step < pace.max(0.5) * 0.09, "it jumps {step} in level {level}");
+            }
+            if !inside {
+                assert!(at.y > -0.32, "it still is in the ground: {}", at.y);
+            }
+            (lowest, highest) = (lowest.min(at.y), highest.max(at.y));
+            nearest = nearest.min((at - door).with_y(0.0).length());
+            last = Some(at);
+        }
+        assert!(nearest < 0.3, "it leaves out the first hex, by {nearest}, in level {level}");
+        assert!(if nest { highest > 0.4 && lowest > -0.3 } else { lowest < -0.8 }, "{lowest} to {highest} in level {level}");
+    }
 }
 
 #[test]
