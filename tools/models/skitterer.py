@@ -1,4 +1,7 @@
-"""The skitterer: a dart of a body slung between long thin legs, made to run.
+"""The skitterer: a dart of a body slung between long legs, made to run.
+
+It is small, and on a phone its legs are thin as hairs: so its shell is as bright as amber, not dark like that of the
+others, and it glows from above. Otherwise nobody sees it on dark ground.
 
     flatpak run org.blender.Blender --background --python $PWD/tools/models/skitterer.py
 """
@@ -28,23 +31,23 @@ def build():
         lumps.append((add(bm, stuff, smooth=True), part))
 
     # a narrow body, its tail drawn out to a point
-    put("chest", "flesh", cable([(0, 0.130, 0.150), (0, 0.070, 0.158), (0, 0.000, 0.156), (0, -0.040, 0.158)], [0.024, 0.036, 0.030, 0.018], 24, 12))
-    put("belly", "flesh", cable([(0, -0.030, 0.158), (0, -0.090, 0.172), (0, -0.160, 0.184), (0, -0.230, 0.190)], [0.017, 0.036, 0.026, 0.006], 24, 12))
-    for y, z, w, h, l, tip, n in ((0.085, 0.152, 0.044, 0.048, 0.085, 6, 1), (0.020, 0.152, 0.042, 0.046, 0.075, 0, 2)):
+    put("chest", "flesh", cable([(0, 0.130, 0.150), (0, 0.070, 0.158), (0, 0.000, 0.156), (0, -0.040, 0.158)], [0.034, 0.052, 0.044, 0.026], 24, 12))
+    put("belly", "flesh", cable([(0, -0.030, 0.158), (0, -0.090, 0.172), (0, -0.160, 0.184), (0, -0.230, 0.190)], [0.025, 0.052, 0.038, 0.009], 24, 12))
+    for y, z, w, h, l, tip, n in ((0.085, 0.152, 0.064, 0.068, 0.088, 6, 1), (0.020, 0.152, 0.061, 0.066, 0.078, 0, 2)):
         put("chest", "shell", arch((0, y, z), w, h, l, tip, n, 80, thick=0.012))
-    for y, z, w, h, l, tip, n in ((-0.070, 0.162, 0.042, 0.050, 0.070, -8, 3), (-0.120, 0.170, 0.040, 0.046, 0.066, -9, 4), (-0.170, 0.178, 0.030, 0.034, 0.070, -8, 5)):
+    for y, z, w, h, l, tip, n in ((-0.070, 0.162, 0.061, 0.072, 0.070, -8, 3), (-0.125, 0.170, 0.057, 0.066, 0.066, -9, 4), (-0.180, 0.178, 0.043, 0.049, 0.070, -8, 5)):
         put("belly", "shell", arch((0, y, z), w, h, l, tip, n, 80, thick=0.012))
     # two long bristles that trail behind
     for n, s in ((0, 1), (1, -1)):
         put("belly", "horn", cable([(s * 0.010, -0.205, 0.188), (s * 0.022, -0.235, 0.205), (s * 0.036, -0.268, 0.214)], [0.009, 0.006, 0.0035], 12, 10))
     # a head like a wedge, all eyes and jaws
-    put("head", "shell", cable([(0, 0.120, 0.156), (0, 0.160, 0.158), (0, 0.215, 0.138)], [0.022, 0.032, 0.008], 20, 10))
+    put("head", "shell", cable([(0, 0.120, 0.156), (0, 0.160, 0.158), (0, 0.215, 0.138)], [0.031, 0.045, 0.012], 20, 10))
     for s in (-1, 1):
-        put("head", "orange", lump((s * 0.023, 0.172, 0.172), (0.015, 0.026, 0.013), -s * 0.3))
+        put("head", "orange", lump((s * 0.031, 0.174, 0.180), (0.021, 0.034, 0.018), -s * 0.3))
         put("head", "horn", cable([(s * 0.014, 0.190, 0.140), (s * 0.034, 0.235, 0.132), (s * 0.008, 0.278, 0.122)], [0.011, 0.0095, 0.004], 12, 8))
         put("head", "shell", cable([(s * 0.018, 0.150, 0.176), (s * 0.052, 0.110, 0.200), (s * 0.085, 0.040, 0.215)], [0.010, 0.007, 0.0035], 12, 8))
     for i, points in enumerate(LEGS):
-        limb(put, chance, i, *points, thick=0.0145, bulge=0.9, spur=0.9, claw=0.35)
+        limb(put, chance, i, *points, thick=0.0215, bulge=0.9, spur=0.9, claw=0.35)
     return lumps
 
 
@@ -67,8 +70,11 @@ def ember(part, stuff, p):
     blotch = 0.5 + noise.noise(p * 40)
     if stuff == "flesh" and part in ("belly", "chest"):
         return smooth_step(0.150, 0.180, p.z) * (0.10 + 0.5 * blotch) * smooth_step(-0.22, -0.05, p.y)
+    if stuff == "shell" and part in ("belly", "chest"):
+        # the seams between its plates
+        return 0.9 * smooth_step(0.006, 0.0, min(abs(p.y - y) for y in (0.042, -0.018, -0.092, -0.150)))
     if part.startswith("shin"):
-        return 0.9 * smooth_step(0.20, 0.10, p.z) * smooth_step(0.02, 0.06, p.z) * smooth_step(0.35, 0.6, blotch)
+        return 1.1 * smooth_step(0.20, 0.10, p.z) * smooth_step(0.02, 0.06, p.z) * smooth_step(0.35, 0.6, blotch)
     if part.startswith("thigh"):
         return 0.8 * smooth_step(0.235, 0.27, p.z) * smooth_step(0.3, 0.6, blotch)
     return 0.0
@@ -110,4 +116,4 @@ def death(t):
     return pose
 
 
-make_creature("skitterer", build, bones, weigh, ember, walk, death, budget=1700, height=0.13, distance=1.6, walk_frames=10, death_frames=18, voxel=0.0030, uneven=0.6, tones={"horn": ((0.52, 0.38, 0.31), (0.26, 0.16, 0.14))})
+make_creature("skitterer", build, bones, weigh, ember, walk, death, budget=1700, height=0.13, distance=1.6, walk_frames=10, death_frames=18, voxel=0.0030, uneven=0.6, tones={"shell": ((0.60, 0.25, 0.06), (0.34, 0.12, 0.03)), "horn": ((0.74, 0.54, 0.38), (0.44, 0.26, 0.17))})

@@ -90,8 +90,8 @@ feet don't slide. (Sizes count too: a creature shown at 1.2 times its size has 1
 | Id | What it is | Length | Stride | Walk, s | Death, s |
 |---|---|---|---|---|---|
 | `crawler` | The ordinary one | 0.7 | 0.42 | 0.667 | 0.833 |
-| `skitterer` | Fast, light, long thin legs | 0.5 | 0.62 | 0.417 | 0.750 |
-| `swarmling` | Tiny, comes in crowds | 0.3 | 0.26 | 0.417 | 0.583 |
+| `skitterer` | Fast, light, long legs; amber, as it is small and has to be seen on dark ground | 0.5 | 0.62 | 0.417 | 0.750 |
+| `swarmling` | Tiny, comes in crowds; rust red for the same reason | 0.3 | 0.26 | 0.417 | 0.583 |
 | `shellback` | Slow, a huge domed armour shell | 0.9 | 0.24 | 1.250 | 0.917 |
 | `spore` | Flies: a drifting gas bag with tendrils | 0.6 | – | 1.833 | 0.917 |
 | `manta` | Flies fast: broad armoured wings | 0.9 | – | 0.667 | 0.917 |

@@ -1,4 +1,5 @@
 """The swarmling: hardly more than a mouth on four legs. It is never alone.
+Its shell is bright, as it is the smallest of all and would get lost on dark ground.
 
     flatpak run org.blender.Blender --background --python $PWD/tools/models/swarmling.py
 """
@@ -96,4 +97,4 @@ def death(t):
     return pose
 
 
-make_creature("swarmling", build, bones, weigh, ember, walk, death, budget=800, height=0.08, distance=1.2, walk_frames=10, death_frames=14, texture=256, voxel=0.0024, uneven=0.4, tones={"horn": ((0.72, 0.55, 0.42), (0.42, 0.28, 0.22))})
+make_creature("swarmling", build, bones, weigh, ember, walk, death, budget=800, height=0.08, distance=1.2, walk_frames=10, death_frames=14, texture=256, voxel=0.0024, uneven=0.4, tones={"shell": ((0.52, 0.13, 0.05), (0.28, 0.06, 0.025)), "horn": ((0.72, 0.55, 0.42), (0.42, 0.28, 0.22))})

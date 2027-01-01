@@ -13,6 +13,8 @@ that of its release.
 
 - **The lance is weaker:** 120 damage instead of 190, and 240 instead of 380 after two upgrades. Large creatures survive it.
 - **Flying leaders are slower, and have less health.** The Queen is slower, too.
+- **Skitterers and swarmlings are easier to see.** Their shells are amber and rust red instead of nearly black, and the
+  legs and the body of the Skitterer are thicker.
 - Shots hit creatures here and there on their bodies, no longer all in one point.
 - Behind the title a lance falls once in a while, no longer every second.
 

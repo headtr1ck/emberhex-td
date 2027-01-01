@@ -185,5 +185,7 @@ def write(shells, path):
 
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
-CREATURES = sorted(p.stem for p in (ROOT / "assets/models").glob("*.glb") if p.stem != "shells" and "skins" in Model(p).about)
+# (the people of the station have bones, too, but nobody kills them)
+OTHERS = ("shells", "nwosu", "reyes", "tally", "varga")
+CREATURES = sorted(p.stem for p in (ROOT / "assets/models").glob("*.glb") if p.stem not in OTHERS and "skins" in Model(p).about)
 write({name: shell(name) for name in CREATURES}, ROOT / "assets/models/shells.glb")
