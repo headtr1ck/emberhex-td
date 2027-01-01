@@ -26,3 +26,5 @@
   good when most of them miss, so the stream should sweep round the flyer and curve away behind it.
 - Challenges: a level again under a condition, for those who want to hurry. That is where a bonus for
   time belongs. The levels themselves don't reward haste.
+- Towers that take a while to be built (the user's idea, to be thought about: it must not become a reason to hurry).
+- The game on F-Droid, and on iOS.

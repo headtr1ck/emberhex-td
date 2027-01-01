@@ -7,10 +7,19 @@ that of its release.
 
 ### Changed
 
+- **Brood mothers have a fifth less health.** The team that is advised for level 39 has a relay instead of a tesla coil.
+- **The rooms of the workshop appear in one piece,** not thing by thing when one comes in for the first time. They are
+  prepared behind the menu.
+- Lips move as fast as people speak, no longer as fast as the letters come.
 - The FPS counter and the debug overlay have moved to a page of their own, "Advanced", at the very bottom of the
   settings, and what changes the picture to another, "Graphics".
 - The settings say what costs speed as it was measured on a phone: glow and shadows the most, smooth edges and full
   resolution only a little.
+
+### Fixed
+
+- Nothing at the top of the screen is covered by the hole of the front camera any more.
+- The sparks on the way of the creatures run along all of it. They went out at the edge of every hex, which flickered.
 
 ## 0.3.4 - 2027-01-01
 
