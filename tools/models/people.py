@@ -1897,13 +1897,14 @@ def smaller(path, eyes):
                 q = np.frombuffer(views[i], np.float32).reshape(-1, 3) * 0.25 + np.array([0, 0, -1], np.float32)
                 views[i] = (q / np.linalg.norm(q, axis=1, keepdims=True)).astype(np.float32).tobytes()
             elif about["materials"][p["material"]]["name"].endswith("_skin"):
-                # and it would shine through the head on the wings of the nose and the corners of the lips, which therefore look forward too
+                # and it would shine through the head on the wings of the nose, the corners of the lips and the forehead at the hair, which therefore look forward too
                 i, j = (about["accessors"][p["attributes"][x]]["bufferView"] for x in ("NORMAL", "POSITION"))
                 q, at = (np.frombuffer(views[x], np.float32).reshape(-1, 3) for x in (i, j))
                 x, y, z = np.abs(at[:, 0]), -at[:, 2] - eyes[1], at[:, 1] - eyes[2]
                 nose, lips = step(0.030, 0.017, x) * step(-0.064, -0.054, z) * step(0.014, 0.0, z), step(0.040, 0.030, x) * step(-0.100, -0.090, z) * step(-0.058, -0.066, z)
-                k = np.maximum(nose, lips) * step(-0.005, 0.005, y)
-                q = np.column_stack([q[:, 0] * (1 - 0.6 * k), q[:, 1], q[:, 2] - 0.4 * k])
+                brow = step(0.045, 0.070, z) * step(-0.060, -0.030, y)
+                k = np.maximum(np.maximum(nose, lips) * step(-0.005, 0.005, y), brow)
+                q = np.column_stack([q[:, 0] * (1 - 0.6 * k), q[:, 1] * (1 - 0.6 * brow), q[:, 2] - 0.4 * k])
                 views[i] = (q / np.linalg.norm(q, axis=1, keepdims=True)).astype(np.float32).tobytes()
     for a in about["animations"]:
         for c in a["channels"]:
@@ -2224,9 +2225,9 @@ def locks(name, skull, middle, roots, flow, long, wide, lift, chance, steps=5, c
     return o, np.clip(np.array(shade), 0, 1)
 
 
-def mass(name, skull, middle, line, thick, chance, flow, strands, mat, tone=(0.3, 0.3, 0.3), long=0.034, wide=0.0019, columns=48, rows=13, back=0.25, edge=0.010):
+def mass(name, skull, middle, line, thick, chance, flow, strands, mat, tone=(0.3, 0.3, 0.3), long=0.034, wide=0.0019, columns=48, rows=13, back=0.25, edge=0.010, sunk=0.0015):
     """Combed hair as one body: it rises out of the skin along `line` to `thick(way)` above it. What is baked on it are `strands` fine
-    ones lying the way of `flow`. Returns the light and the detailed piece, and what other hair can lie on."""
+    ones lying the way of `flow`; `sunk` is how deep it begins under the skin. Returns the light and the detailed piece, and what other hair can lie on."""
     def shell(n, m):
         out = np.zeros((m, n, 3))
         for k, a in enumerate(np.linspace(-180, 180, n + 1)[:-1]):
@@ -2239,7 +2240,7 @@ def mass(name, skull, middle, line, thick, chance, flow, strands, mat, tone=(0.3
                 hit = skull.ray_cast(Vector(middle + d * 0.4), Vector(-d))
                 p = np.array(hit[0])
                 far = math.radians((89.0 - low) * t**1.15) * 0.1
-                out[i, k] = p + d * (thick(d) * (1 - math.exp(-far / edge)) - 0.0015 * math.exp(-far / 0.004))
+                out[i, k] = p + d * (thick(d) * (1 - math.exp(-far / edge)) - sunk * math.exp(-far / 0.004))
         o = grid(name, out, closed=True)
         facing_out(o, middle)
         return o

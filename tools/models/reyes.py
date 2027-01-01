@@ -39,7 +39,7 @@ def hairline(turn):
     return np.interp(np.abs(turn), [0, 28, 45, 60, 78, 86, 100, 116, 135, 180], [31, 33, 31, 20, 4, -3, 2, -12, -26, -32])
 
 
-def hair(h, skull):
+def hair(p, h, skull, mat):
     """Thick, brown, and up in the air in front: he runs his hand through it."""
     e = h.middle("joint-r-eye")
     mid = np.array([0, e[1] - 0.090, e[2] + 0.015])
@@ -56,17 +56,22 @@ def hair(h, skull):
         k = np.clip((up - 0.35) * 2.2, 0, 1)
         return side * (1 - k) + crown * k
 
-    rough = scattered(180, chance, lambda a, u: u > line(a) + 1.0 + 4 * (abs(a) < 45))
-    under, s1 = locks("hair", skull, mid, rough, flow, lambda r: 0.030 + 0.026 * top(r), lambda r: 0.014 + 0.006 * top(r), lambda r: 0.003 + 0.012 * top(r) + 0.006 * front(r), chance, steps=3, curl=0.004)
+    # combed hair below, so that nothing shines through between the locks
+    low, high, skull = mass("hair", skull, mid, line, lambda r: 0.0030 + 0.0035 * top(r), chance, flow, 3200, mat, tone=(0.150, 0.066, 0.030), wide=0.0023, columns=44, rows=11, sunk=0.0)
+    p.part(low, high, "hair", 1.0, bone="head", reach=0.014, ao=0.5)
+
+    rough = scattered(300, chance, lambda a, u: u > line(a) + 1.0 + 4 * (abs(a) < 45))
+    under, s1 = locks("locks", skull, mid, rough, flow, lambda r: 0.030 + 0.026 * top(r), lambda r: 0.0085 + 0.0035 * top(r), lambda r: 0.002 + 0.010 * top(r) + 0.006 * front(r), chance, steps=3, curl=0.004, flat=True)
 
     def tousled(p, n):
         return flow(p, n) + np.array([chance.normal(0, 0.5), chance.normal(0.2, 0.4), 0.8])
 
-    more = scattered(62, chance, lambda a, u: u > max(line(a) + 1, 34))
-    over, s2 = locks("hair", skull, mid, more, tousled, lambda r: 0.040 + 0.016 * front(r), lambda r: 0.012, lambda r: 0.013 + 0.010 * front(r), chance, steps=3, curl=0.020, dark=0.6, ridge=0.5, colour=(1.12, 1.08, 1.04))
-    fringe = [np.array([math.sin(a) * 0.82, math.cos(a) * 0.82, 0.565]) for a in np.radians(np.linspace(-36, 36, 13))]
-    lift, s3 = locks("hair", skull, mid, fringe, lambda p, n: np.array([0.55 + chance.normal(0, 0.3), -0.55, 1.0]), lambda r: 0.050, lambda r: 0.015, lambda r: 0.022, chance, steps=5, curl=0.026, dark=0.55, ridge=0.5, colour=(1.15, 1.1, 1.05))
-    return [(under, s1), (over, s2), (lift, s3)]
+    more = scattered(95, chance, lambda a, u: u > max(line(a) + 1, 34))
+    over, s2 = locks("locks", skull, mid, more, tousled, lambda r: 0.040 + 0.016 * front(r), lambda r: 0.0085, lambda r: 0.011 + 0.008 * front(r), chance, flat=True, steps=3, curl=0.020, dark=0.6, ridge=0.5, colour=(1.12, 1.08, 1.04))
+    fringe = [np.array([math.sin(a) * 0.82, math.cos(a) * 0.82, 0.565]) for a in np.radians(chance.uniform(-38, 38, 30))]
+    lift, s3 = locks("locks", skull, mid, fringe, lambda p, n: np.array([0.55 + chance.normal(0, 0.3), -0.55, 1.0]), lambda r: 0.048, lambda r: 0.0085, lambda r: 0.019, chance, flat=True, steps=5, curl=0.026, dark=0.55, ridge=0.5, colour=(1.15, 1.1, 1.05))
+    for o, shade in ((under, s1), (over, s2), (lift, s3)):
+        p.part(o, None, "hair", placed=True, bone="head", shades=shade)
 
 
 def bearded(q):
@@ -74,7 +79,7 @@ def bearded(q):
     a = np.abs(q[:, 0])
     lip = np.hypot(q[:, 0] / 0.031, (q[:, 2] + 0.0805) / 0.0135)
     edge = np.interp(a, [0, 0.012, 0.03, 0.045, 0.06, 0.075], [-0.060, -0.060, -0.064, -0.066, -0.052, -0.020])
-    k = step(edge + 0.006, edge - 0.012, q[:, 2]) * step(0.95, 1.25, lip) * step(-0.145, -0.118, q[:, 2]) * (0.55 + 0.45 * step(-0.085, -0.11, q[:, 2]))
+    k = step(edge + 0.008, edge - 0.016, q[:, 2]) * step(0.95, 1.25, lip) * step(-0.172, -0.108, q[:, 2]) * (0.55 + 0.45 * step(-0.085, -0.11, q[:, 2]))
     return k * step(-0.078, -0.052, q[:, 1])
 
 
@@ -86,13 +91,14 @@ def slim(v, neck):
     x = np.where((x > start) & (d < 0.045), start + 0.018 * np.tanh((x - start) / 0.018), x)
     return np.column_stack([np.sign(v[:, 0]) * x, v[:, 1:]])
 
+
 def stubble(h, surface, mat):
     """Short hairs over jaw, lip and throat, dense enough to be a shadow."""
     chance = np.random.default_rng(7)
     e = h.middle("joint-r-eye")
     roots, ways, outs, lengths, colours = [], [], [], [], []
-    for _ in range(36000):
-        x, z = chance.uniform(-0.085, 0.085), chance.uniform(-0.150, -0.045)
+    for _ in range(70000):
+        x, z = chance.uniform(-0.085, 0.085), chance.uniform(-0.172, -0.045)
         side = abs(x) > 0.055
         start, way = ((x, e[1] + 0.12, e[2] + z), (0, -1, 0)) if not side else ((math.copysign(0.14, x), e[1] - 0.02 + chance.uniform(-0.055, 0.03), e[2] + z), (-math.copysign(1, x), 0, 0))
         hit = surface.ray_cast(Vector(start), Vector(way))
@@ -105,13 +111,13 @@ def stubble(h, surface, mat):
         roots.append(p), outs.append(n)
         ways.append(np.array([q[0] * 4 + chance.normal(0, 0.3), 0.1, -1 + chance.normal(0, 0.25)]))
         lengths.append(0.0028 * chance.uniform(0.5, 1.2))
-        colours.append(np.array([0.27, 0.175, 0.115]) * chance.uniform(0.7, 1.6))
-    return strokes("stubble", roots, ways, outs, lengths, 0.00034, linear(np.array(colours)), mat, lift=0.0007, segments=1)
+        colours.append(np.array([0.33, 0.22, 0.155]) * chance.uniform(0.8, 1.5))
+    return strokes("stubble", roots, ways, outs, lengths, 0.00026, linear(np.array(colours)), mat, lift=0.0007, segments=1)
 
 
 def person():
     h = human()
-    h.moves = settle(h, lids=0.04, warm=0.08, shut=0.30)
+    h.moves = settle(h, lids=0.02, warm=(0.24, 0.30), shut=0.30, mouthPress=-0.15, mouthClose=0.08, mouthLowerDown=-0.20, mouthUpperUp=-0.15, eyeWide=(0.14, 0.10))
     m = marks(h)
     e = m["r-eye"]
     p = Person("reyes", h, Bones(h))
@@ -127,8 +133,8 @@ def person():
         ((0, e[1] + 0.055, e[2] - 0.040), (0.022, 0.025, 0.018), (1.12, 0.88, 0.84)),
         ((0.047, e[1] + 0.01, e[2] - 0.042), (0.026, 0.03, 0.020), (1.14, 0.88, 0.82)),
         ((0.080, e[1] - 0.09, e[2] - 0.025), (0.016, 0.03, 0.035), (1.15, 0.82, 0.76)),
-        ((e[0], e[1] + 0.01, e[2] - 0.019), (0.018, 0.02, 0.007), (0.90, 0.80, 0.80)),
-        ((e[0], e[1] + 0.01, e[2] + 0.012), (0.020, 0.02, 0.006), (0.86, 0.76, 0.74)),
+        ((e[0], e[1] + 0.01, e[2] - 0.019), (0.018, 0.02, 0.007), (0.98, 0.91, 0.91)),
+        ((e[0], e[1] + 0.01, e[2] + 0.012), (0.020, 0.02, 0.006), (0.95, 0.87, 0.85)),
         ((0, e[1] + 0.03, e[2] - 0.110), (0.060, 0.05, 0.022), (0.86, 0.86, 0.88)),
     )
     hairs = painted("hairs")
@@ -149,15 +155,25 @@ def person():
             c *= 1 + (np.array(oil) - 1) * s[:, None]
         c = c * under_hair(v, np.array([0, e[1] - 0.090, e[2] + 0.015]), hairline, (0.21, 0.21, 0.19))
         beard = bearded(v - [0, e[1], e[2]])[:, None]
-        return c * (1 + (np.array([0.66, 0.62, 0.62]) - 1) * beard)
+        return c * (1 + (np.array([0.60, 0.57, 0.58]) - 1) * beard)
 
     fine_hair = lambda s: fuzz(h, s, np.array([0, e[1] - 0.090, e[2] + 0.015]), hairline, (0.26, 0.16, 0.09), hairs, 3200, spread=3.0, long=0.012)
     extra = [fine_hair, lambda s: brows(h, s, (0.21, 0.13, 0.08), (0.34, 0.215, 0.125), line=((-0.98, 1.27), (-0.25, 1.46), (0.85, 1.66), (1.90, 1.20)), thick=0.0072, long=0.0098, n=330, mat=hairs, width=0.00042), lambda s: stubble(h, s, hairs)]
-    light = face(p, h, flesh, spots, extra, count=5400, below=-0.060, paint=smudges)
+    light = face(p, h, flesh, spots, extra, count=5250, below=-0.060, paint=smudges)
     moved(light, slim(points(light), m["neck"]))
+    # the scalp under his hair lies lower, or it comes through here and there
+    mid = np.array([0, e[1] - 0.090, e[2] + 0.015])
+    v = points(light)
+    q = v - mid
+    high = np.degrees(np.arctan2(q[:, 2], np.hypot(q[:, 0], q[:, 1]))) - hairline(np.degrees(np.arctan2(q[:, 0], q[:, 1])))
+    far = np.linalg.norm(q, axis=1)
+    for i in np.nonzero(high > 1)[0]:  # and some of its few corners stand far out
+        d = q[i] / far[i]
+        hit = skull.ray_cast(Vector(mid + d * 0.4), Vector(-d))
+        far[i] = min(far[i], np.linalg.norm(np.array(hit[0]) - mid)) - 0.007 * step(12, 24, high[i])
+    moved(light, mid + q * (far / np.linalg.norm(q, axis=1))[:, None])
 
-    for o, shade in hair(h, skull):
-        p.part(o, None, "hair", placed=True, bone="head", shades=shade)
+    hair(p, h, skull, hairs)
     dress(p, h, m, light)
     return p
 
@@ -225,7 +241,7 @@ def dress(p, h, m, light):
     v = v - n * (0.0022 * np.minimum(1, seam) + 0.003 * middle)[:, None] + n * (0.0014 * band)[:, None]
     moved(fine, v)
     fine.data.materials.append(orange)
-    low = fewer(o, 2880)
+    low = fewer(o, 2450)
     v = points(low)
     up = np.array([0, 0.42, 1.0]) / math.hypot(1, 0.42)
     high = (v - (neck + [0, 0.045, -0.012])) @ up  # nothing of it stands up through the collar
@@ -497,7 +513,7 @@ def headset(p, h, light, steel, iron, rubber, cyan, brass):
 
 
 REST = {
-    "hips": (0.0, 0, -0.014, 0, 1.0, 2), "chest": (2, -1, 0), "head": (1, 0, 0), "with": 0.85, "eyes": (0, 1.8, 1.60),
+    "hips": (0.0, 0, -0.014, 0, 1.0, 2), "chest": (2, -1, 0), "head": (3, 0, -9), "with": 0.85, "eyes": (0.43, 2.0, 1.37),
     "shoulder_l": (-3, 2), "shoulder_r": (-3, 2), "elbow_l": (-0.75, -0.55, -0.35), "elbow_r": (0.80, -0.60, -0.25),
     "hand_r": (0.235, 0.165, 1.045, -0.62, 0.62, -0.48, -0.55, -0.62, -0.10), "hand_l": (-0.285, 0.190, 0.965, 0.12, 0.62, -0.78, 0.96, -0.15, 0.03),
     "fingers_l": moves.HANDS["hold"], "fingers_r": moves.HANDS["hold"], "foot_l": (-0.03, 0.02, 0, 12), "foot_r": (0.02, 0, 0, 14),
@@ -506,13 +522,13 @@ REST = {
 
 def animate(arm):
     b = moves.Body(arm)
-    me = (0, 1.8, 1.60)
+    me = (0.43, 2.0, 1.37)  # both cameras of his room stand to his right
     turret = (-2.2, -1.2, 2.3)
     moves.act(b, "idle", 11, {
         "hips": [(0, REST["hips"]), (2.8, (0.032, 0, -0.018, 0, 2.2, 4)), (5.8, (0.028, 0.004, -0.018, 0, 2, 3)), (8.6, (-0.026, 0, -0.018, 0, -1.8, -2))],
         "chest": [(0, (2, -1, 0)), (3.2, (1, -3, -3)), (5.4, (3, -2, 6)), (7.0, (4, -1, 5)), (9, (2, 1, 0))],
-        "head": [(0, (1, 0, 0)), (1.8, (-1, 3, -2)), (3.2, (-5, 2, 42)), (4.9, (-7, 1, 45)), (6.0, (8, -2, 6)), (7.4, (12, -3, 9)), (8.6, (0, -2, 0)), (10, (0, 1, 0))],
-        "eyes": [(0, me), (2.75, me), (2.9, turret), (5.1, turret), (5.25, (-0.25, 0.7, 1.1)), (7.6, (-0.25, 0.7, 1.1)), (7.75, me)],
+        "head": [(0, (3, 0, -9)), (2.4, (1, 3, -11)), (3.9, (2, 2, -9)), (5.0, (-4, 1, 28)), (6.1, (-5, 1, 30)), (7.2, (5, -3, -8)), (8.8, (2, -4, -9)), (10, (3, 0, -10))],
+        "eyes": [(0, me), (4.4, me), (4.55, turret), (6.3, turret), (6.45, me)],
         "hand_l": [(0, REST["hand_l"]), (5.2, REST["hand_l"]), (6.2, (-0.245, 0.30, 1.075, 0.35, 0.90, 0.10, 0.55, -0.15, -0.80)), (7.5, (-0.245, 0.30, 1.080, 0.35, 0.90, 0.10, 0.55, -0.15, -0.80)), (8.8, REST["hand_l"])],
         "fingers_l": [(0, "hold"), (5.6, "hold"), (6.2, "open"), (6.7, "fist"), (7.2, "open"), (7.7, "calm"), (8.8, "hold")],
         "fingers_r": [(0, "hold"), (4, "calm"), (6, "hold")],
@@ -523,8 +539,8 @@ def animate(arm):
     moves.act(b, "talk", 13, {
         "hips": [(0, REST["hips"]), (1.0, (0.0, 0.018, -0.02, 2, 0, 0)), (3.0, (-0.022, 0, -0.018, 0, -2, 7)), (5.4, (0.018, 0.015, -0.02, 2, 1, -2)), (8.0, (-0.022, 0, -0.018, 0, -2, 8)), (10.6, (0.008, 0.016, -0.02, 1, 0, 0)), (12.4, REST["hips"])],
         "chest": [(0, (2, -1, 0)), (0.9, (6, 0, -2)), (2.0, (4, 1, 0)), (3.0, (1, -3, 14)), (4.6, (3, -2, 10)), (5.6, (8, 1, -6)), (7.0, (6, 1, -5)), (8.0, (-1, -3, 17)), (9.6, (1, -2, 11)), (10.6, (5, 1, -1)), (12.3, (2, -1, 0))],
-        "head": [(0, (1, 0, 0)), (0.6, (-5, 1, 0)), (1.2, (3, 3, 0)), (1.8, (-3, 2, 0)), (2.9, (-6, 1, 36)), (3.7, (-7, 2, 38)), (4.2, (2, 4, -10)), (4.8, (-3, 4, -10)), (5.5, (5, -3, 5)), (6.0, (-2, -3, 6)), (6.5, (4, -4, 5)), (7.1, (-2, -2, 4)), (7.9, (-10, 0, 34)), (8.9, (-11, 1, 37)), (9.4, (1, 5, -12)), (10.1, (-4, 4, -10)), (10.7, (-2, -6, 2)), (11.3, (3, -5, 1)), (12.3, (1, 0, 0))],
-        "eyes": [(0, me), (2.55, me), (2.65, turret), (3.95, turret), (4.05, me), (7.5, me), (7.6, turret), (9.1, turret), (9.2, me)],
+        "head": [(0, (3, 0, -9)), (0.6, (-2, 1, -9)), (1.2, (5, 3, -9)), (1.8, (0, 2, -9)), (2.9, (-2, 3, -16)), (3.7, (1, 4, -19)), (4.2, (4, 4, -18)), (4.8, (0, 4, -16)), (5.5, (6, -3, -6)), (6.0, (0, -3, -5)), (6.5, (5, -4, -6)), (7.1, (0, -2, -7)), (7.9, (-7, 0, 20)), (8.5, (-8, 1, 22)), (9.2, (3, 5, -20)), (10.1, (-1, 4, -18)), (10.7, (0, -6, -8)), (11.3, (5, -5, -9)), (12.3, (3, 0, -9))],
+        "eyes": [(0, me), (7.6, me), (7.7, turret), (8.7, turret), (8.8, me)],
         "shoulder_l": [(0, (-3, 2)), (0.9, (0, 5)), (2.9, (5, -6)), (4.8, (4, -4)), (5.6, (-1, 3)), (8.0, (7, -7)), (9.8, (5, -4)), (10.7, (7, 4)), (11.4, (3, 3)), (12.4, (-3, 2))],
         "shoulder_r": [(0, (-3, 2)), (0.9, (0, 5)), (2.9, (-3, 0)), (5.5, (3, 8)), (7.1, (2, 7)), (8.2, (-3, 0)), (10.7, (7, 4)), (11.4, (3, 3)), (12.4, (-3, 2))],
         "elbow_l": [(0, REST["elbow_l"]), (0.9, (-0.7, -0.4, -0.6)), (3.0, (-0.35, -0.45, -0.85)), (4.9, (-0.4, -0.45, -0.8)), (5.7, REST["elbow_l"]), (8.0, (-0.35, -0.45, -0.85)), (9.8, (-0.4, -0.45, -0.8)), (12.4, REST["elbow_l"])],
@@ -549,7 +565,7 @@ def animate(arm):
         "with": [(0, 0.85), (1.0, 0.6), (11.6, 0.6), (12.6, 0.85)],
         "hips": [(0, REST["hips"]), (1.4, (0.02, 0.008, -0.018, 1, 1.5, 2)), (5.2, (-0.02, 0, -0.018, 0, -1.5, 8)), (7.4, (-0.015, 0.008, -0.018, 1, -1, 1)), (10.0, (-0.02, 0, -0.018, 0, -1.5, 8)), (12.4, REST["hips"])],
         "chest": [(0, (2, -1, 0)), (1.3, (9, 1, 2)), (4.0, (10, 0, 3)), (5.1, (0, -2, 13)), (6.4, (0, -2, 13)), (7.4, (9, 1, 1)), (9.2, (10, 1, 2)), (10.0, (0, -3, 14)), (11.2, (1, -2, 12)), (12.4, (2, -1, 0))],
-        "head": [(0, (1, 0, 0)), (1.1, (20, 2, 8)), (2.6, (22, 4, 7)), (4.1, (21, 1, 9)), (4.9, (-9, 0, 36)), (5.7, (-12, 2, 40)), (6.5, (-10, 1, 37)), (7.3, (21, 3, 7)), (9.0, (23, 0, 9)), (9.8, (-10, 1, 37)), (10.8, (-5, 3, 38)), (11.4, (-9, 2, 36)), (12.5, (1, 0, 0))],
+        "head": [(0, (3, 0, -9)), (1.1, (20, 2, 8)), (2.6, (22, 4, 7)), (4.1, (21, 1, 9)), (4.9, (-9, 0, 36)), (5.7, (-12, 2, 40)), (6.5, (-10, 1, 37)), (7.3, (21, 3, 7)), (9.0, (23, 0, 9)), (9.8, (-10, 1, 37)), (10.8, (-5, 3, 38)), (11.4, (-9, 2, 36)), (12.5, (3, 0, -9))],
         "eyes": [(0, me), (0.5, me), (0.62, (-0.16, 0.42, 1.20)), (4.35, (-0.16, 0.42, 1.20)), (4.48, turret), (6.75, turret), (6.88, (-0.16, 0.42, 1.20)), (9.3, (-0.16, 0.42, 1.20)), (9.42, turret), (11.7, turret), (11.85, me)],
         "shoulder_l": [(0, (-3, 2)), (1.2, (2, 8)), (11.4, (2, 8)), (12.5, (-3, 2))], "shoulder_r": [(0, (-3, 2)), (1.2, (3, 10)), (11.4, (2, 8)), (12.5, (-3, 2))],
         "elbow_l": [(0, REST["elbow_l"]), (1.2, (-0.80, -0.15, -0.55)), (11.5, (-0.80, -0.15, -0.55)), (12.6, REST["elbow_l"])],
@@ -562,7 +578,7 @@ def animate(arm):
     moves.act(b, "glad", 2.25, {
         "hips": [(0, REST["hips"]), (0.22, (0.0, 0, -0.045, 0, 1, 2)), (0.52, (0, 0.012, 0.0, 0, 0, 0)), (0.85, (0, 0.012, -0.028, 0, 0, 0)), (2.1, REST["hips"])],
         "chest": [(0, (2, -1, 0)), (0.22, (7, 0, 0)), (0.55, (-4, -3, 4)), (0.88, (6, -1, 2)), (1.4, (3, -1, 0)), (2.1, (2, -1, 0))],
-        "head": [(0, (1, 0, 0)), (0.22, (6, 0, 0)), (0.55, (-9, 2, 2)), (0.90, (7, 4, 0)), (1.35, (-3, 5, 0)), (2.1, (1, 0, 0))],
+        "head": [(0, (3, 0, -9)), (0.22, (8, 0, -9)), (0.55, (-6, 2, -7)), (0.90, (8, 4, -9)), (1.35, (-1, 5, -9)), (2.1, (3, 0, -9))],
         "shoulder_l": [(0, (-3, 2)), (0.5, (10, 5)), (0.9, (0, 4)), (2.1, (-3, 2))],
         "hand_l": [(0, REST["hand_l"]), (0.50, (-0.285, 0.34, 1.50, 0.12, 0.25, 0.95, 0.40, -0.90, 0.15)), (0.80, (-0.265, 0.30, 1.29, 0.12, 0.40, 0.90, 0.40, -0.85, 0.25)), (1.35, (-0.265, 0.30, 1.31, 0.12, 0.40, 0.90, 0.40, -0.85, 0.25)), (2.15, REST["hand_l"])],
         "elbow_l": [(0, REST["elbow_l"]), (0.5, (-0.85, -0.1, -0.5)), (1.3, (-0.7, -0.4, -0.6)), (2.1, REST["elbow_l"])],
