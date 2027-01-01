@@ -13,7 +13,7 @@ use crate::canvas::{Canvas, Look};
 use crate::effects::*;
 
 const MINT: LinearRgba = LinearRgba::rgb(0.22, 1.0, 0.62);
-const PALE: LinearRgba = LinearRgba::rgb(0.75, 1.0, 0.88);
+const PALE: LinearRgba = LinearRgba::rgb(0.45, 1.0, 0.72);
 
 /// How far beside its muzzle each of its guns ends, as its model has them.
 const GUNS: [Vec3; 2] = [Vec3::new(-0.021, 0.0, 0.0), Vec3::new(0.021, 0.0, 0.0)];
@@ -112,7 +112,7 @@ pub fn fires(fx: &mut Effects, sim: &Sim, d: &Drone, gun: Transform, to: Vec3) {
             let guns = if luck(sim.ticks + d.id) < 0.5 { [left, right] } else { [right, left] };
             stings(fx, guns, moves, to);
         }
-        Style::Hunters => harpoon(fx, left.lerp(right, 0.5), to),
+        Style::Hunters => harpoon(fx, left.lerp(right, 0.5), moves, to),
         // (its bomb goes off by itself: see `bombed`)
         Style::Bombers => {}
     }
@@ -169,7 +169,7 @@ struct Moves {
 impl Moves {
     /// How far they are now from where they were at first.
     fn now(self, canvas: &Canvas) -> Vec3 {
-        canvas.there.get(&self.id).map_or(Vec3::ZERO, |at| *at - self.first)
+        canvas.guns.get(&self.id).map_or(Vec3::ZERO, |at| *at - self.first)
     }
 }
 
@@ -200,20 +200,18 @@ fn tracers(fx: &mut Effects, guns: &[Vec3], moves: Moves, to: Vec3, volleys: usi
     let time = whole / FAST;
     let life = time + STAYS + NEXT * (volleys - 1) as f32;
     let two = guns.len() > 1;
-    let mut left_at = vec![None; volleys];
     fx.show(life, move |canvas, part| {
         let moved = moves.now(canvas);
-        for (v, left_at) in left_at.iter_mut().enumerate() {
+        for v in 0..volleys {
             let age = part * life - NEXT * v as f32;
             if age < 0.0 {
                 continue;
             }
-            let then = *left_at.get_or_insert(moved);
             let on = (age / time).min(1.0);
             let left = way::fades((age - time).max(0.0), STAYS);
             for (n, gun) in guns.iter().enumerate() {
                 flares(canvas, *gun + moved, way, age, if two { 0.75 } else { 1.0 });
-                let gun = *gun + then;
+                let gun = *gun + moved;
                 // (two part a little, or one would see only one)
                 let goal = to + side * if two { 0.09 * (n as f32 * 2.0 - 1.0) } else { 0.0 };
                 let at = |x: f32| gun.lerp(goal, x);
@@ -300,11 +298,12 @@ fn braid(fx: &mut Effects, guns: [Vec3; 2], moves: Moves, to: Vec3) {
     fx.show(life, move |canvas, part| {
         let age = part * life;
         let on = (age / time).min(1.0);
+        let moved = moves.now(canvas);
         for turn in [0.0, PI] {
             let at = |x: f32| {
                 let (sin, cos) = (turn + x * whole * 1.5 * TAU).sin_cos();
                 // (they leave their guns, and meet where they hit)
-                from + way * x + (side * cos + up * sin) * (0.02 + 0.075 * (x * PI).sin())
+                from + moved * (1.0 - x) + way * x + (side * cos + up * sin) * (0.02 + 0.075 * (x * PI).sin())
             };
             let left = (1.0 - (age - time).max(0.0) / 0.20).powi(2);
             const N: usize = 14;
@@ -326,22 +325,27 @@ fn braid(fx: &mut Effects, guns: [Vec3; 2], moves: Moves, to: Vec3) {
         }
         let blink = 1.0 - age / 0.05;
         if blink > 0.0 {
-            guns.iter().for_each(|g| flares(canvas, *g + moves.now(canvas), way / whole, age, 0.9));
+            guns.iter().for_each(|g| flares(canvas, *g + moved, way / whole, age, 0.9));
         }
     });
     fx.after(time, move |fx| hit(fx, to, 1.4));
 }
 
 /// Hunters: one heavy dart with rings behind it, that goes in and stays there for a moment.
-fn harpoon(fx: &mut Effects, from: Vec3, to: Vec3) {
-    let way = (to - from).normalize_or(Vec3::NEG_Z);
+fn harpoon(fx: &mut Effects, first: Vec3, moves: Moves, to: Vec3) {
+    let way = (to - first).normalize_or(Vec3::NEG_Z);
     let (side, up) = round(way);
-    let whole = from.distance(to);
+    let whole = first.distance(to);
     let fly = whole / 15.0;
     let life = 0.34;
-    fx.bit(Bit { at: from, life: 0.10, size: (0.24, 0.06), colour: MINT * 2.8, look: Look::Star, ..default() });
     fx.show(life, move |canvas, part| {
         let age = part * life;
+        // (its star and its wake hang on the gun)
+        let from = first + moves.now(canvas);
+        let star = way::fades(age, 0.10);
+        if star > 0.0 {
+            canvas.stamp(true, Look::Star, from, 0.06 + 0.18 * star, 0.0, MINT * (2.8 * star));
+        }
         let on = (age / fly).min(1.0);
         let tip = from.lerp(to, on) + way * if on >= 1.0 { 0.08 } else { 0.0 };
         let left = (1.0 - (age - fly).max(0.0) / (life - fly)).powi(2);
