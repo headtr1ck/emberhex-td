@@ -5,6 +5,10 @@ that of its release.
 
 ## Unreleased
 
+### Changed
+
+- **A new icon:** a gun and a Titan before the crystals they fight for, in a hexagon. Also in one colour, for themed icons.
+
 ## 0.3.5 - 2027-01-01
 
 ### Changed

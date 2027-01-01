@@ -1,198 +1,189 @@
-"""Renders the game's icon: a great ember crystal that burns in a hexagon of steel.
+"""Renders the game's icon: in a hexagon of ember a gun and a Titan, black before the crystals they fight for.
 
 flatpak run org.blender.Blender --background --python-exit-code 1 --python $PWD/tools/icon.py
 
-Writes both layers of Android's icon, 432 pixels for 108 dp. Launchers cut away everything outside
-the middle two thirds, in a shape of their own.
+Writes the layers of Android's icon, 432 pixels for 108 dp: what is behind, what is in front, and one of a single colour
+for launchers that paint all icons alike. Launchers cut away everything outside the middle two thirds, in a shape of
+their own, and some move the layers against each other: so all that belongs together is in front. All is flat and made of
+light; what is black are the game's own models, seen from the side.
 """
 import math
+import re
 from pathlib import Path
 
-import bmesh
 import bpy
-from mathutils import Matrix, Vector, noise
+from mathutils import Vector
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "android/app/src/main/res/drawable-nodpi"
-OUT.mkdir(exist_ok=True)
+NIGHT, FRAME, FLASH = "120a2a", "ff962a", "fff6dc"
+SKY = ("6a38b8", "4a2494", "2a1664")  # from the middle outwards
+INSIDE = ("b050e0", "6a34b8", "3c1c86")  # the same in the hexagon
+# the dark, the middle and the bright side of a crystal, and the parts of its point above them
+SIDES, POINT = ("f0701c", "ff9c30", "ffc85c"), ("ff8a28", "ffb84a", "ffe08c")
+# The middle of the picture is 0, and what every launcher shows goes from -1 to 1.
+OUTER, INNER, FLOOR = 0.92, 0.82, 0.80  # how large the hexagon is, its opening, and the ground in it
+GROUND = -0.40
+# where each crystal stands, half of how wide and how high it is, how much it leans, and how far behind it is
+CRYSTALS = [(-0.29, 0.16, 0.84, -0.18, 7), (0.32, 0.16, 0.78, 0.20, 7), (0, 0.24, 1.10, 0, 6)]
+GUN = ("pulse", -0.31, 0.72)  # the model, where its middle is, and how wide it is
+TITAN = ("titan", 0.37, 0.60)
+
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 
 
-def stuff(name, colour, metallic=0.0, rough=0.5, glow=None, strength=0.0):
-    m = bpy.data.materials.new(name)
+def linear(colour):
+    parts = [int(colour[i : i + 2], 16) / 255 for i in (0, 2, 4)]
+    return (*(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in parts), 1)
+
+
+def light(*colours, reach=1.0):
+    """What only shines: in one colour, or from the first in its middle to the last so far out."""
+    m = bpy.data.materials.new(colours[0])
     m.use_nodes = True
-    b = m.node_tree.nodes["Principled BSDF"]
-    b.inputs["Base Color"].default_value = (*colour, 1)
-    b.inputs["Metallic"].default_value = metallic
-    b.inputs["Roughness"].default_value = rough
-    if glow:
-        b.inputs["Emission Color"].default_value = (*glow, 1)
-        b.inputs["Emission Strength"].default_value = strength
+    n, k = m.node_tree.nodes, m.node_tree.links
+    n.clear()
+    shine, out = n.new("ShaderNodeEmission"), n.new("ShaderNodeOutputMaterial")
+    k.new(shine.outputs[0], out.inputs[0])
+    shine.inputs[0].default_value = linear(colours[0])
+    if len(colours) > 1:
+        where, far, ramp = n.new("ShaderNodeTexCoord"), n.new("ShaderNodeVectorMath"), n.new("ShaderNodeValToRGB")
+        far.operation = "LENGTH"
+        ramp.color_ramp.interpolation = "EASE"
+        ramp.color_ramp.elements[1].position = reach
+        for i, c in enumerate(colours[1:-1]):
+            ramp.color_ramp.elements.new(reach * (i + 1) / (len(colours) - 1)).color = linear(c)
+        ramp.color_ramp.elements[0].color = linear(colours[0])
+        ramp.color_ramp.elements[-1].color = linear(colours[-1])
+        k.new(where.outputs["Object"], far.inputs[0])
+        k.new(far.outputs["Value"], ramp.inputs[0])
+        k.new(ramp.outputs[0], shine.inputs[0])
     return m
 
 
-def put(bm, material, bevel=0.0):
-    mesh = bpy.data.meshes.new("part")
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    bm.to_mesh(mesh)
-    bm.free()
-    o = bpy.data.objects.new("part", mesh)
-    scene.collection.objects.link(o)
+def flat(points, material, deep, at=(0, 0)):
+    """A flat shape that faces the camera; the deeper, the further behind."""
+    mesh = bpy.data.meshes.new("flat")
+    mesh.from_pydata([(x, 0, y) for x, y in points], [], [tuple(range(len(points)))])
     mesh.materials.append(material)
-    if bevel:
-        m = o.modifiers.new("bevel", "BEVEL")
-        m.width, m.segments, m.limit_method = bevel, 3, "ANGLE"
+    o = bpy.data.objects.new("flat", mesh)
+    scene.collection.objects.link(o)
+    o.location = (at[0], deep, at[1])
     return o
 
 
-def rings(sections, sides=6, turn=0.0):
-    """Sections of (height, radius), one above the other, closed at both ends."""
-    bm = bmesh.new()
-    loops = [[bm.verts.new((r * math.cos(turn + 2 * math.pi * i / sides), r * math.sin(turn + 2 * math.pi * i / sides), z)) for i in range(sides)] for z, r in sections]
-    for a, b in zip(loops, loops[1:]):
-        for i in range(sides):
-            bm.faces.new((a[i], a[(i + 1) % sides], b[(i + 1) % sides], b[i]))
-    bm.faces.new(loops[0][::-1])
-    bm.faces.new(loops[-1])
-    return bm
+def hexagon(r):
+    return [(r * math.cos(math.pi * (i / 3 + 0.5)), r * math.sin(math.pi * (i / 3 + 0.5))) for i in range(6)]
 
 
-def frame(outer, inner, low, high):
-    """A hexagon with a hexagon cut out."""
-    bm = bmesh.new()
-    turn = math.pi / 6
-    loops = [[bm.verts.new((r * math.cos(turn + math.pi * i / 3), r * math.sin(turn + math.pi * i / 3), z)) for i in range(6)] for r, z in ((outer, low), (outer, high), (inner, high), (inner, low))]
-    for a, b in zip(loops, loops[1:] + loops[:1]):
-        for i in range(6):
-            bm.faces.new((a[i], a[(i + 1) % 6], b[(i + 1) % 6], b[i]))
-    return bm
+def star(r, n=6):
+    """What comes out of a gun: a star, longer to the right."""
+    points = []
+    for i in range(2 * n):
+        a, far = math.pi * i / n, r * (1 if i % 2 == 0 else 0.30) * (1.7 if i == 0 else 1)
+        points.append((math.cos(a) * far, math.sin(a) * far))
+    return points
 
 
-def crystal(at, way, long, thick, turn, material):
-    way = Vector(way).normalized()
-    bm = rings([(-thick, thick * 0.55), (long * 0.12, thick * 0.92), (long * 0.60, thick), (long, thick * 0.03)], 6, turn)
-    # no two sides alike
-    for v in bm.verts:
-        v.co += noise.noise_vector(v.co * 3.1 + Vector((turn, 0, 0))) * thick * 0.16
-    bm.transform(Matrix.Translation(at) @ way.to_track_quat("Z", "Y").to_matrix().to_4x4())
-    return put(bm, material, thick * 0.045)
+def model(name, middle, wide, right, level=1, frame=4):
+    """A model seen from the side, black, with its feet on the ground. It looks to the right, or to the left. A tower is as
+    it is at its level, in its first form."""
+    before, moves = set(bpy.data.objects), set(bpy.data.actions)
+    bpy.ops.import_scene.gltf(filepath=str(ROOT / f"assets/models/{name}.glb"))
+    new = [o for o in bpy.data.objects if o not in before]
+    tests = {"form": lambda n: level >= 4 and n == 0, "path": lambda n: level == 4 and n == 0, "level": lambda n: level >= n, "until": lambda n: level < n}
+    for o in new:
+        up, seen = o, not o.name.startswith("Icosphere")
+        while up:
+            steps = re.findall(r"(?:^|_)(form|path|level|until)_(\d+)", up.name)
+            seen = seen and "end_" not in up.name and all(tests[word](int(n)) for word, n in steps)
+            up = up.parent
+        o.hide_render = not seen
+        if o.type == "MESH":
+            for slot in o.material_slots:
+                slot.material = black
+        walk = next((a for a in bpy.data.actions if a not in moves and a.name.startswith("walk")), None)
+        if o.type == "ARMATURE" and walk:
+            o.animation_data_create()
+            for track in o.animation_data.nla_tracks:
+                track.mute = True
+            o.animation_data.action = walk
+            if walk.slots:
+                o.animation_data.action_slot = walk.slots[0]
+    scene.frame_set(frame)
+    hold = bpy.data.objects.new("hold", None)
+    scene.collection.objects.link(hold)
+    for o in new:
+        if o.parent is None:
+            o.parent = hold
+    hold.rotation_euler = (0, 0, math.radians(-90 if right else 90))
+    bpy.context.view_layer.update()
+    deps = bpy.context.evaluated_depsgraph_get()
+    points = [e.matrix_world @ v.co for o in new if o.type == "MESH" and not o.hide_render for e in [o.evaluated_get(deps)] for v in e.to_mesh().vertices]
+    low, high = (Vector([f(p[i] for p in points) for i in range(3)]) for f in (min, max))
+    size = wide / (high.x - low.x)
+    hold.scale = (size,) * 3
+    hold.location = (middle - (low.x + high.x) / 2 * size, 0, GROUND - low.z * size - 0.01)
+    front = [p for p in points if p.x > high.x - 0.01]
+    return [o for o in new if not o.hide_render], Vector((middle + wide / 2, 0, hold.location.z + sum(p.z for p in front) / len(front) * size))
 
 
-steel = stuff("steel", (0.085, 0.10, 0.17), 0.75, 0.34)
-dark = stuff("dark", (0.012, 0.012, 0.028), 0.3, 0.6)
-cyan = stuff("cyan", (0.0, 0.4, 0.9), glow=(0.02, 0.60, 1.0), strength=2.2)
-lava = stuff("lava", (0.9, 0.2, 0.02), glow=(1.0, 0.17, 0.01), strength=2.4)
-# the crystal is brightest at its foot, where the fire is
-ember = stuff("ember", (0.85, 0.16, 0.012), 0.0, 0.16, (1.0, 0.25, 0.02), 1.0)
-nodes, links = ember.node_tree.nodes, ember.node_tree.links
-place = nodes.new("ShaderNodeNewGeometry")
-split = nodes.new("ShaderNodeSeparateXYZ")
-ramp = nodes.new("ShaderNodeValToRGB")
-scale = nodes.new("ShaderNodeMapRange")
-links.new(place.outputs["Position"], split.inputs[0])
-links.new(split.outputs["Z"], scale.inputs["Value"])
-scale.inputs["From Min"].default_value, scale.inputs["From Max"].default_value = 0.0, 1.55
-links.new(scale.outputs["Result"], ramp.inputs[0])
-ramp.color_ramp.elements[0].color = (1.0, 0.50, 0.06, 1)
-ramp.color_ramp.elements[1].color = (0.62, 0.030, 0.004, 1)
-middle = ramp.color_ramp.elements.new(0.45)
-middle.color = (1.0, 0.15, 0.006, 1)
-bsdf = nodes["Principled BSDF"]
-links.new(ramp.outputs[0], bsdf.inputs["Emission Color"])
-bsdf.inputs["Emission Strength"].default_value = 0.80
+def crystal(x, wide, high, lean, deep):
+    """It has six sides, and three of them are seen."""
+    at = lambda a, b: (x + a * wide + lean * b * high, GROUND - 0.05 + b * high)
+    foot, edge, up = (-0.78, -0.30, 0.36, 0.80), (-1, -0.34, 0.42, 1), (0.60, 0.56, 0.52, 0.62)
+    parts = []
+    for i in range(3):
+        parts.append(flat([at(foot[i], 0), at(foot[i + 1], 0), at(edge[i + 1], up[i + 1]), at(edge[i], up[i])], light(SIDES[i]), deep))
+        parts.append(flat([at(edge[i], up[i]), at(edge[i + 1], up[i + 1]), at(0.05, 1)], light(POINT[i]), deep))
+    return parts
 
-front = [
-    put(frame(1.12, 0.86, -0.22, 0.10), steel, 0.035),
-    put(frame(0.90, 0.80, -0.20, 0.145), cyan, 0.012),
-    put(frame(0.81, 0.70, -0.30, 0.05), steel, 0.02),
-    put(rings([(-0.35, 0.80), (-0.12, 0.76)], 6, math.pi / 6), lava),
-]
-for i in range(6):  # bolts at the corners
-    a = math.pi / 6 + math.pi * i / 3
-    front.append(put(rings([(0.08, 0.075), (0.15, 0.065)], 6, a), dark, 0.01))
-for at, way, long, thick, turn in (
-    ((0, 0.02, -0.10), (0.03, 0.02, 1), 1.72, 0.36, 0.35),
-    ((-0.34, -0.10, -0.12), (-0.42, -0.10, 1), 1.05, 0.215, 1.0),
-    ((0.35, -0.08, -0.12), (0.46, -0.06, 1), 0.92, 0.205, 0.2),
-    ((0.12, -0.36, -0.12), (0.12, -0.50, 1), 0.66, 0.165, 0.7),
-    ((-0.20, -0.38, -0.12), (-0.24, -0.62, 1), 0.46, 0.120, 1.4),
-    ((0.22, 0.34, -0.12), (0.30, 0.40, 1), 0.95, 0.16, 1.9),
-):
-    front.append(crystal(Vector(at), way, long, thick, turn, ember))
 
-# the glow in the air round it: a plate behind it that faces the camera
-haze = bpy.data.materials.new("haze")
-haze.use_nodes = True
-n, k = haze.node_tree.nodes, haze.node_tree.links
-n.clear()
-out, mix, clear, shine = n.new("ShaderNodeOutputMaterial"), n.new("ShaderNodeMixShader"), n.new("ShaderNodeBsdfTransparent"), n.new("ShaderNodeEmission")
-where, round_, soft = n.new("ShaderNodeTexCoord"), n.new("ShaderNodeTexGradient"), n.new("ShaderNodeMath")
-round_.gradient_type = "SPHERICAL"
-soft.operation, soft.inputs[1].default_value = "POWER", 2.5
-shine.inputs[0].default_value = (1.0, 0.20, 0.015, 1)
-k.new(where.outputs["Object"], round_.inputs[0])
-k.new(round_.outputs[1], soft.inputs[0])
-k.new(soft.outputs[0], mix.inputs[0])
-k.new(clear.outputs[0], mix.inputs[1])
-k.new(shine.outputs[0], mix.inputs[2])
-k.new(mix.outputs[0], out.inputs[0])
-bpy.ops.mesh.primitive_circle_add(vertices=64, radius=1, fill_type="NGON")
-plate = bpy.context.object
-plate.data.materials.append(haze)
-plate.scale = (1.85, 1.85, 1)
-plate.rotation_euler = (math.radians(40), 0, 0)
-plate.location = (0, 1.29, -0.98)
-plate.visible_diffuse = plate.visible_glossy = False
-front.append(plate)
-
-# behind it all, the field
-back = []
-ground = stuff("ground", (0.022, 0.012, 0.050), 0.1, 0.62)
-for col in range(-5, 6):
-    for row in range(-5, 6):
-        x, y = (col + (row % 2) / 2) * 1.0, row * 0.866
-        up = noise.cell(Vector((col * 3.3, row * 7.1, 1))) * 0.16
-        o = put(rings([(-2.2, 0.55), (-1.05 + up, 0.55)], 6, math.pi / 6), ground, 0.03)
-        o.location = (x * 1.5, y * 1.5, 0)
-        o.scale = (1.42, 1.42, 1)
-        back.append(o)
-
-for name, kind, at, energy, size, colour in (
-    ("key", "AREA", (-2.6, -2.2, 4.6), 260, 2.0, (1.0, 0.95, 0.92)),
-    ("rim", "AREA", (2.8, 2.6, 2.6), 240, 1.5, (0.35, 0.65, 1.0)),
-    ("fire", "POINT", (0, -0.2, 0.55), 55, 0.5, (1.0, 0.33, 0.05)),
-):
-    data = bpy.data.lights.new(name, kind)
-    data.energy, data.color = energy, colour
-    if kind == "AREA":
-        data.size = size
-    lamp = bpy.data.objects.new(name, data)
-    scene.collection.objects.link(lamp)
-    lamp.location = at
-    lamp.rotation_euler = (-Vector(at)).to_track_quat("-Z", "Y").to_euler()
-scene.world = bpy.data.worlds.new("world")
-scene.world.use_nodes = True
-scene.world.node_tree.nodes["Background"].inputs[0].default_value = (0.10, 0.09, 0.20, 1)
+black = light(NIGHT)
+back = [flat([(-2, -2), (2, -2), (2, 2), (-2, 2)], light(*SKY, reach=1.8), 9)]
+frame, window = flat(hexagon(OUTER), light(FRAME), 8.8), flat(hexagon(INNER), light(*INSIDE, reach=1.0), 8.6)
+crystals = [part for c in CRYSTALS for part in crystal(*c)]
+side = FLOOR * math.cos(math.pi / 6)
+ground = flat([(-side, GROUND), (side, GROUND), (0, -FLOOR)], black, 0)
+gun, muzzle = model(*GUN, True, level=4)
+flash = flat(star(0.10), light(FLASH), -3, (muzzle.x + 0.03, muzzle.z))
+titan, _ = model(*TITAN, False)
+front = [frame, window, *crystals, ground, *gun, *titan, flash]
 
 camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
 scene.collection.objects.link(camera)
 scene.camera = camera
-camera.data.type, camera.data.ortho_scale = "ORTHO", 3.95
-aim = Vector((0, 0, 0.40))
-camera.location = aim + Vector((0, -math.cos(math.radians(50)), math.sin(math.radians(50)))) * 9
-camera.rotation_euler = (aim - camera.location).to_track_quat("-Z", "Y").to_euler()
+camera.data.type, camera.data.ortho_scale = "ORTHO", 3.0
+camera.location, camera.rotation_euler = (0, -20, 0), (math.radians(90), 0, 0)
 scene.render.engine = "CYCLES"
-scene.cycles.samples = 256
-scene.cycles.use_denoising = True
+scene.cycles.samples = 128
 scene.render.resolution_x = scene.render.resolution_y = 432
 scene.view_settings.view_transform = "Standard"
-for name, seen, hidden, clear in (("icon_front", front, back, True), ("icon_back", back, front, False)):
-    for o in seen:
-        o.hide_render = False
-    for o in hidden:
-        o.hide_render = True
+
+
+def render(name, seen, clear):
+    for o in front + back:
+        o.hide_render = o not in seen
     scene.render.film_transparent = clear
     scene.render.image_settings.color_mode = "RGBA" if clear else "RGB"
     scene.render.filepath = str(OUT / f"{name}.png")
     bpy.ops.render.render(write_still=True)
+
+
+render("icon_back", back, False)
+render("icon_front", front, True)
+
+# of the one in a single colour only counts how dense it is: the brighter a part is here, the denser
+for objects, grey in (([frame, ground, *gun, *titan], "ffffff"), (crystals, "808080"), ([window, flash], "000000")):
+    plain = light(grey)
+    for o in objects:
+        for slot in o.material_slots:
+            slot.material = plain
+render("icon_line", front, True)
+picture = bpy.data.images.load(str(OUT / "icon_line.png"))
+pixels = list(picture.pixels)
+for i in range(0, len(pixels), 4):
+    pixels[i : i + 4] = (1, 1, 1, pixels[i] * pixels[i + 3])
+picture.pixels = pixels
+picture.save()
