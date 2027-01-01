@@ -1,5 +1,5 @@
-//! The relay: it feeds the towers round it. Now and then a pulse walks out to them, and when one of them
-//! fires its line answers. All of it is faint: it stands among those who fight.
+//! The relay: it feeds the towers round it. Now and then a calm pulse runs out to them over the ground
+//! and lights up their feet, and who fires glows a little more. All of it is faint: it stands among those who fight.
 
 use std::f32::consts::{PI, TAU};
 
@@ -14,17 +14,18 @@ use crate::effects::*;
 
 const GOLD: LinearRgba = LinearRgba::rgb(1.0, 0.62, 0.14);
 
-/// How long it is from one pulse to the next, how much of that it walks, and how many marks walk together.
-fn pace(level: u8, form: u8) -> (f32, f32, u32) {
+/// How long it is from one pulse to the next, how much of that it walks, and how strong it is.
+/// The higher the level the stronger.
+fn pace(level: u8, form: u8) -> (f32, f32, f32) {
     match (level >= TOP).then_some(path(form)) {
-        Some(0) => (1.9, 0.50, 3),
-        Some(1) => (3.6, 0.36, 1),
-        Some(_) => (3.2, 0.42, 2),
-        None => (3.4, 0.42, if level >= 3 { 2 } else { 1 }),
+        Some(0) => (1.9, 0.50, 1.35),
+        Some(1) => (3.2, 0.36, 1.2),
+        Some(_) => (2.8, 0.42, 1.2),
+        None => (3.0, 0.42, 0.80 + 0.15 * f32::from(level)),
     }
 }
 
-/// How much its line answers to what a tower does now.
+/// How much its rim answers to what a tower does now.
 pub fn answers(o: &Built, events: &[Event]) -> f32 {
     let fired = events.iter().filter(|e| match e {
         Event::Fired { tower, .. } | Event::Ray { tower, .. } | Event::Arc { tower, .. } => *tower == o.id,
@@ -40,7 +41,7 @@ pub fn feeds(s: &mut Stage) {
     let t = s.t;
     let (sim, now) = (&s.b.sim, s.now);
     let map = &sim.setup.map;
-    let (every, walks, marks) = pace(t.level, t.form);
+    let (every, walks, strong) = pace(t.level, t.form);
     let part = (now / every + t.id as f32 * 0.37).fract();
     let form = (t.level >= TOP).then_some(path(t.form));
     let mut kept = s.fx.kept.get(&t.id).copied().unwrap_or_default();
@@ -55,22 +56,17 @@ pub fn feeds(s: &mut Stage) {
         // whoever it helps has a rim of light round its foot, brighter while it fires
         let since = (part - walks) / (1.0 - walks);
         let there = if since > 0.0 { (since * 9.0).min(1.0) * (1.0 - since).powi(2) } else { 0.0 };
-        s.canvas.hex(true, to + Vec3::Y * 0.05, 0.535, 0.06, GOLD * (0.10 + 0.75 * there + 0.40 * kept[n]));
+        s.canvas.hex(true, to + Vec3::Y * 0.05, 0.535, 0.06, GOLD * (0.10 + 0.9 * strong * there + 0.35 * kept[n]));
+        // (and the ground lights up under it for a moment)
+        s.canvas.hex(true, to + Vec3::Y * 0.04, 0.50, 0.30, GOLD * (0.55 * strong * there));
+        s.canvas.pool(true, to + Vec3::Y * 0.03, 1.0, GOLD * (0.40 * strong * there));
         if form == Some(1) && since > 0.0 {
             // it sees further
             s.canvas.ring(true, to + Vec3::Y * 0.22, 0.5 + 1.1 * since, 0.09, GOLD * 0.40 * (1.0 - since));
         }
-        // the pulse goes over to it, one spark or more behind each other
-        let end = to + Vec3::Y * 0.2;
-        for k in 0..marks {
-            let on = (part - k as f32 * 0.07) / (walks - 0.14);
-            if (0.0..1.0).contains(&on) {
-                spark(s.canvas, top, end, on, GOLD * 1.5 * (0.35 + 0.65 * (on * PI).sin()));
-            }
-        }
-        if was < 0.25 && kept[n] >= 0.35 {
-            // and one comes back
-            s.fx.show(0.34, move |canvas, part| spark(canvas, end, top, part, GOLD * 1.7));
+        // the pulse runs over to it
+        if part < walks {
+            runs(s.canvas, from + Vec3::Y * 0.02, to + Vec3::Y * 0.02, part / walks, GOLD * 1.1 * strong);
         }
     }
     s.fx.kept.insert(t.id, kept);
@@ -103,12 +99,13 @@ pub fn feeds(s: &mut Stage) {
     }
 }
 
-/// A spark that hops from here to there in a low arc, with its tail behind it.
-fn spark(canvas: &mut Canvas, from: Vec3, to: Vec3, part: f32, colour: LinearRgba) {
-    let at = |part: f32| from.lerp(to, part.max(0.0)) + Vec3::Y * (part.max(0.0) * PI).sin() * 0.22;
-    for k in 0..4 {
-        let (a, b) = (1.0 - k as f32 / 4.0, 0.75 - k as f32 / 4.0);
-        canvas.line(true, at(part - 0.32 * (1.0 - b)), at(part - 0.32 * (1.0 - a)), 0.055, colour * b * 0.6, colour * a * 0.6);
+/// A pulse of light that runs over the ground from here to there: a broad soft band, brightest at its head.
+fn runs(canvas: &mut Canvas, from: Vec3, to: Vec3, part: f32, colour: LinearRgba) {
+    let at = |part: f32| from.lerp(to, part.clamp(0.0, 1.0));
+    let light = (part * PI).sin().max(0.0).sqrt();
+    let (head, tail) = (at(part * 1.15), at(part * 1.15 - 0.55));
+    for (wide, much) in [(0.90, 0.45), (0.30, 0.9)] {
+        canvas.strip(true, tail, head, wide, LinearRgba::BLACK, colour * much * light);
     }
-    canvas.spot(true, at(part), 0.085, colour);
+    canvas.pool(true, head, 0.55, colour * 0.8 * light);
 }
