@@ -10,7 +10,7 @@ use crate::save::Progress;
 
 /// Every sound, how loud it is among the others, how soon it may come again, in seconds, and how
 /// many of it there are to choose from.
-const SOUNDS: [(&str, f32, f32, usize); 44] = [
+const SOUNDS: [(&str, f32, f32, usize); 47] = [
     ("tap", 0.30, 0.03, 1),
     ("type", 0.10, 0.045, 3),
     ("open", 0.32, 0.05, 1),
@@ -20,6 +20,9 @@ const SOUNDS: [(&str, f32, f32, usize); 44] = [
     ("sell", 0.45, 0.05, 1),
     ("gather", 0.16, 0.09, 4),
     ("star", 0.60, 0.1, 1),
+    ("shiny", 0.50, 0.5, 1),
+    ("core", 0.55, 0.3, 1),
+    ("core_in", 0.50, 0.1, 1),
     ("pulse", 0.14, 0.07, 4),
     ("mortar", 0.42, 0.09, 3),
     ("burst", 0.38, 0.07, 4),
@@ -123,7 +126,11 @@ fn effects(mut commands: Commands, mut sounds: ResMut<Sounds>, playing: Query<&E
         let chance = (now * 7919.0).fract();
         let turn = if *count > 1 { (turn + 1 + (chance * (*count - 1) as f32) as usize) % count } else { 0 };
         // (but what has notes stays in tune with the music)
-        let pitch = if matches!(name, "horn" | "wave") { tuned(sounds.music) } else { 0.94 + 0.12 * (now * 6101.0).fract() };
+        let pitch = if matches!(name, "horn" | "wave" | "shiny" | "core" | "core_in") {
+            tuned(sounds.music)
+        } else {
+            0.94 + 0.12 * (now * 6101.0).fract()
+        };
         let Some(handle) = sounds.handles.get(name).and_then(|all| all.get(turn)) else { continue };
         commands.spawn((
             Effect,
