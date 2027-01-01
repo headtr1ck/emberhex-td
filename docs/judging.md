@@ -532,3 +532,42 @@ its own for the Blue Flame, bosses that lose limb after limb.
 | Frozen, then shot | 3 | 7 | | Drones; Ricochet | 3; 4 | 4; 4 |
 
 The Queen 8 ("worthy"), the Titan 7: "both share the same script". Nothing is too gruesome.
+
+## The firing styles, third look
+
+All thirteen towers after the third round, again with only the player's words. "Is the request met? Yes, but not
+finished."
+
+| Tower | Unique | Exciting | Flow | Readable | Muzzle |
+|---|---|---|---|---|---|
+| Cryo emitter | 8 | 6 | 7 | 5 | right |
+| Drone pad | 6 | 6 | 6 | 6 | trail stays behind |
+| Flak | 4 | 3 | 4 | 4 | right |
+| Flamethrower | 9 | 8 | 7 | 7 | right, but Twin Walls |
+| Laser | 8 | 7 | 9 | 8 | right |
+| Minelayer | 8 | 6 | 7 | 6 | right |
+| Mortar | 8 | 9 | 9 | 8 | right |
+| Pulse gun | 8 | 8 | 7 | 8 | wrong at level 3 |
+| Railgun | 8 | 8 | 8 | 8 | right |
+| Relay | 5 | 3 | 4 | 3 | right |
+| Rockets | 8 | 9 | 8 | 6 | right |
+| Tesla coil | 8 | 8 | 8 | 7 | right |
+| Toxin | 7 | 6 | 7 | 6 | right |
+
+Best: the Siege Shell, the Prism, the Hydra. To repair before the release: the gap in the shot of pulse gun 3, flak
+and relay as a whole, flames that shoot past those close by, mines without an underside, trails of drones.
+
+## The rooms and those who are in them
+
+A judge who knew the player's wishes and the three pictures the player gave as a guide saw nine pictures of the running game.
+
+| Picture | Mark | | Person | Likeable | Well made |
+|---|---|---|---|---|---|
+| Hangar; when something works | 7; 8 | | Reyes | 7 smiling, 4 at rest | 6 |
+| Bio lab; another subject | 7; 7.5 | | Dr. Nwosu | 7.5 | 7 |
+| Bridge; another power | 7.5; 7.5 | | Captain Varga | 4.5 | 4.5 |
+| Talks: Varga; Reyes; Tally | 5; 4.5; 6.5 | | Tally | 8.5 | 8 |
+
+"Tally is no longer creepy or too human. Keep this design." Done after it: the camera of the talks stands further
+away, only whoever speaks is read, panels are denser, and shots that were painted into the view of the bridge are gone.
+Varga and the faces at rest are made anew.
