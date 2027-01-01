@@ -22,5 +22,7 @@
 
 ## Later, perhaps
 
+- Flak with tracers, as from films of real anti-aircraft guns: thousands of glowing bullets a minute. It only looks
+  good when most of them miss, so the stream should sweep round the flyer and curve away behind it.
 - Challenges: a level again under a condition, for those who want to hurry. That is where a bonus for
   time belongs. The levels themselves don't reward haste.
