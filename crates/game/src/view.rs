@@ -1510,9 +1510,9 @@ fn draw(
                 let way = Vec3::new(a.cos(), 0.0, a.sin());
                 let tall = c.size() * (0.55 + 0.3 * ((c.id * 7 + k * 3) % 5) as f32 / 4.0) * left;
                 let from = foot + way * c.size() * 0.42;
-                canvas.ray(from, from + (way * 0.35 + Vec3::Y) * tall, 0.16 * left, FROST * 1.6);
+                canvas.ray(from, from + (way * 0.35 + Vec3::Y) * tall, 0.16 * left, FROST * 0.9);
             }
-            canvas.pool(true, foot + Vec3::Y * 0.02, c.size() * 1.5 + 0.2, FROST * 0.55 * left);
+            canvas.pool(true, foot + Vec3::Y * 0.02, c.size() * 1.5 + 0.2, FROST * 0.25 * left);
         }
         if going {
             if c.burn_time > 0.0 && fx.chance() < dt * 12.0 {

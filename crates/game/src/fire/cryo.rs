@@ -169,6 +169,8 @@ fn creeps(s: &mut Stage, part: f32, awake: f32, deep: bool) {
     let radius = 0.42 + (s.t.stats.range - 0.42) * far;
     let points = edge(&s.b.sim.setup.map, s.at, radius, s.t.id as f32 * 1.3, 0.055);
     let cold = if deep { FROST.mix(&DEEP, 0.55) } else { FROST };
+    // (the ground under it stays cold)
+    s.canvas.pool(true, s.at + Vec3::Y * 0.02, s.t.stats.range * 1.25, cold * (0.05 + 0.09 * awake));
     haze(s.canvas, &points, 0.42, cold * (0.14 + 0.30 * awake) * light * (1.0 - 0.6 * far));
     s.canvas.spot(true, s.muzzle(), 0.22, FROST * (0.25 + 0.6 * (1.0 - part * 3.0).max(0.0)) * (0.4 + 0.6 * awake));
 }
@@ -184,12 +186,12 @@ fn exhales(s: &mut Stage, awake: f32, deep: bool) {
     }
     let range = t.stats.range;
     let grows = rime(s.fx, &s.b.sim.setup.map, s.at, range, if deep { 18 } else { 11 + 2 * level });
-    let colour = if deep { FROST.mix(&DEEP, 0.5) } else { FROST } * (0.22 + 0.40 * awake);
-    // (the last of it melts while the next breath is already coming)
-    const MELTS: f32 = 1.3;
+    let colour = if deep { FROST.mix(&DEEP, 0.5) } else { FROST } * (0.30 + 0.42 * awake);
+    // (the last of it melts long after the next breath has come)
+    const MELTS: f32 = 1.75;
     s.fx.show(BREATH * MELTS, move |canvas, part| {
         let (far, _) = front((part * MELTS).min(1.0));
-        grows.draw(canvas, 0.42 + (range - 0.42) * far, colour * ((1.0 - part) * 2.2).min(1.0));
+        grows.draw(canvas, 0.42 + (range - 0.42) * far, colour * ((1.0 - part) * 1.9).min(1.0));
     });
     if awake < 0.3 {
         return;
@@ -323,14 +325,14 @@ pub fn freezes(fx: &mut Effects, b: &Battle, tower: Pos, radius: f32) {
         let on = part * 1.8;
         let n = ((on * 9.0) as usize).min(8);
         let light = (1.8 - on).min(1.0);
-        haze(canvas, &steps[n], 0.62, FROST * 0.6 * light);
-        haze(canvas, &steps[n], 0.2, WHITE * 0.8 * light);
+        haze(canvas, &steps[n], 0.62, FROST * 0.4 * light);
+        haze(canvas, &steps[n], 0.2, WHITE * 0.45 * light);
     });
     let grows = rime(fx, map, at, radius, 22);
     fx.show(HOLDS + 0.5, move |canvas, part| {
         let age = part * (HOLDS + 0.5);
         let there = ((HOLDS + 0.5 - age) / 0.5).min(1.0);
-        grows.draw(canvas, radius * (age / RACES).min(1.0) + age * 0.3, FROST.mix(&DEEP, 0.35) * 0.6 * there);
+        grows.draw(canvas, radius * (age / RACES).min(1.0) + age * 0.3, FROST.mix(&DEEP, 0.45) * 0.45 * there);
     });
     // six arms with twigs, each piece with how far out it begins
     let mut arms: Vec<(f32, Vec3, Vec3, f32)> = vec![];
@@ -355,11 +357,11 @@ pub fn freezes(fx: &mut Effects, b: &Battle, tower: Pos, radius: f32) {
         for (from, a, b, wide) in &arms {
             let grown = ((age / RACES - from) * 5.0).clamp(0.0, 1.0);
             if grown > 0.0 {
-                let colour = FROST.mix(&WHITE, 0.3) * 0.75 * there;
+                let colour = FROST.mix(&WHITE, 0.2) * 0.55 * there;
                 canvas.strip(true, *a, a.lerp(*b, grown), *wide, colour, colour * 0.6);
             }
         }
-        canvas.pool(true, at + Vec3::Y * 0.03, radius * 1.25, FROST.mix(&DEEP, 0.6) * 0.45 * there);
+        canvas.pool(true, at + Vec3::Y * 0.03, radius * 1.25, FROST.mix(&DEEP, 0.7) * 0.28 * there);
     });
     let spikes = plant(fx, b, at, radius * 0.97, 16, 2.6);
     let spikes: Vec<_> = spikes.into_iter().map(|c| (c.far * RACES, c)).collect();

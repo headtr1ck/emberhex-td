@@ -270,8 +270,8 @@ crackling) fades slowly; the laser is one lasting beam whose colour is its heat;
 mouth and dies back to it; a cryo emitter breathes out every three seconds, and frost grows over the ground behind
 the front of its breath; poison swells at the nozzle before it is shot. A flame is drawn anew from its mouth in each frame, so that nothing of it
 stays behind when that turns, and is thinner where a creature stands behind it. Their forms differ in shape and movement
-first and in colour second. A relay stays faint, since it only helps: a rim of light at the foot of whoever is
-better for it, and a spark now and then.
+first and in colour second. A relay stays faint, since it only helps: a calm pulse runs over the
+ground to whoever is better for it, and lights up their foot for a moment.
 
 **What is thrown** goes from the tube to the crater without a gap: the bomb or rocket that hung there is the one that
 flies, draws a ribbon behind it (`fire/smoke.rs`) and bursts as its tower was made, even if that is gone by then. What it
