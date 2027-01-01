@@ -197,7 +197,8 @@ fn every_shot_leaves_its_muzzle_the_way_the_barrel_points() {
                 off.tilt
             );
             assert!(off.shots > 0 || kind == Tower::Flamer, "{kind:?} never fired");
-            if off.place > 0.002 || off.angle > 6.0 || jump > 5.0 {
+            // (each shot goes for another place on a body, so a gun that fires fast turns a little from one to the next)
+            if off.place > 0.002 || off.angle > 6.0 || jump > 7.0 {
                 bad.push((kind, level, form, off.place, off.angle, jump));
             }
         }

@@ -9,7 +9,7 @@ use crate::battle::Battle;
 use crate::menus::Nav;
 use crate::sound::Sounds;
 use crate::story;
-use crate::ui::{Act, Screen};
+use crate::ui::{Act, Screen, Setting};
 
 /// The words on the sheet after a level was won for the first time.
 fn after_winning(level: usize) -> (Game, String) {
@@ -145,6 +145,13 @@ fn from_the_pause_one_can_go_on_start_over_or_leave() {
     g.press("RESUME");
     assert!(!g.get::<Battle>().paused && !g.words().contains("PAUSED"));
     g.tap(Act::Pause);
+    g.press("SETTINGS");
+    assert_eq!(g.screen(), Screen::Settings);
+    g.find(Act::Set(Setting::Fps, 0));
+    assert!(g.get::<Battle>().paused, "the fight waits");
+    g.key(KeyCode::Escape);
+    assert!(g.screen() == Screen::Battle && g.words().contains("PAUSED"), "{}", g.words());
+    assert!(g.get::<Battle>().paused && g.saved().settings.fps);
     let number = g.get::<Battle>().number;
     g.tap(Act::Again);
     g.until("another try", |g| g.get::<Battle>().number > number);

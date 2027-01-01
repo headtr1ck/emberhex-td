@@ -492,6 +492,7 @@ fn pause(
                 p.spawn(art.strong("PAUSED", 28.0, INK));
                 p.spawn(art.text(format!("Level {}: {}", b.level + 1, level.name), 16.0, DIM));
                 wide(p, &art, Act::Pause, Kind::Main, "RESUME");
+                wide(p, &art, Act::Go(Screen::Settings), Kind::Plain, "SETTINGS");
                 wide(p, &art, Act::Again, Kind::Plain, "START OVER");
                 wide(p, &art, Act::Leave, Kind::Plain, "LEAVE");
             });

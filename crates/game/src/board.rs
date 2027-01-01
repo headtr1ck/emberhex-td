@@ -253,7 +253,12 @@ fn repeating(colour: bool) -> impl Fn(&mut ImageLoaderSettings) + Send + Sync {
     }
 }
 
-/// Belongs to the field and goes with it.
+/// The colour and the relief of the ground.
+pub fn ground(assets: &AssetServer) -> [Handle<Image>; 2] {
+    [(true, "ui/ground.png"), (false, "ui/ground_relief.png")]
+        .map(|(colour, path)| assets.load_builder().with_settings(repeating(colour)).load(path))
+}
+
 /// What they come out of: caves, but in the hive a mound they have built, and later a rift.
 pub fn den(sector: usize) -> &'static str {
     match sector {
@@ -263,6 +268,7 @@ pub fn den(sector: usize) -> &'static str {
     }
 }
 
+/// Belongs to the field and goes with it.
 #[derive(Component)]
 pub struct OnField;
 
@@ -450,12 +456,13 @@ pub fn lay(
         }
     }
     commands.insert_resource(land);
+    let [colour, relief] = self::ground(assets);
     commands.spawn((
         OnField,
         Mesh3d(meshes.add(ground.mesh())),
         MeshMaterial3d(materials.add(StandardMaterial {
-            base_color_texture: Some(assets.load_builder().with_settings(repeating(true)).load("ui/ground.png")),
-            normal_map_texture: Some(assets.load_builder().with_settings(repeating(false)).load("ui/ground_relief.png")),
+            base_color_texture: Some(colour),
+            normal_map_texture: Some(relief),
             perceptual_roughness: 0.82,
             reflectance: 0.3,
             ..default()

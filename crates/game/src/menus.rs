@@ -11,6 +11,7 @@ use game3_sim::strengths::{ADVISED, FEW};
 
 use crate::battle::{Battle, Begin, demo_level};
 use crate::board::BIOMES;
+use crate::device::Shaders;
 use crate::dress;
 use crate::hud::{self, Hud, traits, wide};
 use crate::models::Models;
@@ -90,6 +91,10 @@ struct Root;
 #[derive(Component)]
 struct LoadBar;
 
+/// The title is shown once no shader was missing for so many frames, or after so many seconds anyway.
+const STILL: u32 = 6;
+const PATIENCE: f32 = 12.0;
+
 pub const LOADOUT: usize = 6;
 
 pub fn sector_colour(sector: usize) -> Color {
@@ -110,27 +115,43 @@ fn loaded(
     mut bar: Query<&mut Node, With<LoadBar>>,
     mut commands: Commands,
     begin: Option<Res<Begin>>,
+    battle: Option<Res<Battle>>,
+    shaders: Res<Shaders>,
+    time: Res<Time<Real>>,
+    mut ready: Local<(f32, u32)>,
     mut progress: ResMut<Progress>,
 ) {
     for mut node in &mut bar {
         node.width = percent(100.0 * models.part);
     }
-    if models.done && nav.screen == Screen::Loading {
+    if !models.done || nav.screen != Screen::Loading {
+        return;
+    }
+    let Some(_) = battle else {
+        if begin.is_none() {
+            commands.insert_resource(demo(0));
+            if !progress.settings.proven {
+                progress.settings.trying = true;
+                progress.save();
+            }
+        }
+        return;
+    };
+    // the field is there, but what its shaders aren't ready for isn't drawn yet: it would appear piece by piece
+    let (waited, still) = &mut *ready;
+    *waited += time.delta_secs();
+    *still = if shaders.waiting() == 0 { *still + 1 } else { 0 };
+    if *still >= STILL || *waited > PATIENCE {
         nav.screen = Screen::Menu;
         nav.dirty = true;
         if !progress.settings.proven {
-            progress.settings.trying = true;
-            progress.save();
             nav.trial = 4.0;
-        }
-        if begin.is_none() {
-            commands.insert_resource(demo(0));
         }
     }
 }
 
 /// Something to look at behind the menu.
-fn demo(n: usize) -> Begin {
+pub(crate) fn demo(n: usize) -> Begin {
     let level = demo_level([6, 23, 12, 33, 44, 52, 64][n % 7]);
     let loadout = ADVISED[level].iter().filter_map(|id| Tower::from_id(id)).collect();
     Begin { level, loadout, demo: true, endless: false }
@@ -185,7 +206,8 @@ fn act(
                 exit.write(AppExit::Success);
                 None
             }
-            Screen::Levels | Screen::Settings | Screen::Workshop | Screen::Archive => Some(Act::Go(Screen::Menu)),
+            Screen::Settings => Some(Act::Go(behind_settings(battle.as_deref()))),
+            Screen::Levels | Screen::Workshop | Screen::Archive => Some(Act::Go(Screen::Menu)),
             Screen::Story => Some(Act::Skip),
             Screen::Briefing => Some(Act::Go(Screen::Levels)),
             Screen::Battle => Some(if battle.as_ref().is_some_and(|b| b.over > 0.0) { Act::Leave } else { Act::Pause }),
@@ -432,7 +454,7 @@ fn tune(nav: Res<Nav>, battle: Option<Res<Battle>>, mut sounds: ResMut<Sounds>, 
     let before = sounds.music;
     sounds.music = match (nav.screen, battle) {
         (Screen::Loading, _) => "",
-        (Screen::Battle, Some(b)) if b.demo.is_none() => {
+        (Screen::Battle | Screen::Settings, Some(b)) if b.demo.is_none() => {
             let boss = b.sim.creatures.iter().find(|c| c.boss());
             if let Some(boss) = boss {
                 *since = 0.0;
@@ -459,6 +481,7 @@ fn draw(
     lists: Query<&ScrollPosition, With<Scrolls>>,
     art: Res<Art>,
     voice: Res<Voice>,
+    battle: Option<Res<Battle>>,
 ) {
     if !nav.dirty {
         return;
@@ -511,7 +534,7 @@ fn draw(
             Screen::Workshop => workshop::draw(p, &art, &progress, nav.bench, nav.chosen[nav.bench as usize], &voice),
             Screen::Archive => archive(p, &art, &progress, nav.talks, at),
             Screen::Story => story::draw(p, &art, &voice, nav.note, nav.line),
-            Screen::Settings => settings(p, &art, &progress, at),
+            Screen::Settings => settings(p, &art, &progress, at, behind_settings(battle.as_deref())),
             Screen::Battle => {}
         });
         if let Some(d) = nav.detail {
@@ -1000,8 +1023,13 @@ fn creature(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, e: Ene
     });
 }
 
-fn settings(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Vec2) {
-    title(p, art, Screen::Menu, "SETTINGS", None);
+/// Where one goes back to from the settings: to the fight that waits, if they were opened in its pause.
+fn behind_settings(battle: Option<&Battle>) -> Screen {
+    if battle.is_some_and(|b| b.demo.is_none()) { Screen::Battle } else { Screen::Menu }
+}
+
+fn settings(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Vec2, back: Screen) {
+    title(p, art, back, "SETTINGS", None);
     let s = &progress.settings;
     list(p, at, 10.0).with_children(|l| {
         for (what, name, value) in [(Setting::Music, "Music", s.music), (Setting::Sound, "Sounds", s.sound)] {

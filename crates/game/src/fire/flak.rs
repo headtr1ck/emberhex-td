@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use game3_sim::kinds::*;
 
 use super::way::*;
-use super::{Fired, aim};
+use super::{Fired, spot};
 use crate::canvas::{Canvas, Look};
 
 const BRASS: LinearRgba = LinearRgba::rgb(1.0, 0.62, 0.12);
@@ -19,7 +19,7 @@ const DUST: LinearRgba = LinearRgba::new(0.42, 0.31, 0.22, 0.8);
 
 /// The shot and its burst are one: the rules know of no flight between them.
 pub fn fires(s: &mut Fired) {
-    let (to, t) = (aim(s.b, s.to), s.t);
+    let (to, t) = (spot(s.b, s.to), s.t);
     let way = Way { from: s.from, to, bend: Vec3::ZERO, time: 0.05 + 0.012 * s.from.distance(to), luck: s.fx.chance() };
     let radius = t.stats.radius;
     let (level, life) = (t.level, way.time + 1.0);

@@ -5,10 +5,20 @@ that of its release.
 
 ## Unreleased
 
-## Unreleased
+### New
+
+- The settings can be opened from the pause of a fight.
+
+### Changed
+
+- **The lance is weaker:** 120 damage instead of 190, and 240 instead of 380 after two upgrades. Large creatures survive it.
+- **Flying leaders are slower, and have less health.** The Queen is slower, too.
+- Shots hit creatures here and there on their bodies, no longer all in one point.
+- Behind the title a lance falls once in a while, no longer every second.
 
 ### Fixed
 
+- **The ground is there when the title appears.** Before, creatures and towers were to be seen first, over nothing.
 - **The archive keeps to those you have met.** A creature or a sort of alpha counts as met once it has come out of a hive
   in one of your fights, no longer as soon as its level is open. Touching the others doesn't tell who they are any more.
   The bio lab goes by the same rule.

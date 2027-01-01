@@ -25,6 +25,7 @@ mod rays;
 mod save;
 mod script;
 mod settings;
+mod show;
 mod shown;
 mod sound;
 mod station;

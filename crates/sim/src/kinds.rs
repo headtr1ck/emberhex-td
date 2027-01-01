@@ -300,7 +300,7 @@ impl Enemy {
                 name: "The Queen",
                 about: "Flies slowly to the reactor and drops spores all the way.",
                 health: 2300.0,
-                speed: 0.36,
+                speed: 0.3,
                 armour: 3.0,
                 slowed: 0.5,
                 stunned: 0.25,

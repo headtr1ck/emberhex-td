@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use game3_sim::kinds::*;
 use game3_sim::sim::{Built, Event};
 
-use super::{Stage, aim, hoop, luck, round};
+use super::{Stage, aim, hoop, luck, round, spot};
 use crate::battle::Battle;
 use crate::board::world;
 use crate::canvas::{Canvas, Look};
@@ -141,8 +141,7 @@ fn struck(b: &Battle, t: &Built, from: Vec3, to: Vec3) -> Vec<Vec3> {
     let there = b.sim.creatures.iter().filter(|c| c.inside <= 0.0 && !c.under).map(|c| (c.at, c.size()));
     // (those who died of it are not among them any more)
     let dead = b.events.iter().filter_map(|e| if let Event::Died { enemy, at, .. } = e { Some((*at, enemy.spec().size)) } else { None });
-    let mut all: Vec<Vec3> =
-        there.chain(dead).map(|(at, size)| (aim(b, at), size)).filter(|(at, size)| near(at, *size)).map(|c| c.0).collect();
+    let mut all: Vec<Vec3> = there.chain(dead).filter(|(at, size)| near(&aim(b, *at), *size)).map(|c| spot(b, c.0)).collect();
     all.sort_by(|a, b| a.distance(from).total_cmp(&b.distance(from)));
     all.truncate(6);
     all

@@ -97,7 +97,11 @@ pub fn burns(s: &mut Stage, beams: &mut Beams) {
         let target = whose.and_then(|i| Some((i, sim.creatures.iter().find(|c| c.id == t.on[i])?)));
         if let Some((i, c)) = target {
             beam.from = muzzles.get(i).copied().unwrap_or(first);
-            beam.aims(c.id, world(b.at(c.id, c.at), if c.spec().flies { HIGH } else { 0.14 }), dt);
+            // (it wanders over the body instead of boring into one point of it)
+            let (body, turn) = (c.body(), now * 1.7 + n as f32 * 2.1 + t.id as f32);
+            let wanders = Vec3::new(turn.sin(), 0.5 * (turn * 1.37).sin(), (turn * 0.73).cos()) * (0.7 * body.flank);
+            let middle = if c.spec().flies { HIGH } else { (0.5 * body.tall).clamp(0.14, 0.6) };
+            beam.aims(c.id, world(b.at(c.id, c.at), middle) + wanders, dt);
             (beam.out, beam.heat) = ((beam.out + dt / COMES).min(1.0), t.heat);
             if !c.spec().flies && going && beam.off == Vec3::ZERO {
                 scratch(beam);

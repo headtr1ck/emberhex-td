@@ -1116,7 +1116,7 @@ fn events(
             });
             Some((t, from.unwrap_or(world(t.at, 0.6))))
         };
-        let aim = |at: Pos| fire::aim(&b, at);
+        let aim = |at: Pos| fire::spot(&b, at);
         match event {
             Event::Fired { tower, at } => {
                 let Some((t, from)) = muzzle(tower) else { continue };

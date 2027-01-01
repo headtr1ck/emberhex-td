@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use game3_sim::kinds::*;
 
 use super::way::*;
-use super::{Fired, Stage, aim, round};
+use super::{Fired, Stage, round, spot};
 use crate::board::world;
 use crate::canvas::{Canvas, Look};
 use crate::dress;
@@ -28,7 +28,7 @@ pub fn fires(s: &mut Fired) {
     if let Some(at) = dress::plates_at(s.sim, s.to, 0.12) {
         s.fx.glance(at);
     }
-    let (from, to, t) = (s.from, aim(s.b, s.to), s.t);
+    let (from, to, t) = (s.from, spot(s.b, s.to), s.t);
     let luck = s.fx.chance();
     let quick = 0.045 + 0.014 * from.distance(to);
     let mut way = Way { from, to, bend: Vec3::ZERO, time: quick, luck };

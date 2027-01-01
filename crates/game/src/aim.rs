@@ -213,9 +213,9 @@ pub(crate) fn sent(b: &Battle, kind: Tower, event: &Event) -> Option<Vec3> {
     match event {
         // (a glob falls to the ground)
         Event::Fired { at, .. } if kind == Tower::Toxin => Some(world(*at, 0.0)),
-        Event::Fired { at, .. } => Some(fire::aim(b, *at)),
+        Event::Fired { at, .. } => Some(fire::spot(b, *at)),
         Event::Ray { to, .. } => Some(world(*to, 0.3)),
-        Event::Arc { points, .. } => points.get(1).map(|p| fire::aim(b, *p)),
+        Event::Arc { points, .. } => points.get(1).map(|p| fire::spot(b, *p)),
         _ => None,
     }
 }

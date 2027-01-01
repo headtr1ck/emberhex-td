@@ -125,6 +125,28 @@ pub fn aim(b: &Battle, at: Pos) -> Vec3 {
     world(at, if up { HIGH } else { 0.12 })
 }
 
+/// Where on a body a single shot hits: another place each time, and the same for all that is told of that shot.
+pub fn spot(b: &Battle, at: Pos) -> Vec3 {
+    let near = |there: Pos| there.distance(at) < 0.12;
+    let dead = |e: &Event| match e {
+        Event::Died { enemy, at, way, .. } if near(*at) => Some((enemy.body(), *way)),
+        _ => None,
+    };
+    let there = b.sim.creatures.iter().find(|c| near(c.at)).map(|c| (c.body(), c.way));
+    let Some((body, way)) = there.or_else(|| b.events.iter().find_map(dead)) else { return aim(b, at) };
+    on_body(aim(b, at), body, way, at.x.to_bits() ^ at.y.to_bits().rotate_left(13) ^ b.sim.ticks)
+}
+
+/// A place on a body whose middle is at `middle` and that looks along `way`, another for each number.
+fn on_body(middle: Vec3, body: Body, way: Pos, n: u32) -> Vec3 {
+    let odd = |k: u32| luck(n.wrapping_mul(3).wrapping_add(k)) * 2.0 - 1.0;
+    let ahead = world(way, 0.0) - world(Pos::default(), 0.0);
+    let ahead = ahead.with_y(0.0).normalize_or(Vec3::X);
+    // (a little less than all of it, so that nothing hits beside it; what flies has its middle where it flies)
+    let up = if middle.y > 0.5 { 0.16 * body.tall * odd(2) } else { (0.45 + 0.25 * odd(2)) * body.tall - middle.y };
+    middle + ahead * (0.6 * body.head * odd(0)) + ahead.cross(Vec3::Y) * (0.8 * body.flank * odd(1)) + Vec3::Y * up
+}
+
 /// The directions to the side of a way and across that, for what winds round it.
 pub fn round(way: Vec3) -> (Vec3, Vec3) {
     let side = way.cross(Vec3::Y).normalize_or(Vec3::X);

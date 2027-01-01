@@ -278,7 +278,7 @@ fn menders_heal_broods_burst_and_queens_drop_young() {
 
     let mut sim = field(0, vec![group(Enemy::Queen, 1)]);
     sim.call_wave();
-    run(&mut sim, 14);
+    run(&mut sim, 17);
     assert!(sim.creatures.iter().filter(|c| c.kind == Enemy::Spore).count() >= 3);
 }
 

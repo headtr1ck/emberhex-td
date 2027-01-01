@@ -3,7 +3,8 @@
 use std::collections::VecDeque;
 use std::fmt::{Debug, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
 
 use bevy::app::{SubApp, TaskPoolOptions, TaskPoolPlugin};
 use bevy::ecs::schedule::{Schedules, SingleThreadedExecutor};
@@ -14,7 +15,8 @@ use bevy::log::tracing_subscriber::Layer;
 use bevy::log::tracing_subscriber::layer::Context;
 use bevy::prelude::*;
 use bevy::render::batching::gpu_preprocessing::{GpuPreprocessingMode, GpuPreprocessingSupport};
-use bevy::render::{RenderApp, RenderStartup, init_gpu_resource};
+use bevy::render::render_resource::PipelineCache;
+use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems, init_gpu_resource};
 
 /// Keeps the engine from preparing its meshes with compute shaders.
 ///
@@ -42,6 +44,29 @@ impl Plugin for PlainMeshes {
             .insert_resource(GpuPreprocessingSupport { max_supported_mode: GpuPreprocessingMode::None })
             // the renderer asks the device again whenever it starts
             .add_systems(RenderStartup, plain.after(init_gpu_resource::<GpuPreprocessingSupport>));
+    }
+}
+
+/// How many shaders are still being made ready by the driver: what needs them isn't drawn until then. Nobody else
+/// tells the game, and on a phone the first start takes seconds for it.
+#[derive(Resource, Clone, Default)]
+pub struct Shaders(Arc<AtomicUsize>);
+
+impl Shaders {
+    pub fn waiting(&self) -> usize {
+        self.0.load(Relaxed)
+    }
+}
+
+fn count_shaders(cache: Res<PipelineCache>, shaders: Res<Shaders>) {
+    shaders.0.store(cache.waiting_pipelines().count(), Relaxed);
+}
+
+pub fn shaders(app: &mut App) {
+    let shaders = Shaders::default();
+    app.insert_resource(shaders.clone());
+    if let Some(render) = app.get_sub_app_mut(RenderApp) {
+        render.insert_resource(shaders).add_systems(Render, count_shaders.in_set(RenderSystems::Cleanup));
     }
 }
 

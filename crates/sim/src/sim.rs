@@ -71,14 +71,14 @@ impl Breed {
             Self::Leader => (0.8, 1.05),
             Self::Brooding | Self::Mending => (0.7, 0.85),
             Self::Plated => (0.65, 0.6),
-            Self::Drifter => (0.5, 0.42),
+            Self::Drifter => (0.4, 0.32),
         }
     }
     /// How much of the health an alpha has it has.
     fn health(self) -> f32 {
         match self {
             Self::Leader | Self::Plated => 1.0,
-            Self::Drifter => 1.15,
+            Self::Drifter => 0.95,
             Self::Brooding => 0.8,
             Self::Mending => 0.85,
         }
@@ -1562,7 +1562,8 @@ impl Sim {
                 Enemy::Burrower => {
                     c.under = c.clock % 9.0 > 6.0;
                 }
-                Enemy::Queen if c.clock >= 3.6 => {
+                // (the slower she flies, the longer in between, or there would be more of them in the end)
+                Enemy::Queen if c.clock >= 4.3 => {
                     c.clock = 0.0;
                     drops.push((c.at, c.more));
                 }

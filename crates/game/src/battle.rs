@@ -100,21 +100,7 @@ fn begin(
         let cores = &progress.cores;
         sim.setup.carriers = carriers(&sim.setup.waves, LEVELS[begin.level].waves, cores, cores.chance(begin.level));
     }
-    let demo = begin.demo.then(|| Bot::new(&begin.loadout)).map(|mut bot| {
-        sim.ember += 900;
-        // nobody wins or loses behind the menu
-        (sim.integrity, sim.most_integrity) = (1_000_000, 1_000_000);
-        sim.setup.perks.powers[Power::Lance as usize] = 1;
-        sim.setup.waves = parade(begin.level, sim.setup.map.entrances.len());
-        while bot.act(&mut sim) {}
-        // in the middle of it, not at the start
-        for _ in 0..2100 {
-            sim.step();
-            entertain(&mut sim, &mut bot);
-        }
-        sim.events.clear();
-        bot
-    });
+    let demo = begin.demo.then(|| show(&mut sim, begin.level, &begin.loadout));
     board::lay(&mut commands, &mut meshes, &mut materials, &assets, &sim.setup.map, Level::sector(begin.level));
     *number += 1;
     commands.insert_resource(Battle {
@@ -137,6 +123,24 @@ fn begin(
         hurt: 0.0,
         record: begin.endless.then(|| progress.held(begin.level)),
     });
+}
+
+/// Makes a mission the fight behind the menu, and gives who builds there.
+pub(crate) fn show(sim: &mut Sim, level: usize, loadout: &[Tower]) -> Bot {
+    let mut bot = Bot::new(loadout);
+    sim.ember += 900;
+    // nobody wins or loses there
+    (sim.integrity, sim.most_integrity) = (1_000_000, 1_000_000);
+    sim.setup.perks.powers[Power::Lance as usize] = 1;
+    sim.setup.waves = parade(level, sim.setup.map.entrances.len());
+    while bot.act(sim) {}
+    // in the middle of it, not at the start
+    for _ in 0..2100 {
+        sim.step();
+        entertain(sim, &mut bot);
+    }
+    sim.events.clear();
+    bot
 }
 
 /// All kinds of a sector mixed, in a loose stream that has room for each to be seen.
@@ -167,7 +171,7 @@ fn parade(level: usize, entrances: usize) -> Vec<Wave> {
 }
 
 /// Keeps the fight behind the menu going: there is always a crowd, and it gets far but not through.
-fn entertain(sim: &mut Sim, bot: &mut Bot) {
+pub(crate) fn entertain(sim: &mut Sim, bot: &mut Bot) {
     if !sim.ticks.is_multiple_of(20) {
         return;
     }
@@ -184,10 +188,13 @@ fn entertain(sim: &mut Sim, bot: &mut Bot) {
         _ => 1.08,
     };
     sim.setup.strength = (sim.setup.strength * next).clamp(0.05, 1000.0);
-    if let Some((left, at)) = front.filter(|f| f.0 < 0.4) {
-        // the last way out, just in time
-        let charge = &mut sim.charge[Power::Lance as usize];
-        *charge = charge.min(if left < 0.15 { 0.0 } else { 10.0 });
+    // the further one gets the less it takes, so that the towers bring it down in time
+    for c in &mut sim.creatures {
+        let left = c.left / f32::from(whole);
+        c.health = c.health.min(c.most * ((left - 0.3) * 2.0).clamp(0.01, 1.0));
+    }
+    // and if there is none near there is a last way out, which has to stay something rare
+    if let Some((_, at)) = front.filter(|f| f.0 < 0.1) {
         sim.power(Power::Lance, at);
     }
 }

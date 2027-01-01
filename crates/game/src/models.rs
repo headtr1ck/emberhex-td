@@ -31,6 +31,8 @@ pub struct Models {
     loading: HashMap<&'static str, Handle<Gltf>>,
     ready: HashMap<&'static str, Model>,
     pub done: bool,
+    /// What the ground is made of: held, so that it is there whenever a field is laid.
+    ground: Vec<Handle<Image>>,
     pub part: f32,
 }
 
@@ -72,6 +74,7 @@ pub fn stride(enemy: Enemy) -> f32 {
 
 fn start(mut models: ResMut<Models>, assets: Res<AssetServer>) {
     let ids = TOWERS.iter().map(|t| t.spec().id).chain(ENEMIES.iter().map(|e| e.spec().id)).chain(OTHERS).chain([SHELLS]);
+    models.ground = crate::board::ground(&assets).into();
     models.loading = ids.map(|id| (id, assets.load(format!("models/{id}.glb")))).collect();
 }
 
@@ -86,9 +89,11 @@ fn finish(
         return;
     }
     let count = |id: &Handle<Gltf>| assets.is_loaded_with_dependencies(id) || matches!(assets.load_state(id), LoadState::Failed(_));
-    let there = models.loading.values().filter(|h| count(h)).count();
-    models.part = there as f32 / models.loading.len() as f32;
-    if there < models.loading.len() {
+    let laid = |image: &Handle<Image>| matches!(assets.load_state(image), LoadState::Loaded | LoadState::Failed(_));
+    let there = models.loading.values().filter(|h| count(h)).count() + models.ground.iter().filter(|i| laid(i)).count();
+    let all = models.loading.len() + models.ground.len();
+    models.part = there as f32 / all as f32;
+    if there < all {
         return;
     }
     let loading = std::mem::take(&mut models.loading);

@@ -97,7 +97,7 @@ impl Power {
     pub fn strength(self, rank: u8) -> f32 {
         let more = f32::from(rank.max(1) - 1);
         match self {
-            Power::Lance => 190.0 * (1.0 + 0.5 * more),
+            Power::Lance => 120.0 * (1.0 + 0.5 * more),
             Power::Surge => 0.6 + 0.15 * more,
             _ => 0.0,
         }
