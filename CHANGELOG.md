@@ -5,6 +5,13 @@ that of its release.
 
 ## Unreleased
 
+## Unreleased
+
+### Changed
+
+- The settings say what costs speed as it was measured on a phone: glow and shadows the most, smooth edges and full
+  resolution only a little.
+
 ## 0.3.4 - 2027-01-01
 
 ## Unreleased

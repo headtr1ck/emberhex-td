@@ -404,7 +404,10 @@ Otherwise only the look is concerned.
   brought it to its full speed and gained nothing but warmth, so that is gone again. The field therefore is drawn in one
   pass (`onepass.rs`) instead of the engine's two, which write everything to memory in between, and the ground has its own
   small material (`ground.wesl`). Here that is a fifth less for the field, a third less without smooth edges. Hard
-  shadows would hardly save anything and look jagged. The debug overlay (`debug.rs`) tells how long each part takes, and
+  shadows would hardly save anything and look jagged. On the phone (0.3.4, everything on, a fight in its pause) a
+  picture then takes 13.3 ms of the chip and comes 60 times a second. Without glow it is 2.7 ms less, without shadows 2.9,
+  in the small picture 1.2, without smooth edges 1.0. (The chip changes its speed, so these are no exact numbers.) How
+  many frames a moving fight makes has still to be read off. The debug overlay (`debug.rs`) tells how long each part takes, and
   "compare speed" in the pause what each setting costs. (The engine measures its passes from within, which reads
   zero on a phone, so the overlay has spans of its own around them.)
 - Parts of a tower's model that it doesn't wear sleep (`wear` in `view.rs`): of 2,500 things in a full field 1,100 are

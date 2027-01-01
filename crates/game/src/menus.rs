@@ -1060,10 +1060,10 @@ fn settings(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Ve
                 });
         }
         for (what, name, about, on) in [
-            (Setting::Glow, "Glow", "Light that shines around bright things", s.glow),
+            (Setting::Glow, "Glow", "Light around bright things, costs some speed", s.glow),
             (Setting::Shadows, "Shadows", "Costs some speed", s.shadows),
-            (Setting::Smooth, "Smooth edges", "Costs much speed", s.smooth),
-            (Setting::Fine, "Full resolution", "Draws every pixel of the screen, costs much speed", s.fine),
+            (Setting::Smooth, "Smooth edges", "Costs a little speed", s.smooth),
+            (Setting::Fine, "Full resolution", "Draws every pixel of the screen, costs a little speed", s.fine),
             (Setting::Shake, "Shaking", "The view shakes with heavy blows", s.shake),
             (Setting::Fps, "FPS counter", "Shows how fast the game runs, in the corner", s.fps),
             (Setting::Debug, "Debug overlay", "How long each part of a picture takes", s.debug),
