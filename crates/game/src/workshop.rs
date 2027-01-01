@@ -378,7 +378,8 @@ fn powers(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, chosen: 
     }
     head(p, art, s.name, progress.perks.power(chosen) + 1, POWER_RANKS, GOLD);
     p.spawn(art.text(s.about, 14.0, DIM));
-    p.spawn(art.text(format!("Ready every {:.0} s. Next: {}", s.charge, s.more), 13.0, INK));
+    let next = progress.power_price(chosen).map_or(String::new(), |_| format!(" Next: {}", s.more));
+    p.spawn(art.text(format!("Ready every {:.0} s.{next}", s.charge), 13.0, INK));
     gap(p);
     p.spawn((row(8.0), Pickable::IGNORE)).with_children(|r| {
         refund(r, art, progress.spent_stars(), "stars", GOLD);

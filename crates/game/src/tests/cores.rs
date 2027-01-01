@@ -148,7 +148,7 @@ fn the_end_lists_the_cores() {
     g.change::<Battle>().cores = vec![Enemy::Manta, Enemy::Manta, Enemy::Brood];
     win(&mut g);
     let words = g.words();
-    assert!(words.contains("+2 cores") && words.contains("+1 core"), "{words}");
+    assert!(words.contains("Cores found") && words.contains("+2") && words.contains("+1"), "{words}");
 }
 
 #[test]
@@ -163,6 +163,6 @@ fn nobody_wins_before_the_last_core_is_counted() {
     kill_all(&mut g, Harm::Shot, false);
     g.until("the core", |g| count::<Core>(g) == 1);
     g.until("the end", |g| g.get::<Battle>().counted);
-    assert!(g.words().contains("+1 core") || count::<Counter>(&mut g) == 1);
+    assert!(g.words().contains("A core found") || count::<Counter>(&mut g) == 1);
     assert_eq!(g.saved().cores.found[0], 1);
 }

@@ -135,7 +135,7 @@ fn powers_are_raised_with_stars_and_can_be_taken_back() {
     (1..POWER_RANKS).for_each(|_| g.tap(Act::Raise(Power::Lance)));
     assert_eq!(g.saved().perks.power(Power::Lance), POWER_RANKS - 1, "the first rank comes with it");
     assert_eq!((g.saved().free_stars(), g.saved().cinders), (4, 10_000));
-    assert!(g.words().contains("As good as it gets"), "{}", g.words());
+    assert!(g.words().contains("As good as it gets") && !g.words().contains("Next:"), "{}", g.words());
     g.tap(Act::Choose(Power::Stasis as usize));
     g.tap(Act::Raise(Power::Stasis));
     assert_eq!(g.saved().perks.power(Power::Stasis), 0, "four are too few");

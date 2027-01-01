@@ -596,6 +596,8 @@ fn end(
                     });
                 }
                 if !b.cores.is_empty() {
+                    let what = if b.cores.len() == 1 { "A core found" } else { "Cores found" };
+                    p.spawn((art.strong(what, 16.0, CORE), TextLayout::justify(Justify::Center)));
                     // each kind once, and how many of it
                     let wrap = Node { justify_content: JustifyContent::Center, flex_wrap: FlexWrap::Wrap, row_gap: px(6), ..row(8.0) };
                     p.spawn((wrap, Pickable::IGNORE)).with_children(|r| {
@@ -613,7 +615,7 @@ fn end(
                             r.spawn((node, BackgroundColor(RAISED), BorderColor::all(CORE.with_alpha(0.6)))).with_children(|c| {
                                 c.spawn(art.portrait(who.spec().id, 36.0, Color::WHITE));
                                 c.spawn(Coin::core(who).picture(&art, 28.0, true));
-                                c.spawn(art.strong(if n == 1 { "+1 core".into() } else { format!("+{n} cores") }, 17.0, CORE));
+                                c.spawn(art.strong(format!("+{n}"), 17.0, CORE));
                             });
                         }
                     });
