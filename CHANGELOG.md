@@ -5,6 +5,8 @@ that of its release.
 
 ## Unreleased
 
+## 0.3.3 - 2027-01-01
+
 ### New
 
 - **Compare speed:** with the debug overlay on, the pause of a fight has a button that tries glow, shadows and smaller
