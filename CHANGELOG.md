@@ -5,6 +5,8 @@ that of its release.
 
 ## Unreleased
 
+## 0.3.4 - 2027-01-01
+
 ## Unreleased
 
 ### Changed
