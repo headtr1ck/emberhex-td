@@ -9,7 +9,7 @@ that of its release.
 
 - **Brood mothers have a fifth less health.** The team that is advised for level 39 has a relay instead of a tesla coil.
 - **The rooms of the workshop appear in one piece,** not thing by thing when one comes in for the first time. They are
-  prepared behind the menu.
+  prepared behind the menu. Signs and small pictures are there from the start, too.
 - Lips move as fast as people speak, no longer as fast as the letters come.
 - The FPS counter and the debug overlay have moved to a page of their own, "Advanced", at the very bottom of the
   settings, and what changes the picture to another, "Graphics".

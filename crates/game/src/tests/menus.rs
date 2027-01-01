@@ -146,3 +146,16 @@ fn a_window_without_any_size_is_no_trouble() {
     g.tap(Act::Go(Screen::Settings));
     assert_eq!(g.screen(), Screen::Settings);
 }
+
+#[test]
+fn all_signs_are_there_before_the_menu() {
+    let folder = format!("{}/../../assets/ui", env!("CARGO_MANIFEST_DIR"));
+    let others = ["effects", "fire", "ground", "ground_relief", "sky"];
+    let mut there: Vec<String> = std::fs::read_dir(folder)
+        .unwrap()
+        .filter_map(|f| f.unwrap().file_name().to_str()?.strip_suffix(".png").map(String::from))
+        .filter(|name| !others.contains(&name.as_str()))
+        .collect();
+    there.sort();
+    assert_eq!(there, crate::models::SIGNS, "a new one belongs into the list, or it appears late");
+}

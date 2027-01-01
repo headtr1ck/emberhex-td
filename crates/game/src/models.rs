@@ -12,6 +12,51 @@ const OTHERS: [&str; 10] = ["drone", "mine", "mine_shock", "mine_cryo", "reactor
 /// What is left of the creatures: only meshes, see `shells.rs`.
 const SHELLS: &str = "shells";
 
+/// The signs of the interface: all in `assets/ui` but what belongs to the field.
+pub const SIGNS: [&str; 41] = [
+    "aegis",
+    "back",
+    "book",
+    "cinder",
+    "core_brood",
+    "core_burrower",
+    "core_crawler",
+    "core_magmite",
+    "core_manta",
+    "core_mender",
+    "core_shellback",
+    "core_skitterer",
+    "core_spore",
+    "core_swarmling",
+    "cross",
+    "ember",
+    "fast",
+    "gear",
+    "hex",
+    "hex_line",
+    "lance",
+    "lock",
+    "map",
+    "pause",
+    "play",
+    "sell",
+    "shield",
+    "sight",
+    "star",
+    "stasis",
+    "surge",
+    "tick",
+    "up",
+    "wave",
+    "who_biologist",
+    "who_captain",
+    "who_engineer",
+    "who_hive",
+    "who_hollow",
+    "who_tally",
+    "wrench",
+];
+
 #[derive(Clone)]
 pub struct Moves {
     pub graph: Handle<AnimationGraph>,
@@ -31,8 +76,9 @@ pub struct Models {
     loading: HashMap<&'static str, Handle<Gltf>>,
     ready: HashMap<&'static str, Model>,
     pub done: bool,
-    /// What the ground is made of: held, so that it is there whenever a field is laid.
-    ground: Vec<Handle<Image>>,
+    /// What the ground is made of, the signs, and the small pictures of all towers and creatures: held, so that they are
+    /// there whenever they are needed, and don't appear one after the other.
+    pictures: Vec<Handle<Image>>,
     pub part: f32,
 }
 
@@ -74,7 +120,10 @@ pub fn stride(enemy: Enemy) -> f32 {
 
 fn start(mut models: ResMut<Models>, assets: Res<AssetServer>) {
     let ids = TOWERS.iter().map(|t| t.spec().id).chain(ENEMIES.iter().map(|e| e.spec().id)).chain(OTHERS).chain([SHELLS]);
-    models.ground = crate::board::ground(&assets).into();
+    models.pictures = crate::board::ground(&assets).into();
+    models.pictures.extend(SIGNS.map(|name| assets.load(format!("ui/{name}.png"))));
+    let small = TOWERS.iter().map(|t| t.spec().id).chain(ENEMIES.iter().map(|e| e.spec().id));
+    models.pictures.extend(small.map(|id| assets.load(format!("icons/{id}.png"))));
     models.loading = ids.map(|id| (id, assets.load(format!("models/{id}.glb")))).collect();
 }
 
@@ -90,8 +139,8 @@ fn finish(
     }
     let count = |id: &Handle<Gltf>| assets.is_loaded_with_dependencies(id) || matches!(assets.load_state(id), LoadState::Failed(_));
     let laid = |image: &Handle<Image>| matches!(assets.load_state(image), LoadState::Loaded | LoadState::Failed(_));
-    let there = models.loading.values().filter(|h| count(h)).count() + models.ground.iter().filter(|i| laid(i)).count();
-    let all = models.loading.len() + models.ground.len();
+    let there = models.loading.values().filter(|h| count(h)).count() + models.pictures.iter().filter(|i| laid(i)).count();
+    let all = models.loading.len() + models.pictures.len();
     models.part = there as f32 / all as f32;
     if there < all {
         return;
