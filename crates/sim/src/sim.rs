@@ -667,10 +667,15 @@ pub fn boosted(kind: Tower, level: u8, form: u8, hex: Hex, relays: &[(Hex, [f32;
     }
     let around = hex.neighbours();
     let mut boost = [0.0f32; 3];
-    for (_, b) in relays.iter().filter(|(h, _)| around.contains(h)) {
-        for k in 0..3 {
-            boost[k] += b[k];
+    for (k, sum) in boost.iter_mut().enumerate() {
+        // the strongest counts in full and each further one half as much as the one before, or whoever is ringed by
+        // relays would be worth four
+        let mut all = [0.0f32; 6];
+        for (b, (_, one)) in all.iter_mut().zip(relays.iter().filter(|(h, _)| around.contains(h))) {
+            *b = one[k];
         }
+        all.sort_by(|a, b| b.total_cmp(a));
+        *sum = all.iter().rev().fold(0.0, |sum, b| sum * 0.5 + b);
     }
     let [harm, range, rate] = [boost[0].min(1.3), boost[1].min(0.6), boost[2].min(0.5)];
     let more = perks.damage(kind.spec().harm) * (1.0 + 0.04 * known) * (1.0 + harm);

@@ -1,4 +1,5 @@
-//! The proof that the whole campaign can be won, without any research, and is lost by doing nothing.
+//! The proof that the whole campaign can be won with half of the usual upgrades, that from the sixth level on it takes
+//! good towers in good places to lose nothing, and that one loses by doing nothing.
 //!
 //! Each level is a test of its own, so that they can be spread over all cores and over many machines.
 
@@ -7,17 +8,40 @@ use game3_sim::kinds::Tower;
 use game3_sim::levels::{LEVELS, setup, unlocked};
 use game3_sim::perks::Perks;
 use game3_sim::sim::{Phase, Sim};
-use game3_sim::strengths::ADVISED;
+use game3_sim::strengths::{ADVISED, BEST, FEW};
+use game3_sim::trial::{Player, STRICT, scarce, some};
+
+fn six(named: &[&str; 6], n: usize) -> Vec<Tower> {
+    let six: Vec<Tower> = named.iter().filter_map(|id| Tower::from_id(id)).collect();
+    assert_eq!(six.len(), named.iter().filter(|id| !id.is_empty()).count(), "level {} names a tower that does not exist", n + 1);
+    assert!(six.iter().all(|t| unlocked(*t, n)), "level {} names what is still locked", n + 1);
+    six
+}
 
 fn is_won_with_the_advised_towers(level: usize) {
     let n = level - 1;
-    let six: Vec<Tower> = ADVISED[n].iter().filter_map(|id| Tower::from_id(id)).collect();
-    let named = ADVISED[n].iter().filter(|id| !id.is_empty()).count();
-    assert_eq!(six.len(), named, "level {level} advises a tower that does not exist");
-    assert!(six.iter().all(|t| unlocked(*t, n)), "level {level} advises what is still locked");
-    let (sim, _) = play_best(&setup(n, Perks::default()), &six);
+    let six = six(&ADVISED[n], n);
+    let (sim, _) = play_best(&setup(n, scarce(n, &six)), &six);
     assert_eq!(sim.phase, Phase::Won, "level {level} {}", LEVELS[n].name);
 }
+
+fn loses_nothing_only_with_good_towers_in_good_places(level: usize) {
+    let n = level - 1;
+    let six = six(&BEST[n], n);
+    if n < STRICT {
+        return;
+    }
+    let wins = |p: &Player, clean: bool| p.wins(&p.setup(n), clean);
+    assert!(Player::best(n, &six).iter().any(|p| wins(p, true)), "nobody can do level {level} without a loss");
+    let few = |p: Player| Player { tries: vec![FEW[n]], ..p };
+    assert!(Player::best(n, &six).into_iter().any(|p| wins(&few(p), true)), "nobody gets the third star of level {level}");
+    // (other teams than those it was tuned with)
+    let lucky = (200..208).filter(|i| wins(&Player::bad(n, some(n, *i), *i), true)).count();
+    assert!(lucky <= LUCKY, "{lucky} of 8 get through level {level} without a loss with any towers anywhere");
+}
+
+/// So many of eight may be lucky.
+const LUCKY: usize = 2;
 
 fn is_lost_without_towers(level: usize) {
     let mut sim = Sim::new(setup(level - 1, Perks::default()));
@@ -32,6 +56,9 @@ macro_rules! levels {
     ($($name:ident: $level:literal,)*) => {
         mod won {
             $(#[test] fn $name() { super::is_won_with_the_advised_towers($level); })*
+        }
+        mod clean {
+            $(#[test] fn $name() { super::loses_nothing_only_with_good_towers_in_good_places($level); })*
         }
         mod lost {
             $(#[test] fn $name() { super::is_lost_without_towers($level); })*

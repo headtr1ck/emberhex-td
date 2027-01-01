@@ -20,12 +20,6 @@
 - [x] Waves that ask for something after the fifth, and five sorts of alphas (`judging.md`)
 - [x] Tests for the client as well: 98.7% of its lines, played without a screen, and 99% of the rules
 
-## After the next release
-
-- Large simulations to measure towers and creatures against one another, and the balance changed after them. From level
-  6 on no level should be won without losses by just any mix of towers: that should take good towers, well placed.
-  The open maps, where the towers make the way, need the closest look.
-
 ## Later, perhaps
 
 - Flak with tracers, as from films of real anti-aircraft guns: thousands of glowing bullets a minute. It only looks

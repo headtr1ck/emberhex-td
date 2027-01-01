@@ -228,17 +228,32 @@ It is measured, not guessed:
 - Alphas and bosses are left out of that, and their strength is found afterwards: 88% of what the same
   player can bear together with those waves. Before, they were walls: either everybody was held back or
   the boss walked through.
-- The number of towers for the third star is four fifths of the fewest the same player needs to bear the
-  level, since people got by with half of them. It is at most 5 and one more for every seven levels, or
-  three fifths of that fewest if this is more, and at least 4, or 7 on open ground, where it takes some
-  towers to make them walk at all. The third star is meant for people: the scripted player isn't tested on it.
+- **From level 6 on it takes strategy to lose nothing.** That is found out with many players (`trial.rs`): the scripted
+  player with 24 random teams of six, with the upgrades people usually have by then, each once in good places and once
+  in bad ones (it thinks of only 15 of a hundred hexes, and doesn't try twice). Measured is how strong the waves may be
+  until such a player loses something, and until it loses the level. `balance` then makes all waves but the first four
+  so strong that the best team, well placed, still has a tenth to spare, but that 6 of 10 random teams in good places
+  win at all, and that the level can be won with half of the usual upgrades.
+- Two teams are kept for each level: the *best* one, which loses nothing and proves that it can be done, and the
+  *advised* one, which the game recommends. That one wins for sure and hardly ever without a loss: to find a better one
+  is the game.
+- The number of towers for the third star is the fewest with which the best team loses nothing, but at least 4, or 7 on
+  open ground, where it takes some towers to make them walk at all. (Up to level 5 it is four fifths of the fewest it
+  takes to bear the level.)
+- `margins` prints that for every level, and how much each tower adds to a team over the whole campaign.
+  `arena mixed` does the same for every path and ending: how much more a mixed defence holds of real waves when 1500
+  ember are spent on it. In both no tower should stand out.
+- `mazes` lets the scripted player plan a maze on open ground. The ways get twice as long and more, but hardly ever it
+  holds more than with the next best tower in the next best place: the walls are missing elsewhere. So there is no
+  trick that makes open ground easy.
 - People and agents who play find what the scripted player can't: see the play-testers in `judging.md`.
 - `pressure` prints how far the creatures of each wave get. It should rise towards the end. (It
   didn't until 31 December: with one strength for a whole level the first wave was the hardest.)
 - `play` is the game in words, for playing it without a picture.
 - A careless player that builds anything anywhere should win the first three levels mostly, and the
   later ones hardly ever.
-- A test plays all seventy levels with the scripted player and no research, and fails if one is lost.
+- Tests play all seventy levels: the advised team has to win with half of the usual upgrades, the best one has to lose
+  nothing and get the third star, and of eight random teams in bad places no more than two may be that lucky.
 
 **Without a picture.** Two programs use the rules as they are, as fast as the processor can (a hundred
 thousand times real time). In `examples/play.rs` somebody plays a level in words, builds while they come, and

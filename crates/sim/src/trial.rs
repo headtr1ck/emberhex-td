@@ -14,6 +14,8 @@ use crate::sim::{Phase, Setup};
 pub const FIRST: usize = 4;
 /// Of so many hexes in a hundred those think who place badly.
 pub const OVERLOOKS: u32 = 15;
+/// From this level on (the sixth) nobody should get through without a loss by luck.
+pub const STRICT: usize = 5;
 /// How many towers they try to make do with.
 const TRIED: [usize; 3] = [5, 10, usize::MAX];
 /// The cinders and cores one playthrough brings for each level (see `examples/income.rs`).
@@ -23,8 +25,17 @@ const CORES: f32 = 65.0 / 70.0;
 /// What somebody has who has played up to this level: the cinders went into the six towers they use, the cores evenly
 /// into all research. (Powers are not counted: the scripted player doesn't use them.)
 pub fn usual(level: usize, six: &[Tower]) -> Perks {
+    part_of_usual(level, six, 1.0)
+}
+
+/// What somebody has who made only half as much of it, or upgraded other towers: with that a level can still be won.
+pub fn scarce(level: usize, six: &[Tower]) -> Perks {
+    part_of_usual(level, six, 0.5)
+}
+
+fn part_of_usual(level: usize, six: &[Tower], part: f32) -> Perks {
     let mut p = Perks::default();
-    let (mut cinders, mut cores) = (CINDERS * level as u32, (level as f32 * CORES) as u32);
+    let (mut cinders, mut cores) = ((CINDERS as f32 * level as f32 * part) as u32, (level as f32 * CORES * part) as u32);
     for price in MASTERY_PRICE {
         for t in six {
             if cinders >= price {
@@ -67,23 +78,33 @@ pub struct Player {
     pub six: Vec<Tower>,
     pub sees: (u32, u32),
     pub perks: Perks,
+    /// With how many towers it tries to make do; what counts is the best of them.
+    pub tries: Vec<usize>,
 }
 
 impl Player {
     /// Builds where it helps most.
     pub fn good(level: usize, six: Vec<Tower>) -> Self {
-        Self { perks: usual(level, &six), six, sees: (100, 0) }
+        Self { perks: usual(level, &six), six, sees: (100, 0), tries: TRIED.to_vec() }
     }
 
-    /// Builds in the few places it thinks of.
+    /// Builds in the few places it thinks of, and doesn't try twice.
     pub fn bad(level: usize, six: Vec<Tower>, number: u32) -> Self {
-        Self { sees: (OVERLOOKS, number + 1), ..Self::good(level, six) }
+        Self { sees: (OVERLOOKS, number + 1), tries: vec![TRIED[number as usize % 3]], ..Self::good(level, six) }
+    }
+
+    /// Somebody who thinks about it more than once: the best place for the next tower isn't always the best for all of
+    /// them, so leaving out some finds other ways to do it.
+    pub fn best(level: usize, six: &[Tower]) -> Vec<Self> {
+        let p = Self::good(level, six.to_vec());
+        let again = |sees, number| Self { sees: (sees, number), ..p.clone() };
+        std::iter::once(p.clone()).chain((1..4).map(|n| again(60, n))).chain((4..9).map(|n| again(30, n))).collect()
     }
 
     /// Whether any of its habits brings it through: won at all, or without losing anything.
     pub fn wins(&self, setup: &Setup, clean: bool) -> bool {
-        TRIED.into_iter().any(|few| {
-            let (sim, _) = play_with(setup.clone(), Bot { few, sees: self.sees, ..Bot::new(&self.six) });
+        self.tries.iter().any(|few| {
+            let (sim, _) = play_with(setup.clone(), Bot { few: *few, sees: self.sees, ..Bot::new(&self.six) });
             sim.phase == Phase::Won && (!clean || sim.lost() == 0)
         })
     }

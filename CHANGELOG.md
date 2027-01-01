@@ -5,6 +5,19 @@ that of its release.
 
 ## Unreleased
 
+### Changed
+
+- **From level 6 on it takes strategy to lose nothing.** All levels are tuned anew, with many thousands of simulated
+  battles. A good team in good places still gets through without a loss. Just any towers anywhere no longer do.
+- **The advised towers win a level, but hardly without a loss.** To find the better team is up to you.
+- The third star asks for as few towers as it can be done with.
+- **Towers are closer to each other.** Stronger: Bullet Storm, Ricochet, Hydra, Powder Keg, Bunker Buster, Cataclysm,
+  Siege Shell, Cluster, Trident, Gatling, Breaker, Focus, Reclaimer, all tesla coils, heavy and shock mines and drones.
+  Weaker: Hellfire, Eruption, Magma Shell, Nerve Gas, Cryo Mines, Blizzard, Dragon, Twin Walls, Blue Flame and Warhead.
+- **Relays add less,** and a second one beside the same tower adds only half. They were in every good team.
+- **Creatures are closer to each other, too.** Mantas, siphons, geodes, wraiths, magmites and brood mothers are easier to
+  bring down or come in smaller numbers, and bring more ember each. Swarmlings are a little tougher, and there are more.
+
 ## 0.3.0 - 2027-01-01
 
 ### New
