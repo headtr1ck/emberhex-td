@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::f32::consts::{PI, TAU};
 
+use bevy::ecs::entity_disabling::Disabled;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 use game3_sim::hex::Pos;
@@ -336,6 +337,36 @@ pub fn model_of(models: &Models, kind: Enemy) -> Option<&crate::models::Model> {
     models.get(kind.spec().id).or_else(|| models.get(other))
 }
 
+/// A model has the parts of all its forms, and most of them are never seen: a field full of towers has thousands.
+/// Those it doesn't wear sleep, so that the engine needn't go through them for each picture.
+fn wear(world: &mut World, parts: &[(Entity, bool)]) {
+    // (who is awake but hangs on one that isn't has to sleep again, so these come last)
+    for awake in [true, false] {
+        for (e, _) in parts.iter().filter(|p| p.1 == awake) {
+            // (no system finds one that sleeps, so nobody else can have done this)
+            if let Some(mut seen) = world.get_mut::<Visibility>(*e) {
+                *seen = if awake { Visibility::Inherited } else { Visibility::Hidden };
+            }
+            let mut all = vec![*e];
+            while let Some(e) = all.pop() {
+                let Ok(mut part) = world.get_entity_mut(e) else { continue };
+                all.extend(part.get::<Children>().into_iter().flatten().copied());
+                if !awake {
+                    part.insert(Disabled);
+                } else if part.take::<Disabled>().is_some() {
+                    // the engine has to find out anew where it is, and whether it is seen
+                    if let Some(mut at) = part.get_mut::<Transform>() {
+                        at.set_changed();
+                    }
+                    if let Some(mut seen) = part.get_mut::<Visibility>() {
+                        seen.set_changed();
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The reactor, the nests, and forgetting the last field.
 fn furnish(mut commands: Commands, battle: Option<Res<Battle>>, mut shown: ResMut<Shown>, models: Res<Models>) {
     let Some(b) = battle else { return };
@@ -414,11 +445,8 @@ fn towers(
         let spring = 1.0 + 2.2 * (s - 1.0).powi(3) + 1.2 * (s - 1.0).powi(2);
         place.scale = Vec3::splat(spring.max(0.01));
         if view.level != t.level && !parts.steps.is_empty() {
-            for (e, step) in &parts.steps {
-                if let Ok((_, mut v)) = nodes.get_mut(*e) {
-                    *v = if step.there(t.level, t.form) { Visibility::Inherited } else { Visibility::Hidden };
-                }
-            }
+            let worn: Vec<(Entity, bool)> = parts.steps.iter().map(|(e, step)| (*e, step.there(t.level, t.form))).collect();
+            commands.queue(move |world: &mut World| wear(world, &worn));
             if view.level > 0 {
                 fx.wave(at, 0.2, 0.9, CYAN * 3.0, 0.5);
                 fx.sparks(at + Vec3::Y * 0.4, 14, 1.6, CYAN);

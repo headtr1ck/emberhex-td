@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use bevy::ecs::entity_disabling::Disabled;
 use bevy::prelude::*;
 use game3_sim::hex::Hex;
 use game3_sim::kinds::{Enemy, LAST, TOP, Tower};
@@ -11,7 +12,7 @@ use super::field::*;
 use super::game::*;
 use crate::battle::Battle;
 use crate::breech::before;
-use crate::view::{Parts, suits};
+use crate::view::{Parts, TowerView, suits};
 
 /// One tower, and a crowd before it that doesn't die.
 pub fn range(kind: Tower, level: u8, form: u8) -> Game {
@@ -239,4 +240,38 @@ fn a_mesh_is_cut_straight() {
     let tip = |m: &Mesh| m.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().iter().map(|p| p[2]).fold(f32::MAX, f32::min);
     assert_eq!(tip(&part), tip(&whole));
     assert_eq!(before(&whole, 1.5).unwrap().count_vertices(), 0);
+}
+
+/// The meshes of the only tower that are awake, all it has, and those one sees.
+fn worn(g: &mut Game) -> (usize, usize, usize) {
+    let world = g.app.world_mut();
+    let tower = world.query_filtered::<Entity, With<Parts>>().iter(world).find(|e| world.get::<TowerView>(*e).is_some()).unwrap();
+    let (mut awake, mut all, mut seen, mut next) = (0, 0, 0, vec![tower]);
+    while let Some(e) = next.pop() {
+        next.extend(world.get::<Children>(e).into_iter().flatten().copied());
+        if world.get::<Mesh3d>(e).is_some() {
+            all += 1;
+            let wakes = world.get::<Disabled>(e).is_none();
+            awake += usize::from(wakes);
+            seen += usize::from(wakes && world.get::<InheritedVisibility>(e).is_some_and(|v| v.get()));
+        }
+    }
+    (awake, all, seen)
+}
+
+#[test]
+fn what_a_tower_does_not_wear_sleeps_until_it_does() {
+    let mut g = range(Tower::Rockets, 1, 0);
+    g.seconds(0.5);
+    let (first, all, _) = worn(&mut g);
+    assert!(first > 3 && first < all / 4, "{first} of {all}");
+    for (level, form) in [(2, 0), (3, 0), (TOP, 2)] {
+        let t = &mut g.change::<Battle>().sim.towers[0];
+        (t.level, t.form) = (level, form);
+        g.frames(3);
+        let (now, same, seen) = worn(&mut g);
+        assert!(same == all && now > 3 && now < all / 2, "level {level}: {now} of {same}");
+        // (a rocket or two may have left already)
+        assert!(4 * seen >= 3 * now, "level {level}: {seen} of {now} are seen");
+    }
 }

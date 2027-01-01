@@ -1,5 +1,7 @@
 //! What is seen of the fight: every tower, every creature, and every way to die.
 
+use bevy::ecs::entity_disabling::Disabled;
+use bevy::ecs::query::Allow;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldAssetRoot;
 use game3_sim::kinds::{ENEMIES, Enemy, HARMS, Harm, LAST, TOP, TOWERS, Tower, ending};
@@ -113,7 +115,9 @@ fn a_tower_that_gets_better_changes_its_look() {
     build_along(&mut g, &TOWERS, 1, 0);
     let hidden = |g: &mut Game| {
         let world = g.app.world_mut();
-        world.query::<(&Name, &Visibility)>().iter(world).filter(|(n, v)| n.contains("level_3") && **v == Visibility::Hidden).count()
+        // (what isn't worn sleeps)
+        let mut all = world.query_filtered::<(&Name, &Visibility), Allow<Disabled>>();
+        all.iter(world).filter(|(n, v)| n.contains("level_3") && **v == Visibility::Hidden).count()
     };
     g.until("the models", |g| hidden(g) > 0);
     g.seconds(0.5);

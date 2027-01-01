@@ -7,6 +7,7 @@ use bevy::anti_alias::fxaa::Fxaa;
 use bevy::camera::{Hdr, ImageRenderTarget, RenderTarget};
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::CascadeShadowConfigBuilder;
+use bevy::light::cluster::ClusterConfig;
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
@@ -55,6 +56,8 @@ struct Fill;
 fn start(mut commands: Commands) {
     commands.spawn((
         Camera3d::default(),
+        // (few lamps, and only in the rooms: to sort them into thousands of parts of the picture costs more than it saves)
+        ClusterConfig::Single,
         Hdr,
         Tonemapping::AcesFitted,
         Msaa::Off,
@@ -131,7 +134,7 @@ fn detail(
     let small = ImageRenderTarget { handle: image.clone(), scale_factor: want.x as f32 / window.width() };
     // steps along the edges would be enlarged as well
     commands.entity(e).insert((RenderTarget::Image(small), Fxaa::default()));
-    commands.spawn((Enlarged, Camera2d, Camera { order: 1, ..default() }, Msaa::Off));
+    commands.spawn((Enlarged, Camera2d, ClusterConfig::Single, Camera { order: 1, ..default() }, Msaa::Off));
     let whole = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
     commands.spawn((Enlarged, ImageNode::new(image), whole, GlobalZIndex(-2), Pickable::IGNORE));
 }

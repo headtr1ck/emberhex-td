@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use bevy::app::{SubApp, TaskPoolOptions, TaskPoolPlugin};
 use bevy::ecs::schedule::{Schedules, SingleThreadedExecutor};
+use bevy::light::cluster::GlobalClusterSettings;
 use bevy::log::LogPlugin;
 use bevy::log::tracing::field::{Field, Visit};
 use bevy::log::tracing::{Event, Subscriber};
@@ -32,6 +33,11 @@ fn plain(mut commands: Commands) {
     commands.insert_resource(GpuPreprocessingSupport { max_supported_mode: GpuPreprocessingMode::None });
 }
 
+/// On Android the engine sorts lamps into parts of the picture without the graphics chip.
+fn by_hand(mut clusters: ResMut<GlobalClusterSettings>) {
+    clusters.gpu_clustering = None;
+}
+
 impl Plugin for PlainMeshes {
     fn build(&self, _: &mut App) {}
 
@@ -39,6 +45,7 @@ impl Plugin for PlainMeshes {
         if !cfg!(target_os = "android") && std::env::var_os("GAME3_PLAIN").is_none() {
             return;
         }
+        app.add_systems(PreStartup, by_hand.run_if(resource_exists::<GlobalClusterSettings>));
         let Some(render) = app.get_sub_app_mut(RenderApp) else { return };
         render
             .insert_resource(GpuPreprocessingSupport { max_supported_mode: GpuPreprocessingMode::None })

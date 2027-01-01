@@ -8,6 +8,8 @@ that of its release.
 ### New
 
 - The settings can be opened from the pause of a fight.
+- **A debug overlay,** to be switched on in the settings. It shows how long each part of the game takes for a picture, to
+  find out what slows it down on a phone. The times of the graphics chip come after a restart of the game.
 
 ### Changed
 
@@ -15,6 +17,7 @@ that of its release.
 - **Flying leaders are slower, and have less health.** The Queen is slower, too.
 - **Skitterers and swarmlings are easier to see.** Their shells are amber and rust red instead of nearly black, and the
   legs and the body of the Skitterer are thicker.
+- **A tenth less work for the processor:** the engine no longer goes through parts of towers that one doesn't see.
 - Shots hit creatures here and there on their bodies, no longer all in one point.
 - Behind the title a lance falls once in a while, no longer every second.
 

@@ -399,6 +399,11 @@ Otherwise only the look is concerned.
   a frame of a fight takes 6 ms of the processor instead of 16 on a desktop computer (`device.rs`: few
   threads, and systems one after the other), and the field is drawn at most 880 pixels wide and enlarged
   (`camera.rs`). The script command `fps` with `GAME3_FAST=1` measures it. Shadows and smooth edges therefore start switched off on Android.
+  The small picture takes 40% less of the graphics chip, but wins hardly any frames on the phone: so that is not
+  what it waits for. What it does wait for is still unknown. The debug overlay in the settings (`debug.rs`) tells it there:
+  how long the two threads work for a picture, on which core and how fast that is, and how long each part takes.
+- Parts of a tower's model that it doesn't wear sleep (`wear` in `view.rs`): of 2,500 things in a full field 1,100 are
+  left for the engine to go through. All lamps are in one cluster, instead of sorting them into thousands.
 - Whether the difficulty that suits the scripted player also suits people. Thirteen agents have played it
   and it was changed after them, but only one person has.
 - Saved games of older versions: the form of the file may still change, and old ones are not converted.
