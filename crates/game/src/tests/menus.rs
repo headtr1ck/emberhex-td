@@ -58,6 +58,7 @@ fn settings_are_kept() {
     let mut g = Game::new();
     g.tap(Act::Go(Screen::Settings));
     let was = g.saved().settings.glow;
+    g.find(Act::Go(Screen::Graphics));
     g.tap(Act::Set(Setting::Glow, 0));
     assert_ne!(g.saved().settings.glow, was);
 }

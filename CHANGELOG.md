@@ -5,17 +5,14 @@ that of its release.
 
 ## Unreleased
 
-## Unreleased
-
 ### Changed
 
-- The debug overlay has moved to a page of its own, "Advanced", at the very bottom of the settings.
+- The FPS counter and the debug overlay have moved to a page of their own, "Advanced", at the very bottom of the
+  settings, and what changes the picture to another, "Graphics".
 - The settings say what costs speed as it was measured on a phone: glow and shadows the most, smooth edges and full
   resolution only a little.
 
 ## 0.3.4 - 2027-01-01
-
-## Unreleased
 
 ### Changed
 

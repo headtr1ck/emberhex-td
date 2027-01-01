@@ -34,7 +34,9 @@ pub enum Screen {
     Archive,
     Story,
     Settings,
-    /// Behind the settings: what only helps to find mistakes.
+    /// Behind the settings: how the picture looks.
+    Graphics,
+    /// Also there: what only helps to find mistakes.
     Advanced,
     Battle,
 }

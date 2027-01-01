@@ -374,7 +374,8 @@ fn play(
         }
         "shot" => {
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(String::from(words[1])));
-            script.wait = 0.4;
+            // (to film something: the next one sooner)
+            script.wait = if words.len() > 2 { number(2) } else { 0.4 };
         }
         "look" => {
             let down = if words.len() > 4 { number(4) } else { PITCH };

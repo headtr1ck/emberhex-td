@@ -16,10 +16,13 @@ fn settings(progress: &Progress) -> Game {
 #[test]
 fn every_switch_goes_over_and_back() {
     let mut g = settings(&Progress::default());
-    let all = [Setting::Glow, Setting::Shadows, Setting::Smooth, Setting::Fine, Setting::Shake, Setting::Fps];
+    g.find(Act::Set(Setting::Shake, 0));
+    assert!(!g.saved().settings.shake);
+    g.find(Act::Go(Screen::Graphics));
+    let all = [Setting::Glow, Setting::Shadows, Setting::Smooth, Setting::Fine];
     let now = |g: &Game| {
         let s = g.saved().settings;
-        [s.glow, s.shadows, s.smooth, s.fine, s.shake, s.fps]
+        [s.glow, s.shadows, s.smooth, s.fine]
     };
     let was = now(&g);
     for what in all {
@@ -44,6 +47,7 @@ fn music_and_sounds_go_from_nothing_to_ten() {
 fn a_new_look_has_to_prove_that_it_works() {
     let mut g = settings(&Progress { settings: Settings { proven: true, ..Default::default() }, ..Default::default() });
     assert!(!g.saved().settings.trying);
+    g.find(Act::Go(Screen::Graphics));
     g.tap(Act::Set(Setting::Glow, 0));
     assert!(g.saved().settings.trying);
     g.seconds(4.5);
@@ -70,6 +74,7 @@ fn a_look_that_made_the_game_fall_over_is_gone_at_the_next_start() {
 fn frames_are_counted_when_asked_for() {
     let mut g = settings(&Progress::default());
     assert!(!g.words().contains(" FPS\n") && !g.words().ends_with(" FPS"));
+    g.find(Act::Go(Screen::Advanced));
     g.find(Act::Set(Setting::Fps, 0));
     g.seconds(1.1);
     assert!(g.words().contains("60 FPS"), "{}", g.words());

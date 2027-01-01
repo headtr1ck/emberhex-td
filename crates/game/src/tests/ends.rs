@@ -147,11 +147,11 @@ fn from_the_pause_one_can_go_on_start_over_or_leave() {
     g.tap(Act::Pause);
     g.press("SETTINGS");
     assert_eq!(g.screen(), Screen::Settings);
-    g.find(Act::Set(Setting::Fps, 0));
+    g.find(Act::Set(Setting::Shake, 0));
     assert!(g.get::<Battle>().paused, "the fight waits");
     g.key(KeyCode::Escape);
     assert!(g.screen() == Screen::Battle && g.words().contains("PAUSED"), "{}", g.words());
-    assert!(g.get::<Battle>().paused && g.saved().settings.fps);
+    assert!(g.get::<Battle>().paused && !g.saved().settings.shake);
     let number = g.get::<Battle>().number;
     g.tap(Act::Again);
     g.until("another try", |g| g.get::<Battle>().number > number);

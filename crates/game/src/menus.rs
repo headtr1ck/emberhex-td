@@ -208,7 +208,7 @@ fn act(
                 None
             }
             Screen::Settings => Some(Act::Go(behind_settings(battle.as_deref()))),
-            Screen::Advanced => Some(Act::Go(Screen::Settings)),
+            Screen::Graphics | Screen::Advanced => Some(Act::Go(Screen::Settings)),
             Screen::Levels | Screen::Workshop | Screen::Archive => Some(Act::Go(Screen::Menu)),
             Screen::Story => Some(Act::Skip),
             Screen::Briefing => Some(Act::Go(Screen::Levels)),
@@ -461,7 +461,7 @@ fn tune(nav: Res<Nav>, battle: Option<Res<Battle>>, mut sounds: ResMut<Sounds>, 
     let before = sounds.music;
     sounds.music = match (nav.screen, battle) {
         (Screen::Loading, _) => "",
-        (Screen::Battle | Screen::Settings | Screen::Advanced, Some(b)) if b.demo.is_none() => {
+        (Screen::Battle | Screen::Settings | Screen::Graphics | Screen::Advanced, Some(b)) if b.demo.is_none() => {
             let boss = b.sim.creatures.iter().find(|c| c.boss());
             if let Some(boss) = boss {
                 *since = 0.0;
@@ -541,6 +541,7 @@ fn draw(
             Screen::Workshop => workshop::draw(p, &art, &progress, nav.bench, nav.chosen[nav.bench as usize], &voice),
             Screen::Archive => archive(p, &art, &progress, nav.talks, at),
             Screen::Story => story::draw(p, &art, &voice, nav.note, nav.line),
+            Screen::Graphics => graphics(p, &art, &progress, at),
             Screen::Advanced => advanced(p, &art, &progress, at),
             Screen::Settings => settings(p, &art, &progress, at, behind_settings(battle.as_deref())),
             Screen::Battle => {}
@@ -1088,16 +1089,8 @@ fn settings(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Ve
                     }
                 });
         }
-        for (what, name, about, on) in [
-            (Setting::Glow, "Glow", "Light around bright things, costs some speed", s.glow),
-            (Setting::Shadows, "Shadows", "Costs some speed", s.shadows),
-            (Setting::Smooth, "Smooth edges", "Costs a little speed", s.smooth),
-            (Setting::Fine, "Full resolution", "Sharper picture, costs a little speed", s.fine),
-            (Setting::Shake, "Shaking", "The view shakes with heavy blows", s.shake),
-            (Setting::Fps, "FPS counter", "Shows how fast the game runs, in the corner", s.fps),
-        ] {
-            switch(l, art, what, (name, about), on);
-        }
+        switch(l, art, Setting::Shake, ("Shaking", "The view shakes with heavy blows"), s.shake);
+        wide(l, art, Act::Go(Screen::Graphics), Kind::Plain, "GRAPHICS");
         let build = option_env!("GAME3_BUILD").unwrap_or("local");
         l.spawn(art.text(
             format!("{} {}, build {build}. Free and open source under the MIT license: github.com/headtr1ck/emberhex-td", crate::NAME, env!("CARGO_PKG_VERSION")),
@@ -1110,11 +1103,27 @@ fn settings(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Ve
     });
 }
 
+fn graphics(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Vec2) {
+    title(p, art, Screen::Settings, "GRAPHICS", None);
+    let s = &progress.settings;
+    list(p, at, 10.0).with_children(|l| {
+        for (what, name, about, on) in [
+            (Setting::Glow, "Glow", "Light around bright things, costs some speed", s.glow),
+            (Setting::Shadows, "Shadows", "Costs some speed", s.shadows),
+            (Setting::Smooth, "Smooth edges", "Costs a little speed", s.smooth),
+            (Setting::Fine, "Full resolution", "Sharper picture, costs a little speed", s.fine),
+        ] {
+            switch(l, art, what, (name, about), on);
+        }
+    });
+}
+
 fn advanced(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Vec2) {
     title(p, art, Screen::Settings, "ADVANCED", None);
     list(p, at, 10.0).with_children(|l| {
+        switch(l, art, Setting::Fps, ("FPS counter", "Shows how fast the game runs, in the corner"), progress.settings.fps);
         switch(l, art, Setting::Debug, ("Debug overlay", "How long each part of a picture takes"), progress.settings.debug);
-        let about = "It helps to find out why the game is slow, and costs a little speed itself. The times of the graphics chip come after a \
+        let about = "The overlay helps to find out why the game is slow, and costs a little speed itself. The times of the graphics chip come after a \
                      restart of the game. While it is on, the pause of a fight has a button that measures what each setting costs.";
         l.spawn(art.text(about, 13.0, DIM));
     });
