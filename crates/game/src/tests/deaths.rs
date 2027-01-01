@@ -578,9 +578,13 @@ fn a_ball_of_fire_turns_into_smoke() {
     g.change::<Effects>().clear();
     g.change::<Effects>().flames(Vec3::Y * 0.3, 1, 0.5, crate::effects::FIRE);
     let n = g.get::<Effects>().bits();
-    g.seconds(0.62);
-    assert!(g.get::<Effects>().bits() > n, "it is gone without smoke");
-    g.seconds(1.5);
+    // (each flame lasts as long as it likes, so one may be gone before another smokes)
+    let smokes = (0..20).any(|_| {
+        g.seconds(0.05);
+        g.get::<Effects>().bits() > n
+    });
+    assert!(smokes, "it is gone without smoke");
+    g.seconds(2.0);
     assert_eq!(g.get::<Effects>().bits(), 0);
 }
 

@@ -67,7 +67,7 @@ fn main() {
 
     println!("                                 advised      |  random, placed well   | placed badly");
     println!("                                 bare  usual  |  worst   half   best   |  half   best");
-    for l in from - 1..to {
+    for (l, told) in LEVELS.iter().enumerate().take(to).skip(from - 1) {
         let sorted = |f: fn(&Row) -> f32| {
             let mut all: Vec<f32> = rows.iter().filter(|r| r.level == l && r.n > 0).map(f).collect();
             all.sort_by(f32::total_cmp);
@@ -78,8 +78,8 @@ fn main() {
         println!(
             "{:2} {:20} {} {:6.2} {:6.2}  | {:6.2} {:6.2} {:6.2}   | {:6.2} {:6.2}",
             l + 1,
-            LEVELS[l].name,
-            if maps::load(LEVELS[l].map).is_open() { "open" } else { "    " },
+            told.name,
+            if maps::load(told.map).is_open() { "open" } else { "    " },
             first.bare,
             first.good,
             good[0],
