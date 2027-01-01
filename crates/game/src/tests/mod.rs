@@ -8,6 +8,7 @@ mod battle;
 mod blasts;
 mod briefing;
 mod clouds;
+mod cores;
 mod corpses;
 mod deaths;
 mod device;

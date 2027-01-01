@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use bevy::prelude::*;
 use bevy::window::AppLifecycle;
 use game3_sim::bot::Bot;
+use game3_sim::cores::carriers;
 use game3_sim::hex::Pos;
 use game3_sim::kinds::{Enemy, Tower};
 use game3_sim::levels::{self, LEVELS, Level, PER_SECTOR};
@@ -33,6 +34,8 @@ pub struct Battle {
     pub pace: f32,
     /// Cinders it brought, once it is over.
     pub cinders: u32,
+    /// The cores found so far.
+    pub cores: Vec<Enemy>,
     /// How much of the next step has gone by.
     pub part: f32,
     /// Where creatures and drones were a step ago.
@@ -93,6 +96,10 @@ fn begin(
     effects.clear();
     let perks = if begin.demo { Perks::default() } else { progress.equipped() };
     let mut sim = Sim::new(if begin.endless { levels::setup_endless(begin.level, perks) } else { levels::setup(begin.level, perks) });
+    if !begin.demo {
+        let cores = &progress.cores;
+        sim.setup.carriers = carriers(&sim.setup.waves, LEVELS[begin.level].waves, cores, cores.chance(begin.level));
+    }
     let demo = begin.demo.then(|| Bot::new(&begin.loadout)).map(|mut bot| {
         sim.ember += 900;
         // nobody wins or loses behind the menu
@@ -120,6 +127,7 @@ fn begin(
         demo,
         pace: 1.0,
         cinders: 0,
+        cores: vec![],
         part: 0.0,
         before: HashMap::new(),
         events: vec![],
@@ -225,6 +233,10 @@ fn advance(battle: Option<ResMut<Battle>>, station: Res<Station>, time: Res<Time
     if b.sim.phase == Phase::Won && b.events.iter().any(|e| matches!(e, Event::Died { enemy, .. } if enemy.spec().boss)) {
         b.over = -crate::deaths::BOSS_DIES;
     }
+    // and nobody is to miss the last core
+    if b.sim.phase == Phase::Won && b.events.iter().any(|e| matches!(e, Event::Core { .. })) {
+        b.over -= crate::cores::WAITS;
+    }
     // nobody is announced any more who is dead already
     if let Some((kind, ..)) = b.boss
         && b.events.iter().any(|e| matches!(e, Event::Died { enemy, .. } if *enemy == kind))
@@ -244,7 +256,13 @@ fn count(mut commands: Commands, battle: Option<ResMut<Battle>>, mut progress: R
             }
         }
     }
-    // written down at once, so that it counts however the mission ends
+    // these are written down at once, so that they count however the mission ends
+    let found: Vec<Enemy> = b.events.iter().filter_map(|e| if let Event::Core { enemy, .. } = e { Some(*enemy) } else { None }).collect();
+    if !found.is_empty() {
+        found.iter().for_each(|e| progress.cores.find(*e));
+        progress.save();
+        b.cores.extend(found);
+    }
     let held = b.sim.held() as u32;
     if b.record.is_some() && held > progress.held(b.level) {
         progress.hold(b.level, held);
@@ -263,6 +281,7 @@ fn count(mut commands: Commands, battle: Option<ResMut<Battle>>, mut progress: R
     b.counted = true;
     let stars = b.sim.stars();
     b.cinders = progress.reap(&b);
+    progress.cores.held(held);
     if stars > 0 {
         progress.win(b.level, stars);
         sounds.play("win");

@@ -147,10 +147,10 @@ pub const DEEP_BOSSES: [Enemy; 3] = [Hulk, Queen, Hollow];
 /// The first sector where the hollow ones are at home; before it nobody has heard of them.
 pub const DEEP: usize = 5;
 
-struct Luck(u32);
+pub(crate) struct Luck(pub(crate) u32);
 
 impl Luck {
-    fn next(&mut self) -> f32 {
+    pub(crate) fn next(&mut self) -> f32 {
         self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         ((self.0 >> 8) & 0xFFFF) as f32 / 65536.0
     }
@@ -411,7 +411,7 @@ impl Level {
 /// The cinders a fight brings: for every wave that was held, more in the later sectors and far on
 /// in endless missions, and twice as many when a level is won for the first time.
 pub fn cinders(level: usize, held: usize, won: bool, new: bool) -> u32 {
-    let each = 1.5 + 0.6 * Level::sector(level) as f32;
+    let each = 1.1 + 0.44 * Level::sector(level) as f32;
     let waves: f32 = (0..held).map(|w| 1.0 + w as f32 * 0.04).sum();
     (waves * each * if won { 1.3 } else { 1.0 } * if new { 2.0 } else { 1.0 }).round() as u32
 }
@@ -437,5 +437,6 @@ pub fn setup_with(which: usize, perks: Perks, each: Vec<f32>) -> Setup {
         few: usize::MAX,
         ember: level.ember,
         perks,
+        carriers: vec![],
     }
 }

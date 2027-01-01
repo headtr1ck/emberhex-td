@@ -1,14 +1,15 @@
-//! Where all that lasts is bought: mastery of towers in the tech lab and powers in the command cockpit
-//! for cinders, research in the bio lab for stars. (Who is there and what they say: `station.rs`, `talk.rs`.)
+//! Where all that lasts is bought: mastery of towers in the tech lab for cinders, research in the bio lab for the
+//! cores of creatures, and powers in the command cockpit for stars. (Who is there and what they say: `station.rs`, `talk.rs`.)
 
 use bevy::prelude::*;
+use game3_sim::cores::SUBJECTS;
 use game3_sim::kinds::{TOP, TOWERS, Tower};
 use game3_sim::levels::unlocked;
 use game3_sim::perks::{MASTERY, MASTERY_PRICE, RANKS, RESEARCH, THIRD};
 use game3_sim::powers::{POWER_RANKS, POWERS, Power};
 
 use crate::hud::{against, facts};
-use crate::menus::{purse, tabs, title};
+use crate::menus::{tabs, title};
 use crate::powers::colour;
 use crate::save::Progress;
 use crate::station::{self, Thing};
@@ -54,19 +55,48 @@ impl Bench {
                 let (level, form) = station::mastered(progress.perks.mastered(t));
                 unlocked(t, progress.won()).then_some(Thing::Tower(t, level, form))
             }
-            Self::Research => Some(Thing::Dead(talk::specimen(chosen, progress))),
+            Self::Research => self.there(chosen, progress).then_some(Thing::Dead(SUBJECTS[chosen])),
             Self::Powers => Some(Thing::Power(POWERS[chosen])),
         }
     }
     /// What is said about it.
     pub fn about(self, chosen: usize, progress: &Progress) -> String {
         match self {
-            Self::Towers if !unlocked(TOWERS[chosen], progress.won()) => talk::UNKNOWN.into(),
+            Self::Towers if !self.there(chosen, progress) => talk::UNKNOWN.into(),
             Self::Towers => talk::about_tower(TOWERS[chosen]).into(),
+            Self::Research if !self.there(chosen, progress) => talk::UNMET.into(),
             Self::Research => talk::about_research(chosen).into(),
-            Self::Powers if progress.won() < POWERS[chosen].spec().after => talk::not_yet(POWERS[chosen]),
+            Self::Powers if !self.there(chosen, progress) => talk::not_yet(POWERS[chosen]),
             Self::Powers => talk::about_power(POWERS[chosen]).into(),
         }
+    }
+    /// Whether it was found yet.
+    fn there(self, which: usize, progress: &Progress) -> bool {
+        match self {
+            Self::Towers => unlocked(TOWERS[which], progress.won()),
+            Self::Research => progress.met(SUBJECTS[which]),
+            Self::Powers => progress.won() >= POWERS[which].spec().after,
+        }
+    }
+    /// What is paid with there, and how much of it there is.
+    fn purse(self, chosen: usize, progress: &Progress) -> (Coin, u32) {
+        match self {
+            Self::Towers => (Coin::cinder(), progress.cinders),
+            Self::Research => (Coin::core(SUBJECTS[chosen]), progress.free_cores(chosen)),
+            Self::Powers => (Coin::star(), progress.free_stars()),
+        }
+    }
+    /// The price of the next step, if there is one.
+    fn price(self, which: usize, progress: &Progress) -> Option<u32> {
+        match self {
+            Self::Towers => progress.mastery_price(TOWERS[which]),
+            Self::Research => progress.perks.price(which),
+            Self::Powers => progress.power_price(POWERS[which]),
+        }
+    }
+    /// Whether the next step can be paid.
+    fn can(self, which: usize, progress: &Progress) -> bool {
+        self.there(which, progress) && self.price(which, progress).is_some_and(|p| p <= self.purse(which, progress).1)
     }
     /// What is new, to lie there when somebody comes in.
     pub fn news(self, progress: &Progress) -> Option<usize> {
@@ -95,19 +125,15 @@ impl Progress {
         price.is_some()
     }
     pub fn raise(&mut self, power: Power) -> bool {
-        let price = self.power_price(power).filter(|p| *p <= self.cinders && self.won() >= power.spec().after);
-        if let Some(p) = price {
-            self.cinders -= p;
+        let price = self.power_price(power).filter(|p| *p <= self.free_stars() && self.won() >= power.spec().after);
+        if price.is_some() {
             self.perks.powers[power as usize] += 1;
         }
         price.is_some()
     }
     /// Whether there is something in the workshop that could be bought now.
     pub fn can_buy(&self) -> bool {
-        let stars = self.free_stars();
-        (0..RESEARCH.len()).any(|i| self.perks.price(i).is_some_and(|p| p <= stars))
-            || self.towers().into_iter().any(|t| self.mastery_price(t).is_some_and(|p| p <= self.cinders))
-            || POWERS.into_iter().any(|p| self.won() >= p.spec().after && self.power_price(p).is_some_and(|c| c <= self.cinders))
+        BENCHES.into_iter().any(|b| (0..b.many()).any(|i| b.can(i, self)))
     }
 }
 
@@ -130,7 +156,8 @@ fn pips(p: &mut ChildSpawnerCommands, art: &Art, have: u8, of: u8, wide: f32, co
 /// The room of a bench: whoever works there says something, and below are the things to choose from.
 pub fn draw(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, bench: Bench, chosen: usize, voice: &Voice) {
     let (who, name) = bench.is();
-    title(p, art, Screen::Menu, name, purse(progress));
+    let (coin, have) = bench.purse(chosen, progress);
+    title(p, art, Screen::Menu, name, Some((coin, have.to_string())));
     // the room itself: whoever is touched there says something more
     p.spawn((Act::Ask, Node { flex_grow: 1.0, ..default() }));
     let (name, does, _, colour) = who.is();
@@ -161,25 +188,19 @@ fn shade(node: Node) -> impl Bundle {
 }
 
 /// Something to put on the bench: small, one beside the other.
-fn thing(p: &mut ChildSpawnerCommands, i: usize, here: bool, can: bool, size: Vec2, what: impl FnOnce(&mut ChildSpawnerCommands)) {
+fn thing(p: &mut ChildSpawnerCommands, i: usize, here: bool, can: Option<Color>, size: Vec2, what: impl FnOnce(&mut ChildSpawnerCommands)) {
     let node = Node { width: px(size.x), height: px(size.y), ..column(3.0) };
-    let edge = if here {
-        OURS
-    } else if can {
-        CINDER.with_alpha(0.75)
-    } else {
-        EDGE
-    };
+    let edge = if here { OURS } else { can.map_or(EDGE, |c| c.with_alpha(0.75)) };
     p.spawn(button(Act::Choose(i), if here { Kind::Main } else { Kind::Plain }, middle(node)))
         .insert(BorderColor::all(edge))
         .with_children(what);
 }
 
-/// A tower nobody has found yet: its outline behind a lock. There is nothing to be had by touching it.
-fn hidden(p: &mut ChildSpawnerCommands, art: &Art, t: Tower, size: Vec2) {
+/// A tower nobody has found yet, or a creature nobody has met: its outline behind a lock. There is nothing to be had by touching it.
+fn hidden(p: &mut ChildSpawnerCommands, art: &Art, id: &str, size: Vec2) {
     let node = Node { width: px(size.x), height: px(size.y), border: UiRect::all(px(1)), ..default() };
     p.spawn((middle(node), BorderColor::all(EDGE.with_alpha(0.4)), Pickable::IGNORE)).with_children(|b| {
-        b.spawn(art.portrait(t.spec().id, 38.0, DARK));
+        b.spawn(art.portrait(id, 38.0, DARK));
         b.spawn((Node { position_type: PositionType::Absolute, ..default() }, Pickable::IGNORE)).with_children(|b| {
             b.spawn(art.picture("lock", 16.0, DIM));
         });
@@ -228,10 +249,10 @@ fn towers(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, chosen: 
             let known = unlocked(t, progress.won());
             let size = Vec2::new(46.0, 52.0);
             if !known {
-                hidden(s, art, t, size);
+                hidden(s, art, t.spec().id, size);
                 continue;
             }
-            let can = progress.mastery_price(t).is_some_and(|p| p <= progress.cinders);
+            let can = Bench::Towers.can(i, progress).then_some(CINDER);
             thing(s, i, t == chosen, can, size, |b| {
                 b.spawn(art.portrait(t.spec().id, 38.0, Color::WHITE));
                 strokes(b, progress.perks.mastered(t), MASTERY, CINDER);
@@ -246,7 +267,7 @@ fn towers(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, chosen: 
         r.spawn(button(Act::ShowTower(chosen), Kind::Plain, middle(node))).with_children(|b| {
             b.spawn(art.strong("DRAWINGS", 15.0, INK));
         });
-        price(r, art, Act::Master(chosen), "cinder", CINDER, progress.mastery_price(chosen), progress.cinders);
+        price(r, art, Act::Master(chosen), Bench::Towers, place(chosen), progress);
     });
 }
 
@@ -301,20 +322,35 @@ pub fn tower(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, t: To
     }
 }
 
-fn price(p: &mut ChildSpawnerCommands, art: &Art, act: Act, coin: &str, colour: Color, price: Option<u32>, have: u32) {
+/// What the next step costs, and the button to buy it.
+fn price(p: &mut ChildSpawnerCommands, art: &Art, act: Act, bench: Bench, which: usize, progress: &Progress) {
     let node = Node { height: px(54), flex_grow: 1.0, flex_basis: px(0), justify_content: JustifyContent::Center, ..row(8.0) };
-    let Some(n) = price else {
+    let Some(n) = bench.price(which, progress) else {
         p.spawn((middle(node), Pickable::IGNORE)).with_children(|b| {
             b.spawn(art.picture("tick", 20.0, OURS));
             b.spawn(art.strong("As good as it gets", 16.0, OURS));
         });
         return;
     };
-    let can = n <= have;
+    let can = bench.can(which, progress);
+    let (coin, _) = bench.purse(which, progress);
     p.spawn(button(act, if can { Kind::Main } else { Kind::Off }, node)).with_children(|b| {
         b.spawn(art.strong("IMPROVE", 18.0, if can { INK } else { FAINT }));
-        b.spawn(art.picture(coin, 20.0, if can { colour } else { FAINT }));
-        b.spawn(art.strong(n.to_string(), 18.0, if can { colour } else { FAINT }));
+        if bench == Bench::Research {
+            b.spawn(art.portrait(SUBJECTS[which].spec().id, 34.0, Color::WHITE.with_alpha(if can { 1.0 } else { 0.35 })));
+        }
+        b.spawn(coin.picture(art, 24.0, can));
+        b.spawn(art.strong(n.to_string(), 18.0, if can { coin.ink } else { FAINT }));
+    });
+}
+
+/// Gives back all that went into this room.
+fn refund(p: &mut ChildSpawnerCommands, art: &Art, spent: u32, what: &str, colour: Color) {
+    let node = Node { width: px(118), height: px(54), ..column(0.0) };
+    p.spawn(button(Act::Refund, if spent > 0 { Kind::Plain } else { Kind::Off }, middle(node))).with_children(|b| {
+        b.spawn(art.strong("TAKE BACK", 14.0, if spent > 0 { INK } else { FAINT }));
+        let what = if spent == 1 { what.trim_end_matches('s') } else { what };
+        b.spawn(art.text(format!("{spent} {what}"), 13.0, if spent > 0 { colour } else { FAINT }));
     });
 }
 
@@ -322,11 +358,11 @@ fn powers(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, chosen: 
     let there = |p: Power| progress.won() >= p.spec().after;
     p.spawn(shelf()).with_children(|s| {
         for (i, power) in POWERS.into_iter().enumerate() {
-            let can = there(power) && progress.power_price(power).is_some_and(|c| c <= progress.cinders);
+            let can = Bench::Powers.can(i, progress).then_some(GOLD);
             thing(s, i, power == chosen, can, Vec2::new(85.0, 64.0), |b| {
                 b.spawn(art.picture(power.spec().id, 40.0, if there(power) { colour(power) } else { FAINT }));
                 if there(power) {
-                    strokes(b, progress.perks.power(power) + 1, POWER_RANKS, CINDER);
+                    strokes(b, progress.perks.power(power) + 1, POWER_RANKS, GOLD);
                 } else {
                     b.spawn(art.picture("lock", 12.0, FAINT));
                 }
@@ -335,41 +371,50 @@ fn powers(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, chosen: 
     });
     let s = chosen.spec();
     if !there(chosen) {
-        head(p, art, s.name, 0, 0, CINDER);
+        head(p, art, s.name, 0, 0, GOLD);
         p.spawn(art.text(s.about, 14.0, DIM));
         locked(p, art, s.after);
         return;
     }
-    head(p, art, s.name, progress.perks.power(chosen) + 1, POWER_RANKS, CINDER);
+    head(p, art, s.name, progress.perks.power(chosen) + 1, POWER_RANKS, GOLD);
     p.spawn(art.text(s.about, 14.0, DIM));
-    p.spawn(art.text(format!("Ready every {:.0} s. Next: {}", s.charge, s.more), 13.0, INK));
+    let next = progress.power_price(chosen).map_or(String::new(), |_| format!(" Next: {}", s.more));
+    p.spawn(art.text(format!("Ready every {:.0} s.{next}", s.charge), 13.0, INK));
     gap(p);
     p.spawn((row(8.0), Pickable::IGNORE)).with_children(|r| {
-        price(r, art, Act::Raise(chosen), "cinder", CINDER, progress.power_price(chosen), progress.cinders);
+        refund(r, art, progress.spent_stars(), "stars", GOLD);
+        price(r, art, Act::Raise(chosen), Bench::Powers, chosen as usize, progress);
     });
 }
 
 fn research(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, chosen: usize) {
     p.spawn(shelf()).with_children(|s| {
-        for i in 0..RESEARCH.len() {
-            let can = progress.perks.price(i).is_some_and(|p| p <= progress.free_stars());
-            thing(s, i, i == chosen, can, Vec2::new(67.0, 52.0), |b| {
-                b.spawn(art.portrait(talk::specimen(i, progress).spec().id, 38.0, Color::WHITE));
-                strokes(b, progress.perks.ranks[i], RANKS, GOLD);
+        for (i, who) in SUBJECTS.into_iter().enumerate() {
+            let size = Vec2::new(67.0, 52.0);
+            if !Bench::Research.there(i, progress) {
+                hidden(s, art, who.spec().id, size);
+                continue;
+            }
+            let can = Bench::Research.can(i, progress).then_some(CORE);
+            let (coin, have) = Bench::Research.purse(i, progress);
+            thing(s, i, i == chosen, can, size, |b| {
+                b.spawn((row(2.0), Pickable::IGNORE)).with_children(|r| {
+                    r.spawn(art.portrait(who.spec().id, 38.0, Color::WHITE));
+                    r.spawn((Node { align_items: AlignItems::Center, ..column(0.0) }, Pickable::IGNORE)).with_children(|c| {
+                        c.spawn(coin.picture(art, 18.0, have > 0));
+                        c.spawn(art.strong(have.to_string(), 13.0, if have > 0 { CORE } else { FAINT }));
+                    });
+                });
+                strokes(b, progress.perks.ranks[i], RANKS, CORE);
             });
         }
     });
     let (name, about) = RESEARCH[chosen];
-    head(p, art, name, progress.perks.ranks[chosen], RANKS, GOLD);
+    head(p, art, name, progress.perks.ranks[chosen], RANKS, CORE);
     p.spawn(art.text(format!("Each step: {about}"), 14.0, DIM));
     gap(p);
     p.spawn((row(8.0), Pickable::IGNORE)).with_children(|r| {
-        let spent = progress.perks.spent();
-        let node = Node { width: px(118), height: px(54), ..column(0.0) };
-        r.spawn(button(Act::Refund, if spent > 0 { Kind::Plain } else { Kind::Off }, middle(node))).with_children(|b| {
-            b.spawn(art.strong("TAKE BACK", 14.0, if spent > 0 { INK } else { FAINT }));
-            b.spawn(art.text(format!("{spent} stars"), 13.0, if spent > 0 { GOLD } else { FAINT }));
-        });
-        price(r, art, Act::Buy(chosen), "star", GOLD, progress.perks.price(chosen), progress.free_stars());
+        refund(r, art, (0..RESEARCH.len()).map(|i| progress.perks.spent(i)).sum(), "cores", CORE);
+        price(r, art, Act::Buy(chosen), Bench::Research, chosen, progress);
     });
 }

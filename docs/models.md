@@ -151,6 +151,15 @@ The script measures the body by rays from all sides, so a changed creature only 
 again, and a new kind a line in its table `BODIES`. Then `tools/icons.py -- alphas` makes the portraits.
 What the pieces are made of stands twice, in the script for the portraits and in `dress.rs` for the game.
 
+## Cores
+
+`cores.glb`, made by `cores.py`, holds ten jewels, a mesh for each creature that research is about, named like it. They
+stand upright, are seen from the front, and reach about 0.5 from their middle. Each is cut as its creature is built (a
+shield in steps, a drill, wings, a large one with six small ones round it), so that they differ without their colour. The
+file holds neither colours nor textures: each facet has a normal of its own, and `pearl.wesl` gives it its tone by that.
+The same script makes their pictures, `assets/ui/core_ID.png`. The colour of each heart stands twice, in the script and in
+`crates/game/src/cores.rs`.
+
 ## The station
 
 The workshop and the talks of the story take place in three rooms, 1 unit = 1 metre. Everything in them is as a

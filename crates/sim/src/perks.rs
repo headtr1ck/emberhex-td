@@ -1,4 +1,4 @@
-//! Research: small, lasting improvements bought with stars.
+//! Research: small, lasting improvements bought with cores (see `cores.rs`).
 
 use serde::{Deserialize, Serialize};
 
@@ -15,7 +15,7 @@ pub const RESEARCH: [(&str, &str); 10] = [
     ("Fabrication", "-2% price of towers and upgrades"),
 ];
 
-/// Each can be taken this many times. The first costs 1 star, the next 2, and so on.
+/// Each can be taken this many times. The first costs one core of its creature, the next two, and so on.
 pub const RANKS: u8 = 5;
 
 /// A tower can be mastered this far.
@@ -28,11 +28,11 @@ pub const MASTERY_PRICE: [u32; MASTERY as usize] = [40, 80, 140, 220, 320];
 /// All that lasts from one fight to the next.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Perks {
-    /// Ranks of research, bought with stars.
+    /// Ranks of research, bought with cores.
     pub ranks: [u8; 10],
     /// How well each tower is known, bought with cinders.
     pub mastery: [u8; 13],
-    /// Ranks of the powers. 0 is not there yet.
+    /// Ranks of the powers, bought with stars. 0 is not there yet.
     pub powers: [u8; 4],
 }
 
@@ -47,8 +47,9 @@ impl Perks {
     pub fn power(&self, power: crate::powers::Power) -> u8 {
         self.powers[power as usize]
     }
-    pub fn spent(&self) -> u32 {
-        self.ranks.iter().map(|r| (1..=u32::from(*r)).sum::<u32>()).sum()
+    /// The cores that went into a subject.
+    pub fn spent(&self, which: usize) -> u32 {
+        (1..=u32::from(self.ranks[which])).sum()
     }
     /// The price of the next rank, unless it is at its highest.
     pub fn price(&self, which: usize) -> Option<u32> {

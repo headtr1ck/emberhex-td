@@ -241,7 +241,7 @@ fn act(
                 nav.screen = Screen::Battle;
             }
             Act::Buy(i) => match progress.perks.price(i) {
-                Some(p) if p <= progress.free_stars() => {
+                Some(p) if p <= progress.free_cores(i) => {
                     progress.perks.ranks[i] += 1;
                     progress.save();
                     sounds.play("upgrade");
@@ -250,18 +250,23 @@ fn act(
                 }
                 _ => {
                     sounds.play("refuse");
-                    voice.say(talk::TOO_DEAR[Bench::Research as usize]);
+                    voice.say(talk::too_dear(Bench::Research, i));
                 }
             },
             Act::Refund => {
-                if progress.perks.spent() == 0 {
+                let ours = progress.clone();
+                match nav.bench {
+                    Bench::Research => progress.perks.ranks = default(),
+                    Bench::Powers => progress.perks.powers = default(),
+                    Bench::Towers => {}
+                }
+                if progress.perks == ours.perks {
                     sounds.play("refuse");
                     continue;
                 }
-                progress.perks.ranks = default();
                 progress.save();
                 sounds.play("sell");
-                voice.say(talk::RETURNED);
+                voice.say(talk::returned(nav.bench));
             }
             Act::Set(what, by) => {
                 let s = &mut progress.settings;
@@ -300,7 +305,7 @@ fn act(
                 progress.save();
                 sounds.play(if done { "upgrade" } else { "refuse" });
                 station.cheer = done;
-                let dear = talk::TOO_DEAR[Bench::Towers as usize];
+                let dear = talk::too_dear(Bench::Towers, 0);
                 voice.say(if done { talk::mastered(progress.perks.mastered(t)) } else { dear });
             }
             Act::Raise(p) => {
@@ -308,7 +313,7 @@ fn act(
                 progress.save();
                 sounds.play(if done { "upgrade" } else { "refuse" });
                 station.cheer = done;
-                let dear = talk::TOO_DEAR[Bench::Powers as usize];
+                let dear = talk::too_dear(Bench::Powers, 0);
                 voice.say(if done { talk::raised(progress.perks.power(p) + 1) } else { dear });
             }
             Act::ShowTower(t) => nav.detail = Some(Detail::Tower(t)),
@@ -515,21 +520,16 @@ fn draw(
     });
 }
 
-/// What there is to spend.
-pub fn purse(progress: &Progress) -> Vec<(&'static str, Color, String)> {
-    vec![("star", GOLD, progress.free_stars().to_string()), ("cinder", CINDER, progress.cinders.to_string())]
-}
-
-pub fn title(p: &mut ChildSpawnerCommands, art: &Art, back: Screen, text: &str, purse: Vec<(&'static str, Color, String)>) {
+pub fn title(p: &mut ChildSpawnerCommands, art: &Art, back: Screen, text: &str, purse: Option<(Coin, String)>) {
     p.spawn((Node { height: px(48), ..row(12.0) }, Pickable::IGNORE)).with_children(|r| {
         r.spawn(button(Act::Go(back), Kind::Plain, middle(Node { width: px(48), height: px(44), ..default() }))).with_children(|b| {
             b.spawn(art.picture("back", 24.0, INK));
         });
         r.spawn((art.strong(text, 24.0, INK), Node { flex_grow: 1.0, ..default() }));
-        for (icon, colour, text) in purse {
+        if let Some((coin, text)) = purse {
             r.spawn((row(4.0), Pickable::IGNORE)).with_children(|r| {
-                r.spawn(art.picture(icon, 21.0, colour));
-                r.spawn(art.strong(text, 18.0, colour));
+                r.spawn(coin.picture(art, 23.0, true));
+                r.spawn(art.strong(text, 18.0, coin.ink));
             });
         }
     });
@@ -620,7 +620,7 @@ fn menu(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress) {
 }
 
 fn levels(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, nav: &Nav) {
-    title(p, art, Screen::Menu, "SECTORS", vec![("star", GOLD, format!("{}/{}", progress.all_stars(), LEVELS.len() * 3))]);
+    title(p, art, Screen::Menu, "SECTORS", Some((Coin::star(), format!("{}/{}", progress.all_stars(), LEVELS.len() * 3))));
     p.spawn((row(6.0), Pickable::IGNORE)).with_children(|r| {
         for s in 0..SECTORS.len() {
             let open = progress.open(s * PER_SECTOR);
@@ -748,7 +748,7 @@ fn beckon(mut edges: Query<&mut UiTransform, With<Beckons>>, time: Res<Time<Real
 
 fn briefing(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, nav: &Nav, at: Vec2) {
     let level = &LEVELS[nav.level];
-    title(p, art, Screen::Levels, &format!("LEVEL {}", nav.level + 1), vec![]);
+    title(p, art, Screen::Levels, &format!("LEVEL {}", nav.level + 1), None);
     list(p, at, 12.0).with_children(|p| {
         p.spawn((fixed(Node { align_items: AlignItems::FlexStart, ..row(14.0) }), Pickable::IGNORE)).with_children(|r| {
             r.spawn((Node { flex_grow: 1.0, flex_basis: px(0), ..column(6.0) }, Pickable::IGNORE)).with_children(|c| {
@@ -868,7 +868,7 @@ fn map(p: &mut ChildSpawnerCommands, art: &Art, which: usize, sector: usize) {
 }
 
 fn archive(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, talks: bool, at: Vec2) {
-    title(p, art, Screen::Menu, "ARCHIVE", vec![]);
+    title(p, art, Screen::Menu, "ARCHIVE", None);
     tabs(p, art, [(Act::Shelf(true), "STORY", talks), (Act::Shelf(false), "CREATURES", !talks)]);
     if talks {
         list(p, at, 8.0).with_children(|l| {
@@ -998,7 +998,7 @@ fn creature(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, e: Ene
 }
 
 fn settings(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Vec2) {
-    title(p, art, Screen::Menu, "SETTINGS", vec![]);
+    title(p, art, Screen::Menu, "SETTINGS", None);
     let s = &progress.settings;
     list(p, at, 10.0).with_children(|l| {
         for (what, name, value) in [(Setting::Music, "Music", s.music), (Setting::Sound, "Sounds", s.sound)] {

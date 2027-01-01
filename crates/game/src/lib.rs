@@ -9,6 +9,7 @@ mod bloom;
 mod board;
 mod camera;
 mod canvas;
+mod cores;
 mod corpses;
 mod deaths;
 mod device;
@@ -21,6 +22,7 @@ mod hud;
 mod lying;
 mod menus;
 mod models;
+mod pearl;
 mod powers;
 mod ragdoll;
 mod save;
@@ -97,11 +99,12 @@ fn app(engine: PluginGroupBuilder) -> App {
             },
         })
         .insert_resource(ClearColor(ui::NIGHT))
-        .add_plugins((canvas::plugin, effects::plugin, models::plugin, sound::plugin, camera::plugin, script::plugin))
+        .add_plugins((canvas::plugin, effects::plugin, models::plugin, sound::plugin, camera::plugin, script::plugin, cores::plugin))
         .add_plugins((
             ui::plugin,
             menus::plugin,
             hologram::plugin,
+            pearl::plugin,
             station::plugin,
             story::plugin,
             battle::plugin,

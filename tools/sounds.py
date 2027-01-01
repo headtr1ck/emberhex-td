@@ -164,6 +164,13 @@ EFFECTS = {
     "sell": (1, lambda v: finish(mix((0, take("sfx100v2_items_02", 0.9, 0.4) * 0.5), *[(i * 0.06, fade(bell(f, 0.4, 1.2), 0.002, 0.09)) for i, f in enumerate((880, 659, 440))]), 0.2, 0.6)),
     "gather": (4, lambda v: finish(mix((0, fade(bell((1318, 1568, 1760, 2093)[v], 0.35, 1.0, 2.76), 0.002, 0.07)), (0, fade(noise(0.08, 5000), 0.004, 0.02) * 0.15)), 0.25, 0.5)),
     "star": (1, lambda v: finish(mix((0, take("sfx100v2_glass_01", 1.2) * 0.25), *[(i * 0.03, fade(bell(f, 1.0, 1.8), 0.002, 0.25)) for i, f in enumerate((880, 1318, 1760))]), 0.35, 1.0)),
+    # ── cores: of glass, and in the scale of the music ──
+    # (one that shimmers has come: three notes that hang in the air)
+    "shiny": (1, lambda v: finish(mix(*[(i * 0.17, glass(n, 2.0, 0.55) * loud) for i, (n, loud) in enumerate(((76, 0.6), (81, 0.8), (86, 1.0)))], (0, pad((69, 76), 2.0, 900, 0.7).mean(1) * 0.5), (0.3, shimmer(8, 2600, 5200, 0.7, 1.0, 0.2) * 0.05)), 0.55, 1.8, 1.0)),
+    # (its core rises for most of a second, and then opens)
+    "core": (1, lambda v: finish(mix((0, pad((69, 76, 81), 2.6, 1300, 0.9).mean(1) * 0.8), *[(0.10 + i * 0.25, felt(n, 1.4, 0.3) * 0.5) for i, n in enumerate((69, 72, 76))], *[(0.85 + i * 0.05, glass(n, 2.2, 0.7) * loud) for i, (n, loud) in enumerate(((81, 1.0), (88, 0.7), (93, 0.45)))], (0.85, shimmer(16, 2400, 6000, 0.9, 1.1, 0.25) * 0.07)), 0.55, 2.0, 1.0)),
+    # (and is counted)
+    "core_in": (1, lambda v: finish(mix((0, glass(88, 1.4, 0.35) * 0.8), (0.09, glass(93, 1.6, 0.45)), (0, felt(76, 0.8, 0.18) * 0.6)), 0.4, 1.2, 1.0)),
     # ── the towers ──
     "pulse": (4, lambda v: finish(mix((0, take(("laserSmall_000", "laserSmall_003", "laserSmall_000", "laserSmall_003")[v], (1.15, 1.25, 1.3, 1.1)[v], 0.17) * 0.8), (0, take("shoot_01", 1.5, 0.1) * 0.5), (0, fade(tone(sweep(1700 - 90 * v, 260, 0.11, 0.5), 0.11, "saw"), 0.001, 0.025) * 0.45)))),
     "mortar": (3, lambda v: finish(mix((0, take("impactMetal_001", 1.0 + 0.12 * v) * 0.9), (0, take("shoot_01", 0.55 + 0.06 * v) * 0.8), (0, thump(170, 48, 0.4, 0.1) * 1.1), (0.01, fade(noise(0.3, 90, 900), 0.002, 0.06) * 0.8)), 0.25, 0.7)),

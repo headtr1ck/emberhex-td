@@ -144,6 +144,7 @@ impl Arena {
             bosses: 1.0,
             rise: (0, 1.0),
             few: 99,
+            carriers: vec![],
             ember: 1_000_000,
             // (the third paths have to be earned, and here they are)
             perks: Perks { mastery: [THIRD; 13], ..Perks::default() },

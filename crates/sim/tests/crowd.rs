@@ -25,6 +25,7 @@ fn field(map: usize, groups: Vec<Group>) -> Sim {
         each: vec![],
         rise: (0, 1.0),
         few: 12,
+        carriers: vec![],
         ember: 100_000,
         perks,
     });

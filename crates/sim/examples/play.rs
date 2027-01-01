@@ -147,7 +147,7 @@ fn step(sim: &mut Sim, worst: &mut f32) -> bool {
                 );
                 *worst = 0.0;
             }
-            Event::Leaked { enemy, bite } => {
+            Event::Leaked { enemy, bite, .. } => {
                 leaked = true;
                 say!("[{:4} s] {} got through: -{bite}, reactor {}", sim.ticks / 30, enemy.spec().name, sim.integrity)
             }

@@ -25,6 +25,7 @@ fn run(kind: Tower, level: u8, form: u8, enemy: Enemy, count: u32, more: f32) ->
             bosses: 1.0,
             rise: (0, 1.0),
             few: 12,
+            carriers: vec![],
             ember: 100_000,
             // so that the third forms are there
             perks: Perks { mastery: [THIRD; 13], ..Perks::default() },

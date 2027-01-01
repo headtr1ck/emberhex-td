@@ -21,6 +21,7 @@ use crate::dress;
 use crate::effects::*;
 use crate::fire::{self, Landed, Make, minelayer::Laid, smoke::Trail};
 use crate::models::{Models, stride};
+use crate::pearl;
 use crate::save::Progress;
 use crate::sound::Sounds;
 use crate::strike;
@@ -210,6 +211,12 @@ pub(crate) struct CreatureView {
     /// Held by the stasis field, and whether it looks like that.
     iced: bool,
     white: bool,
+}
+
+impl CreatureView {
+    pub fn id(&self) -> u32 {
+        self.id
+    }
 }
 
 /// Its spinning parts turn by themselves, this fast.
@@ -1305,7 +1312,8 @@ fn events(
                 b.boss = Some((kind, alpha, 3.2));
                 play("boss");
             }
-            Event::WaveCleared { .. } | Event::Won => {}
+            // (cores: see `cores.rs`)
+            Event::Shines(_) | Event::Core { .. } | Event::WaveCleared { .. } | Event::Won => {}
             Event::Lost => {
                 let at = world(b.sim.setup.map.reactor.centre(), 0.3);
                 fx.explosion(at, 2.2, CYAN);
@@ -1578,6 +1586,7 @@ pub fn plugin(app: &mut App) {
             aim::finds,
             turning,
             creatures.before(Dead),
+            pearl::wear.before(Dead),
             dress::wear,
             freeze,
             burning,

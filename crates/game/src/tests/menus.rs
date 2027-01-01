@@ -41,8 +41,10 @@ fn a_level_that_is_not_open_stays_closed() {
 }
 
 #[test]
-fn the_workshop_takes_stars_and_cinders() {
-    let mut g = Game::with(&veteran(12));
+fn the_workshop_takes_cores_and_gives_them_back() {
+    let mut progress = veteran(12);
+    progress.cores.found[0] = 1;
+    let mut g = Game::with(&progress);
     g.tap(Act::Go(Screen::Workshop));
     g.tap(Act::Bench(Bench::Research));
     g.tap(Act::Buy(0));

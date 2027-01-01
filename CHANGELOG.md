@@ -11,6 +11,13 @@ that of its release.
   you choose, which stands there as good as you have made it. In the bio lab Dr. Nwosu has one of the dead on her table
   for each subject of research. On the bridge, high over the canyons, Tally shows your powers as light. All of them
   have something to say about what you choose, tell what is new, and say more when you touch them.
+- **Now and then one of them shimmers.** In a shell like mother-of-pearl, and twice as tough, it carries a core. Bring it
+  down, and the core rises, opens in light and flies to you: a jewel cut like its creature. If it gets away, there will be
+  others, and a kind that gave you none for long comes the sooner.
+- **Each room of the workshop has a currency of its own.** Cinders are for towers alone. Stars make your powers stronger
+  and can be taken back. Research takes cores of the creature it is about; one playthrough brings nearly half of them,
+  endless missions and levels played again the rest. (Research bought with stars before is undone once, and its stars
+  are yours again.)
 - **You see who talks to you.** In the talks between the levels Captain Varga, Reyes, Dr. Nwosu and Tally are there in
   person, and their lips move. Tally has a face at last: an abacus of light.
 - **Every tower fires in its own way**, and so does every path and every ending. The laser starts ruby and turns

@@ -25,7 +25,6 @@
 - Large simulations to measure towers and creatures against one another, and the balance changed after them. From level
   6 on no level should be won without losses by just any mix of towers: that should take good towers, well placed.
   The open maps, where the towers make the way, need the closest look.
-- Shinies: rare creatures whose core pays for research in the bio lab, while stars pay for powers.
 
 ## Later, perhaps
 

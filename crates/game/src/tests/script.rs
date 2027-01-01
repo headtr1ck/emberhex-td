@@ -123,3 +123,13 @@ fn a_script_waits_until_just_before_a_shot() {
     let t = &sim.towers[0];
     assert!(sim.sees(t) && t.waits() <= 0.3 && t.waits() > 0.0, "{}", t.waits());
 }
+
+#[test]
+fn a_script_makes_one_shimmer_or_sends_it() {
+    let mut g = told("cores 7; endless 3; wait 0.3; row 0 3 0.1; wait 1; shiny crawler; wait 0.2; shiny manta; wait 0.5", &veteran(5));
+    g.until("the level", fighting);
+    assert_eq!(g.get::<Progress>().cores.found, [7; 10]);
+    g.until("a crawler", |g| g.get::<Battle>().sim.creatures.iter().any(|c| c.shiny() && c.kind == Enemy::Crawler));
+    g.until("a manta", |g| g.get::<Battle>().sim.creatures.iter().any(|c| c.shiny() && c.kind == Enemy::Manta));
+    assert_eq!(g.get::<Battle>().sim.creatures.iter().filter(|c| c.core).count(), 2);
+}
