@@ -35,6 +35,8 @@ const APART: f32 = 120.0;
 /// Seconds until a room has come out of the dark, and until the camera has gone nearer.
 const RISE: f32 = 0.35;
 const GLIDE: f32 = 0.9;
+/// So much of the way to `camera_near` it goes: all of it is too near on a phone.
+const NEARER: f32 = 0.7;
 
 /// The files, by the name of the room or the person.
 const FILES: [&str; 7] = ["room_tech", "room_bio", "room_command", "reyes", "nwosu", "varga", "tally"];
@@ -589,7 +591,7 @@ pub fn eye(station: &Station, sets: &Query<&Set>, places: &Query<&GlobalTransfor
     let point = |name: &str| places.get(*set.points.get(name)?).ok().map(|g| g.compute_transform().with_scale(Vec3::ONE));
     let far = point("camera")?;
     let near = point("camera_near").unwrap_or(far);
-    let s = station.near * station.near * (3.0 - 2.0 * station.near);
+    let s = NEARER * station.near * station.near * (3.0 - 2.0 * station.near);
     let mut at =
         Transform { translation: far.translation.lerp(near.translation, s), rotation: far.rotation.slerp(near.rotation, s), ..default() };
     let t = station.time * TAU;

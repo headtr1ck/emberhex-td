@@ -529,10 +529,12 @@ pub fn draw(p: &mut ChildSpawnerCommands, art: &Art, voice: &Voice, note: usize,
         justify_content: JustifyContent::FlexEnd,
         ..column(14.0)
     };
-    let back = (BackgroundColor(Color::srgba(0.03, 0.03, 0.075, 0.84)), BorderColor::all(EDGE));
+    let back = (BackgroundColor(PANEL), BorderColor::all(EDGE));
     p.spawn((Node { overflow: Overflow::clip(), ..talk }, back, Pickable::IGNORE)).with_children(|t| {
+        // only what this one has said in one go: whoever spoke before is gone, and their words are in the archive
+        let turn = n.lines[..=line].iter().rposition(|(who, _)| *who != n.lines[line].0).map_or(0, |i| i + 1);
         let mut before = None;
-        for (i, (who, text)) in n.lines.iter().take(line + 1).enumerate() {
+        for (i, (who, text)) in n.lines.iter().enumerate().take(line + 1).skip(turn) {
             let (name, does, icon, colour) = who.is();
             let now = i == line;
             let again = before == Some(*who);

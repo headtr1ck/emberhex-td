@@ -488,7 +488,7 @@ fn draw(
         if matches!(nav.screen, Screen::Workshop | Screen::Story) {
             // so that one can read what stands before the room
             let top = Node { position_type: PositionType::Absolute, width: percent(100), height: px(150), ..default() };
-            let dark = [(0.0, 0.85), (60.0, 0.55), (100.0, 0.0)].map(|(at, a)| ColorStop::percent(NIGHT.with_alpha(a), at));
+            let dark = [(0.0, 0.92), (62.0, 0.78), (100.0, 0.0)].map(|(at, a)| ColorStop::percent(NIGHT.with_alpha(a), at));
             root.spawn((top, BackgroundGradient::from(LinearGradient::to_bottom(dark.to_vec())), Pickable::IGNORE));
         }
         let page = Node {

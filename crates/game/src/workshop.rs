@@ -157,7 +157,7 @@ const BENCH: f32 = 254.0;
 /// A panel through which one can just make out the room.
 fn shade(node: Node) -> impl Bundle {
     let node = Node { border: UiRect::all(px(1)), border_radius: cut(14.0), flex_shrink: 0.0, ..node };
-    (node, BackgroundColor(Color::srgba(0.03, 0.03, 0.075, 0.84)), BorderColor::all(EDGE))
+    (node, BackgroundColor(PANEL), BorderColor::all(EDGE))
 }
 
 /// Something to put on the bench: small, one beside the other.
