@@ -22,12 +22,12 @@ INSIDE = ("b050e0", "6a34b8", "3c1c86")  # the same in the hexagon
 # the dark, the middle and the bright side of a crystal, and the parts of its point above them
 SIDES, POINT = ("f0701c", "ff9c30", "ffc85c"), ("ff8a28", "ffb84a", "ffe08c")
 # The middle of the picture is 0, and what every launcher shows goes from -1 to 1.
-OUTER, INNER, FLOOR = 0.92, 0.82, 0.80  # how large the hexagon is, its opening, and the ground in it
-GROUND = -0.40
+OUTER, INNER = 1.0, 0.905  # how large the hexagon is, and its opening
+GROUND = -0.48
 # where each crystal stands, half of how wide and how high it is, how much it leans, and how far behind it is
-CRYSTALS = [(-0.29, 0.16, 0.84, -0.18, 7), (0.32, 0.16, 0.78, 0.20, 7), (0, 0.24, 1.10, 0, 6)]
-GUN = ("pulse", -0.31, 0.72)  # the model, where its middle is, and how wide it is
-TITAN = ("titan", 0.37, 0.60)
+CRYSTALS = [(-0.33, 0.19, 1.02, -0.18, 7), (0.37, 0.19, 0.96, 0.20, 7), (0, 0.28, 1.34, 0, 6)]
+GUN = ("pulse", -0.40, 1.06)  # the model, where its middle is, and how wide it is
+TITAN = ("titan", 0.50, 0.84)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -62,10 +62,10 @@ def light(*colours, reach=1.0):
     return m
 
 
-def flat(points, material, deep, at=(0, 0)):
+def flat(points, material, deep, at=(0, 0), faces=None):
     """A flat shape that faces the camera; the deeper, the further behind."""
     mesh = bpy.data.meshes.new("flat")
-    mesh.from_pydata([(x, 0, y) for x, y in points], [], [tuple(range(len(points)))])
+    mesh.from_pydata([(x, 0, y) for x, y in points], [], faces or [tuple(range(len(points)))])
     mesh.materials.append(material)
     o = bpy.data.objects.new("flat", mesh)
     scene.collection.objects.link(o)
@@ -75,6 +75,21 @@ def flat(points, material, deep, at=(0, 0)):
 
 def hexagon(r):
     return [(r * math.cos(math.pi * (i / 3 + 0.5)), r * math.sin(math.pi * (i / 3 + 0.5))) for i in range(6)]
+
+
+def band(outer, inner, material, deep):
+    """A hexagon with a hexagon cut out."""
+    return flat(hexagon(outer) + hexagon(inner), material, deep, faces=[(i, (i + 1) % 6, 6 + (i + 1) % 6, 6 + i) for i in range(6)])
+
+
+def nothing():
+    """Where this is the picture is empty, whatever is behind it."""
+    m = bpy.data.materials.new("nothing")
+    m.use_nodes = True
+    n = m.node_tree.nodes
+    n.clear()
+    m.node_tree.links.new(n.new("ShaderNodeHoldout").outputs[0], n.new("ShaderNodeOutputMaterial").inputs[0])
+    return m
 
 
 def star(r, n=6):
@@ -142,14 +157,15 @@ def crystal(x, wide, high, lean, deep):
 
 black = light(NIGHT)
 back = [flat([(-2, -2), (2, -2), (2, 2), (-2, 2)], light(*SKY, reach=1.8), 9)]
-frame, window = flat(hexagon(OUTER), light(FRAME), 8.8), flat(hexagon(INNER), light(*INSIDE, reach=1.0), 8.6)
+# the hexagon is a window: what is too large for it goes on behind its frame, and nothing of that is seen outside
+window, frame = flat(hexagon(INNER), light(*INSIDE, reach=1.0), 8.6), band(OUTER, INNER, light(FRAME), -6)
+outside = band(4, OUTER - 0.01, nothing(), -5)
 crystals = [part for c in CRYSTALS for part in crystal(*c)]
-side = FLOOR * math.cos(math.pi / 6)
-ground = flat([(-side, GROUND), (side, GROUND), (0, -FLOOR)], black, 0)
+ground = flat([(-2, -2), (2, -2), (2, GROUND), (-2, GROUND)], black, 0)
 gun, muzzle = model(*GUN, True, level=4)
 flash = flat(star(0.10), light(FLASH), -3, (muzzle.x + 0.03, muzzle.z))
 titan, _ = model(*TITAN, False)
-front = [frame, window, *crystals, ground, *gun, *titan, flash]
+front = [frame, outside, window, *crystals, ground, *gun, *titan, flash]
 
 camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
 scene.collection.objects.link(camera)
