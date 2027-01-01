@@ -123,6 +123,12 @@ fn everybody_has_words_for_everything() {
                 }
             }
             let all: Vec<_> = (0..12).map(|n| talk::remark(b, &p, n)).collect();
+            // three lines are all the panel has room for
+            let said =
+                all.iter().map(|r| r.to_string()).chain([talk::greeting(b, &p)]).chain((0..b.many()).map(|i| b.about(i, &p).to_string()));
+            for line in said {
+                assert!(line.chars().count() <= 130, "too long: {line}");
+            }
             assert!(all.iter().any(|r| *r != all[0]));
         }
     }

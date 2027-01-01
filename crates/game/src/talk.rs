@@ -99,7 +99,7 @@ pub fn greeting(bench: Bench, progress: &Progress) -> String {
     let won = progress.won();
     let news = match bench {
         Bench::Towers => newest_tower(won).map(|t| format!("New on the bench: the {}. {}", t.spec().name, about_tower(t))),
-        Bench::Powers => newest_power(won).map(|p| format!("There is something new on the table. {}", about_power(p))),
+        Bench::Powers => newest_power(won).map(|p| format!("Something new on the table. {}", about_power(p))),
         Bench::Research => (progress.cores.found.iter().sum::<u32>() < 3).then(|| about_cores(won).into()),
     };
     news.unwrap_or_else(|| time(bench, won).into())
@@ -165,14 +165,10 @@ pub const UNMET: &str = "I have an empty drawer for that one, and a label withou
 fn about_cores(won: usize) -> &'static str {
     match won {
         ..14 => {
-            "Now and then one of them shimmers. It has a core in it: ember that has grown together into one clear piece. Bring me those, and I can tell you how its kind is made."
+            "Now and then one of them shimmers. It has a core, one clear piece of ember. Bring me those, and I'll learn how its kind is made."
         }
-        14..18 => {
-            "The ones that shimmer have a core in them, and it hums, Keeper. It's the pattern I hear in all ember, only whole and very clear. With a few of each kind I begin to follow."
-        }
-        _ => {
-            "Those that shimmer carry a core: a whole life in one piece, and nothing of it lost. I don't burn these. I read them, and after that I know their kind a little better."
-        }
+        14..18 => "The cores hum, Keeper. It's the pattern I hear in all ember, only whole. With a few of each kind I begin to follow.",
+        _ => "A core is a whole life in one piece. I don't burn these. I read them, and then I know their kind a little better.",
     }
 }
 
