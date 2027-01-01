@@ -433,30 +433,6 @@ def shot_line(which):
     return p + up * high * TURRETS[a][4] * 0.8, q + up2 * (CREATURES[b][5] + (0.75 if CREATURES[b][0] == "manta" else 0.22)), colour, thick
 
 
-def shots():
-    for i in range(len(SHOTS)):
-        a, b, colour, thick = shot_line(i)
-        s = Shader(f"shot_{i}")
-        s.set(colour=(0, 0, 0), glow=colour, power=9.0)
-        way = b - a
-        start = a + way.normalized() * 0.42
-        bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=thick, depth=(b - start).length, location=(start + b) / 2)
-        o = bpy.context.object
-        o.name = "shot"
-        o.rotation_mode = "QUATERNION"
-        o.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(way)
-        o.data.materials.append(s.m)
-        for at, r in ((start, thick * 2.6), (b, thick * 4.2)):
-            bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=r, location=at)
-            bpy.context.object.name = "shot"
-            bpy.context.object.data.materials.append(s.m)
-            l = bpy.data.lights.new("shot", "POINT")
-            l.color, l.energy, l.shadow_soft_size = colour, 14, 0.1
-            q = bpy.data.objects.new("shot", l)
-            q.location = at + standing(0, -11)[1] * 0.3
-            bpy.context.collection.objects.link(q)
-
-
 PLANET = (7.4, 0.3, 3.5)  # azimuth, elevation and radius in degrees
 
 
@@ -684,7 +660,6 @@ def make_view(quick=False):
     ground()
     rocks()
     fighters()
-    shots()
     planet()
     # (the giant stands so far away that its sun may stand elsewhere)
     far = [o for o in bpy.data.objects if o.name.split(".")[0] in ("Sphere", "rings", "small_moon")]
