@@ -128,7 +128,7 @@ pub const ADVISED: [[&str; 6]; 70] = [
     ["flamer", "rockets", "railgun", "cryo", "laser", "relay"],
     ["mortar", "rockets", "laser", "relay", "toxin", "dronepad"],
     ["pulse", "mortar", "flamer", "laser", "relay", "toxin"],
-    ["pulse", "mortar", "railgun", "tesla", "minelayer", "dronepad"],
+    ["pulse", "mortar", "railgun", "minelayer", "relay", "dronepad"],
     ["pulse", "flamer", "cryo", "tesla", "minelayer", "laser"],
     ["flamer", "rockets", "railgun", "cryo", "tesla", "toxin"],
     ["flamer", "rockets", "flak", "tesla", "minelayer", "relay"],

@@ -240,7 +240,7 @@ impl Enemy {
                 id: "brood",
                 name: "Brood Mother",
                 about: "Bursts into six swarmlings when it dies.",
-                health: 200.0,
+                health: 160.0,
                 speed: 0.7,
                 ember: 11,
                 bite: 2,
