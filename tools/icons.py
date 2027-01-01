@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 wanted = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
 OUT = ROOT / "assets/icons"
 OUT.mkdir(exist_ok=True)
-SKIP = {"mine", "mine_shock", "mine_cryo", "nest", "cave", "rift", "drone", "alphas", "shells"}
+SKIP = {"mine", "mine_shock", "mine_cryo", "nest", "cave", "rift", "drone", "alphas", "shells", "cores"}
 
 sys.path.insert(0, str(ROOT / "tools/models"))
 import alphas
