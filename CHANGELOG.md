@@ -20,6 +20,8 @@ that of its release.
 
 - Nothing at the top of the screen is covered by the hole of the front camera any more. If the hole is small and in the
   middle, two of the boxes of a fight are on its left and two on its right, and the field has more room.
+- Reyes' finger meets the display on the arm, Nwosu's hands no longer go through each other, and the collars of all three
+  stay with the body when the head turns.
 - The sparks on the way of the creatures run along all of it. They went out at the edge of every hex, which flickered.
 
 ## 0.3.4 - 2027-01-01
