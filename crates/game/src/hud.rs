@@ -9,6 +9,7 @@ use game3_sim::sim::{Breed, Phase, boosted, relays};
 
 use crate::battle::Battle;
 use crate::bloom::{Bloom, Choice, Control, then};
+use crate::debug;
 use crate::save::Progress;
 use crate::ui::*;
 
@@ -496,7 +497,8 @@ fn pause(
                 wide(p, &art, Act::Pause, Kind::Main, "RESUME");
                 wide(p, &art, Act::Go(Screen::Settings), Kind::Plain, "SETTINGS");
                 if progress.settings.debug {
-                    wide(p, &art, Act::Compare, Kind::Plain, "COMPARE SPEED");
+                    let look = middle(Node { height: px(54), ..default() });
+                    p.spawn(button(Act::Compare, Kind::Plain, look)).with_child((debug::Counts, art.strong("COMPARE SPEED", 19.0, INK)));
                 }
                 wide(p, &art, Act::Again, Kind::Plain, "START OVER");
                 wide(p, &art, Act::Leave, Kind::Plain, "LEAVE");

@@ -5,6 +5,19 @@ that of its release.
 
 ## Unreleased
 
+## Unreleased
+
+### Changed
+
+- **Less work for the graphics chip,** which is what a phone waits for in a fight. The field is drawn in one go instead of
+  two, and the ground has a material of its own that leaves out what it doesn't need. It looks the same.
+- "Compare speed" shows how far it is, and tries the picture without smooth edges, too.
+- Smooth edges and full resolution say in the settings that they cost much speed.
+
+### Removed
+
+- The game no longer asks Android for a faster processor. That made the phone warm and the game no faster.
+
 ## 0.3.3 - 2027-01-01
 
 ### New

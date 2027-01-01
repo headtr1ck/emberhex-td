@@ -25,7 +25,6 @@ use bevy::render::{Render, RenderApp, RenderSystems};
 
 use crate::battle::Battle;
 use crate::camera::COARSE;
-use crate::hints;
 use crate::menus::Nav;
 use crate::save::{Progress, Settings};
 use crate::ui::*;
@@ -35,6 +34,8 @@ use bevy::ui_render::ui_pass;
 const SPAN: f32 = 1.0;
 /// So many parts of the game are told, those that take the longest.
 const MOST: usize = 8;
+/// How large its letters are.
+const SMALL: f32 = 9.5;
 
 /// Whether anybody looks.
 static ON: AtomicBool = AtomicBool::new(false);
@@ -234,25 +235,24 @@ pub struct Trial {
     pub width: u32,
     /// Whether anything of the field is drawn.
     field: bool,
-    hints: bool,
 }
 
 impl Default for Trial {
     fn default() -> Self {
-        Self { width: COARSE, field: true, hints: true }
+        Self { width: COARSE, field: true }
     }
 }
 
 /// One after the other, in the same still picture: what does it cost?
 type Try = (&'static str, fn(&mut Settings, &mut Trial));
-const TRIES: [Try; 9] = [
+pub const TRIES: [Try; 9] = [
     ("as it is", |_, _| {}),
-    ("without hints to Android", |_, t| t.hints = false),
+    ("no smooth edges", |s, _| s.smooth = false),
     ("no glow", |s, _| s.glow = false),
     ("no shadows", |s, _| s.shadows = false),
     ("small picture", |s, _| s.fine = false),
     ("tiny picture", |_, t| t.width = COARSE / 2),
-    ("tiny, no glow, no shadows", |s, t| (s.glow, s.shadows, t.width) = (false, false, COARSE / 2)),
+    ("small, and all of it off", |s, _| (s.glow, s.shadows, s.smooth, s.fine) = (false, false, false, false)),
     ("nothing on the field", |_, t| t.field = false),
     ("as it is, again", |_, _| {}),
 ];
@@ -317,10 +317,20 @@ fn compare(
     all.time += time.delta_secs();
 }
 
+/// On the button that starts it: how far it is.
+#[derive(Component)]
+pub struct Counts;
+
+fn counts(all: Res<Compare>, mut words: Query<&mut Text, With<Counts>>) {
+    for mut text in &mut words {
+        let runs = all.before.as_ref().map(|_| format!("COMPARING {} OF {}", (all.at + 1).min(TRIES.len()), TRIES.len()));
+        text.set_if_neq(Text(runs.unwrap_or_else(|| if all.told.is_empty() { "COMPARE SPEED" } else { "COMPARE AGAIN" }.into())));
+    }
+}
+
 /// What of it isn't a setting.
 fn tries(mut commands: Commands, trial: Res<Trial>, camera: Single<Entity, With<Camera3d>>) {
     if trial.is_changed() {
-        hints::ON.store(trial.hints, Relaxed);
         commands.entity(*camera).insert(if trial.field { RenderLayers::default() } else { RenderLayers::layer(7) });
     }
 }
@@ -332,7 +342,7 @@ fn start(mut commands: Commands, art: Res<Art>) {
     let node = Node { position_type: PositionType::Absolute, top: px(112), left: px(4), padding: UiRect::all(px(5)), ..default() };
     commands
         .spawn((Overlay, node, BackgroundColor(NIGHT.with_alpha(0.75)), GlobalZIndex(29), Visibility::Hidden, Pickable::IGNORE))
-        .with_child(art.text("", 9.5, INK));
+        .with_child(art.text("", SMALL, INK));
 }
 
 /// What was seen of the frames since the text was last written.
@@ -347,7 +357,7 @@ fn tell(
     time: Res<Time<Real>>,
     progress: Res<Progress>,
     overlay: Single<(&mut Visibility, &mut BackgroundColor, &Children), With<Overlay>>,
-    mut texts: Query<&mut Text>,
+    mut texts: Query<(&mut Text, &mut TextFont), Without<Counts>>,
     (drawing, mut pace): (Res<Drawing>, ResMut<Pace>),
     (mut worked, mut seen): (Local<Worked>, Local<Seen>),
     battle: Option<Res<Battle>>,
@@ -386,8 +396,7 @@ fn tell(
     let Settings { glow, shadows, smooth, fine, .. } = progress.settings;
     let on = [(glow, "glow"), (shadows, "shadows"), (smooth, "smooth edges"), (fine, "full resolution")];
     let on: Vec<_> = on.iter().filter(|o| o.0).map(|o| o.1).collect();
-    let hints = if hints::TAKEN.load(Relaxed) { "Android takes hints" } else { "no hints to the system" };
-    let _ = writeln!(t, "{hints}; on: {}", on.join(", "));
+    let _ = writeln!(t, "on: {}", on.join(", "));
     if chip.is_empty() {
         let _ = writeln!(t, "\n(the graphics chip: after a restart of the game)");
     } else {
@@ -408,11 +417,12 @@ fn tell(
     // (the sheet of the pause is behind it then)
     ground.0 = NIGHT.with_alpha(if compares { 0.95 } else { 0.75 });
     if compares {
-        let goes = TRIES.get(compared.at).map_or("Done. Please take a picture of this.".into(), |next| format!("trying: {} ...", next.0));
-        t = format!("What a picture takes:\n\n{}\n{goes}", compared.told);
+        let goes = TRIES.get(compared.at).map_or("Done.".into(), |next| format!("Now: {} ...\nIt takes 40 seconds, don't resume.", next.0));
+        t = format!("WHAT EACH PICTURE TAKES\n\n{}\n{goes}", compared.told);
     }
     for child in children {
-        if let Ok(mut text) = texts.get_mut(*child) {
+        if let Ok((mut text, mut font)) = texts.get_mut(*child) {
+            font.font_size = FontSize::Px(if compares { 12.5 } else { SMALL });
             text.0 = t.trim_end().into();
         }
     }
@@ -421,7 +431,7 @@ fn tell(
 pub fn plugin(app: &mut App) {
     let drawing = Drawing::default();
     app.insert_resource(drawing.clone()).init_resource::<Pace>().init_resource::<Trial>().init_resource::<Compare>();
-    app.add_systems(Startup, start).add_systems(Update, (compare, tries, tell).chain());
+    app.add_systems(Startup, start).add_systems(Update, (compare, tries, counts, tell).chain());
     if app.world().resource::<Progress>().settings.debug && !app.is_plugin_added::<RenderDiagnosticsPlugin>() {
         app.add_plugins(RenderDiagnosticsPlugin);
     }

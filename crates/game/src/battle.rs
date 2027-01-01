@@ -83,7 +83,7 @@ fn begin(
     begin: Option<Res<Begin>>,
     old: Query<Entity, With<OnField>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    (mut materials, mut stones): (ResMut<Assets<StandardMaterial>>, ResMut<Assets<board::Ground>>),
     progress: Res<Progress>,
     mut effects: ResMut<Effects>,
     models: Res<crate::models::Models>,
@@ -101,7 +101,7 @@ fn begin(
         sim.setup.carriers = carriers(&sim.setup.waves, LEVELS[begin.level].waves, cores, cores.chance(begin.level));
     }
     let demo = begin.demo.then(|| show(&mut sim, begin.level, &begin.loadout));
-    board::lay(&mut commands, &mut meshes, &mut materials, &assets, &sim.setup.map, Level::sector(begin.level));
+    board::lay(&mut commands, &mut meshes, (&mut materials, &mut stones), &assets, &sim.setup.map, Level::sector(begin.level));
     *number += 1;
     commands.insert_resource(Battle {
         number: *number,

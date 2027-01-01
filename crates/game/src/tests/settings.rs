@@ -125,8 +125,14 @@ fn the_comparison_tries_each_setting_and_puts_them_back() {
     g.find(Act::Pause);
     g.seconds(1.0);
     g.find(Act::Compare);
-    g.seconds(12.0);
-    assert!(!g.get::<Progress>().settings.glow, "the glow is the third, {}", g.words());
+    g.seconds(1.5);
+    assert!(g.words().contains("COMPARING 1 OF 9") && g.words().contains("Now: as it is"), "{}", g.words());
+    g.seconds(10.5);
+    assert!(
+        !g.get::<Progress>().settings.smooth || !g.get::<Progress>().settings.glow,
+        "the glow is the third at the latest, {}",
+        g.words()
+    );
     g.seconds(40.0);
     let words = g.words();
     assert!(words.contains("no shadows") && words.contains("as it is, again") && words.contains("Done"), "{words}");

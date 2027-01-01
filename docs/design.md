@@ -399,12 +399,14 @@ Otherwise only the look is concerned.
   a frame of a fight takes 6 ms of the processor instead of 16 on a desktop computer (`device.rs`: few
   threads, and systems one after the other), and the field is drawn at most 880 pixels wide and enlarged
   (`camera.rs`). The script command `fps` with `GAME3_FAST=1` measures it. Shadows and smooth edges therefore start switched off on Android.
-  The small picture takes 40% less of the graphics chip, but wins hardly any frames on the phone: so that is not
-  what it waits for. First numbers of the phone (0.3.2, 46-48 FPS in a fight): a picture takes 21 ms with 5 creatures as
-  with 28. Both threads work 9 to 10 ms for it, on cores at 0.6 to 1.3 of 2.6 GHz. The drawing is held up for some 7 ms
-  while it hands its orders to the chip. So the processor idles along while pictures are late. `hints.rs` tells Android so
-  (performance hints, from Android 13 on); whether that helps has to be seen. The debug overlay (`debug.rs`) tells how
-  long each part takes and what the driver waits for, and "compare speed" in the pause tries what the picture costs.
+  A Pixel 9 Pro in a fight waits for its graphics chip (0.3.3, everything switched on): 26.5 ms a picture, 24.6 of them
+  on the chip, 18.8 for the field alone. The processor works 6 ms. To ask Android for a faster one (performance hints)
+  brought it to its full speed and gained nothing but warmth, so that is gone again. The field therefore is drawn in one
+  pass (`onepass.rs`) instead of the engine's two, which write everything to memory in between, and the ground has its own
+  small material (`ground.wesl`). Here that is a fifth less for the field, a third less without smooth edges. Hard
+  shadows would hardly save anything and look jagged. The debug overlay (`debug.rs`) tells how long each part takes, and
+  "compare speed" in the pause what each setting costs. (The engine measures its passes from within, which reads
+  zero on a phone, so the overlay has spans of its own around them.)
 - Parts of a tower's model that it doesn't wear sleep (`wear` in `view.rs`): of 2,500 things in a full field 1,100 are
   left for the engine to go through. All lamps are in one cluster, instead of sorting them into thousands.
 - Whether the difficulty that suits the scripted player also suits people. Thirteen agents have played it

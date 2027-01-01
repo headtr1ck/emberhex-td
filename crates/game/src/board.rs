@@ -1,9 +1,11 @@
 //! The ground: one mesh of hexagons in the colours of its sector, with rocks and crystals.
 
-use bevy::asset::RenderAssetUsages;
+use bevy::asset::{RenderAssetUsages, embedded_asset};
 use bevy::image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
+use bevy::render::render_resource::AsBindGroup;
+use bevy::shader::ShaderRef;
 use game3_sim::hex::{Hex, Pos};
 use game3_sim::levels::DEEP;
 use game3_sim::map::{COLS, Cell, Map, ROWS};
@@ -259,6 +261,27 @@ pub fn ground(assets: &AssetServer) -> [Handle<Image>; 2] {
         .map(|(colour, path)| assets.load_builder().with_settings(repeating(colour)).load(path))
 }
 
+/// What the ground is made of.
+#[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
+pub struct Ground {
+    #[texture(0)]
+    #[sampler(1)]
+    colour: Handle<Image>,
+    #[texture(2)]
+    relief: Handle<Image>,
+}
+
+impl Material for Ground {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://game3/ground.wesl".into()
+    }
+}
+
+pub fn plugin(app: &mut App) {
+    embedded_asset!(app, "ground.wesl");
+    app.add_plugins(MaterialPlugin::<Ground>::default());
+}
+
 /// What they come out of: caves, but in the hive a mound they have built, and later a rift.
 pub fn den(sector: usize) -> &'static str {
     match sector {
@@ -373,7 +396,7 @@ impl Solid for Land {
 pub fn lay(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
+    (materials, stones): (&mut Assets<StandardMaterial>, &mut Assets<Ground>),
     assets: &AssetServer,
     map: &Map,
     sector: usize,
@@ -457,17 +480,7 @@ pub fn lay(
     }
     commands.insert_resource(land);
     let [colour, relief] = self::ground(assets);
-    commands.spawn((
-        OnField,
-        Mesh3d(meshes.add(ground.mesh())),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            base_color_texture: Some(colour),
-            normal_map_texture: Some(relief),
-            perceptual_roughness: 0.82,
-            reflectance: 0.3,
-            ..default()
-        })),
-    ));
+    commands.spawn((OnField, Mesh3d(meshes.add(ground.mesh())), MeshMaterial3d(stones.add(Ground { colour, relief }))));
     if !glow.at.is_empty() {
         commands.spawn((
             OnField,
