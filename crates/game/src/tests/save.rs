@@ -108,3 +108,18 @@ fn powers_come_with_the_levels_and_their_ranks_on_top() {
     assert_eq!(p.equipped().power(Power::Stasis), 1);
     assert_eq!(p.equipped().power(Power::Surge), 0, "it isn't there yet, whatever was paid for it");
 }
+
+#[test]
+fn what_was_bought_before_there_were_cores_is_given_back() {
+    let folder = Folder::new();
+    let at = folder.0.join("old.json");
+    std::fs::write(
+        &at,
+        r#"{"stars":[3,2],"cinders":900,"perks":{"ranks":[1,0,0,0,0,0,0,0,0,2],"mastery":[1,0,0,0,0,0,0,0,0,0,0,0,0],"powers":[3,0,0,0]}}"#,
+    )
+    .unwrap();
+    set("GAME3_SAVE", at);
+    let p = Progress::load();
+    assert_eq!((p.perks.ranks, p.perks.powers, p.perks.mastery[0]), ([0; 10], [0; 4], 1));
+    assert_eq!((p.free_stars(), p.cinders), (5, 900));
+}

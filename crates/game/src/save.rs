@@ -1,14 +1,15 @@
-//! What is kept between plays: stars, research, the towers last taken along, settings.
+//! What is kept between plays: stars, cores, research, the towers last taken along, settings.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use crate::battle::Battle;
 use bevy::prelude::*;
+use game3_sim::cores::Cores;
 use game3_sim::kinds::{Enemy, TOWERS, Tower};
 use game3_sim::levels::{LEVELS, cinders, unlocked};
 use game3_sim::perks::Perks;
-use game3_sim::powers::POWERS;
+use game3_sim::powers::{POWERS, Power};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -56,8 +57,10 @@ pub struct Progress {
     pub endless: Vec<u32>,
     /// Research, mastery, and the ranks of powers beyond the first.
     pub perks: Perks,
-    /// What the reactor leaves of the ember: buys mastery and powers.
+    /// What the reactor leaves of the ember: buys mastery.
     pub cinders: u32,
+    /// What creatures that shimmer carry: buys research.
+    pub cores: Cores,
     /// The talks that were heard, by their place among all.
     pub heard: BTreeSet<usize>,
     /// How many of each creature were killed, by its id.
@@ -90,6 +93,7 @@ impl Progress {
         let read = path().and_then(|p| std::fs::read_to_string(p).ok());
         let mut found: Self = read.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
         found.stars.truncate(LEVELS.len());
+        found.settle();
         if found.settings.trying {
             // the last change to the picture made the game fall over
             let s = &mut found.settings;
@@ -97,6 +101,18 @@ impl Progress {
             found.save();
         }
         found
+    }
+
+    /// What can't have been paid for is taken back: so it was with everything from before there were cores.
+    fn settle(&mut self) {
+        for i in 0..self.perks.ranks.len() {
+            if self.perks.spent(i) > self.cores.found[i] {
+                self.perks.ranks[i] = 0;
+            }
+        }
+        if self.spent_stars() > self.all_stars() {
+            self.perks.powers = default();
+        }
     }
 
     /// First beside the old file and then in its place, so that a crash can't lose everything.
@@ -129,7 +145,14 @@ impl Progress {
         self.stars.iter().map(|s| u32::from(*s)).sum()
     }
     pub fn free_stars(&self) -> u32 {
-        self.all_stars().saturating_sub(self.perks.spent())
+        self.all_stars().saturating_sub(self.spent_stars())
+    }
+    /// The stars that went into the powers.
+    pub fn spent_stars(&self) -> u32 {
+        self.perks.powers.iter().flat_map(|more| (1..=*more).filter_map(Power::price)).sum()
+    }
+    pub fn free_cores(&self, subject: usize) -> u32 {
+        self.cores.free(subject, &self.perks)
     }
     pub fn towers(&self) -> Vec<Tower> {
         TOWERS.into_iter().filter(|t| unlocked(*t, self.won())).collect()

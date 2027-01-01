@@ -103,8 +103,8 @@ impl Power {
         }
     }
 
-    /// The price of the next rank in cinders, unless it is at its highest.
+    /// The price of the next rank in stars, unless it is at its highest.
     pub fn price(rank: u8) -> Option<u32> {
-        [150, 300, 500].get(usize::from(rank.max(1)) - 1).copied()
+        [5, 10, 20].get(usize::from(rank.max(1)) - 1).copied()
     }
 }

@@ -6,7 +6,7 @@ use game3_sim::kinds::{Enemy, Harm, TOP, TOWERS, Tower};
 use game3_sim::levels::{LEVELS, cinders, setup, setup_endless};
 use game3_sim::map::{COLS, Cell, Map, ROWS, hex_of, index};
 use game3_sim::maps;
-use game3_sim::perks::{MASTERY, Perks, RANKS, RESEARCH, THIRD};
+use game3_sim::perks::{MASTERY, Perks, RANKS, THIRD};
 use game3_sim::powers::{POWER_RANKS, POWERS, Power};
 use game3_sim::sim::{AIMS, Aim, Breed, CONDENSED, Event, Group, INTEGRITY, Phase, REFUND, Refusal, Setup, Sim, Wave};
 
@@ -19,6 +19,7 @@ fn field(waves: Vec<Wave>) -> Sim {
         bosses: 1.0,
         rise: (0, 1.0),
         few: 12,
+        carriers: vec![],
         ember: 10_000,
         perks: Perks::default(),
     })
@@ -178,7 +179,7 @@ fn powers_grow_with_their_rank_and_have_a_price() {
     assert!(Power::Lance.strength(2) > Power::Lance.strength(1) && Power::Surge.strength(2) > Power::Surge.strength(1));
     assert_eq!((Power::Stasis.strength(1), Power::Aegis.strength(1)), (0.0, 0.0));
     let prices: Vec<Option<u32>> = (0..=POWER_RANKS).map(Power::price).collect();
-    assert_eq!(prices, [Some(150), Some(150), Some(300), Some(500), None]);
+    assert_eq!(prices, [Some(5), Some(5), Some(10), Some(20), None]);
 }
 
 #[test]
@@ -231,7 +232,7 @@ fn the_strongest_are_worth_the_most_research() {
     assert!(perks.range() > 1.0 && perks.hold() > 1.0 && perks.ember() > 1.0);
     assert_eq!((perks.ember_at_start(), perks.integrity()), (75, 5));
     assert_eq!((perks.price_of(100), plain.price_of(100)), (90, 100));
-    assert_eq!((plain.spent(), perks.spent()), (0, 15 * RESEARCH.len() as u32));
+    assert_eq!((plain.spent(0), perks.spent(0)), (0, 15));
     assert_eq!((plain.price(0), Perks { ranks: [2; 10], ..plain.clone() }.price(0), perks.price(0)), (Some(1), Some(3), None));
     let sim = Sim::new(setup(0, perks));
     assert_eq!((sim.integrity, sim.ember), (INTEGRITY + 5, LEVELS[0].ember + 75));
@@ -303,6 +304,7 @@ fn a_map_without_a_way_is_refused() {
         bosses: 1.0,
         rise: (0, 1.0),
         few: 12,
+        carriers: vec![],
         ember: 0,
         perks: Perks::default(),
     });

@@ -10,7 +10,8 @@
 //! that tower had done it, or `kill lance`, `until COL ROW` waits until one is at a hex, `weak` leaves none of them any
 //! health, `strike COL ROW N` the lance's fireball in its Nth shape, `look COL ROW FAR DOWN` looks at a hex
 //! from close by (so many degrees down, or as usual), `skip N` lets N seconds of the game go by at once, `fired` waits until a tower fires
-//! `room N` opens the workshop in one of its three rooms,
+//! `room N` opens the workshop in one of its three rooms, `cores N` gives N cores of each creature, `shiny KIND` makes one
+//! of that kind (its name) shimmer, the nearest to where one looks or the first, or sends one if there is none,
 //! and `bursts` for a blast, `nearly N` until one has only N seconds left to its next shot, `hold N` lets nobody move for so long,
 //! `fps` prints how fast it runs, and with `GAME3_FAST` how long the graphics chip needs for each step.
 //! `GAME3_SIZE=1280x2856` gives the window that size.
@@ -22,6 +23,7 @@ use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::window::{PrimaryWindow, WindowEvent};
 use game3_sim::bot::Bot;
+use game3_sim::cores::SUBJECTS;
 use game3_sim::hex::{Hex, Pos};
 use game3_sim::kinds::{ENEMIES, Enemy, HARMS, Harm, Tower, choice};
 use game3_sim::perks::THIRD;
@@ -155,6 +157,28 @@ fn play(
         "cinders" => {
             progress.cinders = number(1) as u32;
             nav.dirty = true;
+        }
+        "cores" => {
+            progress.cores.found = [number(1) as u32; SUBJECTS.len()];
+            nav.dirty = true;
+        }
+        "shiny" => {
+            if let Some(mut b) = battle
+                && let Some(kind) = ENEMIES.into_iter().find(|e| e.spec().id == words[1])
+            {
+                let near = near.map(|n| on_map(n.0));
+                let far = |c: &Creature| near.map_or(c.left, |n| c.at.distance(n));
+                let all = b.sim.creatures.iter_mut().filter(|c| c.kind == kind && c.alpha == 1.0 && !c.core);
+                if let Some(c) = all.min_by(|a, b| far(a).total_cmp(&far(b))) {
+                    c.carry();
+                    b.sim.events.push(Event::Shines(kind));
+                } else {
+                    let group = Group { enemy: kind, count: 1, gap: 1.0, start: 0.0, entrance: 0, alpha: 1.0, breed: Breed::Leader };
+                    b.sim.setup.waves = vec![Wave(vec![group])];
+                    b.sim.setup.carriers = vec![(0, kind)];
+                    b.sim.call_wave();
+                }
+            }
         }
         "skip" => {
             // so many seconds of the game go by at once

@@ -25,7 +25,8 @@ heal, burst, burrow or get up again.
   second builds it. Or slide onto it and let go, all in one move. Towers bloom the same way to be
   upgraded, aimed or sold.
 - **Six towers a mission,** chosen from those you have, and four powers for when they aren't enough.
-  Stars buy research that lasts, cinders buy mastery of your towers.
+  Cinders buy mastery of your towers, stars make powers stronger, and the cores of creatures that
+  shimmer buy research into their kind. All of it lasts.
 - **No hurry.** One star for holding out, one for a reactor that lost nothing, and one for doing that
   with few towers. No clock, and nothing to be had for haste.
 - **A story,** told in short talks before some of the levels, and an archive to read more.
@@ -51,6 +52,7 @@ cargo test --release                                             # also proves t
 cargo run --release -p game3-sim --example balance               # how hard each level is, and for whom
 cargo run --release -p game3-sim --example play 7 game=my.txt    # play a level in words, for people and agents
 cargo run --release -p game3-sim --example arena towers          # how much each tower holds for its price
+cargo run --release -p game3-sim --example income                # what there is to earn, and what all costs
 GAME3_SCRIPT="wait 3; shot menu.png; quit" cargo run --release   # pictures without a hand, see script.rs
 ```
 

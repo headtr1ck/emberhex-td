@@ -19,6 +19,7 @@ pub const BAD: Color = Color::srgb(1.0, 0.32, 0.30);
 pub const GOOD: Color = Color::srgb(0.45, 0.95, 0.58);
 pub const GOLD: Color = Color::srgb(1.0, 0.82, 0.36);
 pub const CINDER: Color = Color::srgb(0.86, 0.66, 1.0);
+pub const CORE: Color = Color::srgb(1.0, 0.72, 0.82);
 
 /// The interface is laid out for a screen this wide, and scaled to the real one.
 pub const WIDTH: f32 = 412.0;
@@ -60,6 +61,7 @@ pub enum Act {
     Start,
     Endless,
     Buy(usize),
+    /// All that was bought in this room is given back.
     Refund,
     Bench(Bench),
     /// What is to lie on the bench, by its place among all.
@@ -123,6 +125,28 @@ fn letters(text: String, size: f32, colour: Color, font: Handle<Font>) -> impl B
 
 pub fn picture(image: Handle<Image>, size: f32, colour: Color) -> impl Bundle {
     (ImageNode::new(image).with_color(colour), Node { width: px(size), height: px(size), flex_shrink: 0.0, ..default() }, Pickable::IGNORE)
+}
+
+/// Something to pay with: its picture, and the colour of its numbers.
+pub struct Coin {
+    icon: String,
+    tint: Color,
+    pub ink: Color,
+}
+
+impl Coin {
+    pub fn star() -> Self {
+        Self { icon: "star".into(), tint: GOLD, ink: GOLD }
+    }
+    pub fn cinder() -> Self {
+        Self { icon: "cinder".into(), tint: CINDER, ink: CINDER }
+    }
+    pub fn core(of: Enemy) -> Self {
+        Self { icon: format!("core_{}", of.spec().id), tint: Color::WHITE, ink: CORE }
+    }
+    pub fn picture(&self, art: &Art, size: f32, can: bool) -> impl Bundle + use<> {
+        art.picture(&self.icon, size, if can { self.tint } else { self.tint.with_alpha(0.35) })
+    }
 }
 
 /// Cut on two corners, like a plate of armour.

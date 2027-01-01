@@ -1,6 +1,8 @@
+use bevy::prelude::*;
+use game3_sim::cores::{ALL, Cores, SUBJECTS};
 use game3_sim::kinds::{TOWERS, Tower};
-use game3_sim::levels::unlocked;
-use game3_sim::perks::{MASTERY, MASTERY_PRICE, RANKS, RESEARCH};
+use game3_sim::levels::{LEVELS, unlocked};
+use game3_sim::perks::{MASTERY, MASTERY_PRICE, RANKS};
 use game3_sim::powers::{POWER_RANKS, POWERS, Power};
 
 use super::game::*;
@@ -15,30 +17,65 @@ fn at_bench(progress: &Progress, bench: Bench) -> Game {
     g
 }
 
+/// So many cores of each creature, and all levels won that it takes to have met them.
+fn collector(cores: u32) -> Progress {
+    Progress { cores: Cores { found: [cores; 10], ..default() }, ..veteran(LEVELS.len()) }
+}
+
 #[test]
-fn research_gets_dearer_and_can_be_taken_back() {
-    let mut g = at_bench(&veteran(4), Bench::Research);
-    // twelve stars: one, two, three and four of them, and then five are too many
+fn research_takes_the_cores_of_its_own_creature_and_can_be_taken_back() {
+    let mut progress = collector(0);
+    progress.cores.found[1] = 11;
+    progress.cores.found[9] = 2;
+    let mut g = at_bench(&progress, Bench::Research);
+    // eleven cores: one, two, three and four of them, and then five are too many
     g.tap(Act::Choose(1));
     (0..5).for_each(|_| g.tap(Act::Buy(1)));
-    assert_eq!(g.saved().perks.ranks[1], 4);
-    assert!(g.words().contains("10 stars"), "{}", g.words());
-    g.tap(Act::Choose(RESEARCH.len() - 1));
-    g.tap(Act::Buy(RESEARCH.len() - 1));
-    assert_eq!(g.saved().perks.ranks[RESEARCH.len() - 1], 1);
+    assert_eq!((g.saved().perks.ranks[1], g.saved().free_cores(1)), (4, 1));
+    assert!(g.words().contains("10 cores"), "{}", g.words());
+    g.tap(Act::Choose(9));
+    g.tap(Act::Buy(9));
+    assert_eq!((g.saved().perks.ranks[9], g.saved().free_cores(9)), (1, 1));
+    g.tap(Act::Choose(0));
+    g.tap(Act::Buy(0));
+    assert_eq!(g.saved().perks.ranks[0], 0, "those of others don't help");
     g.tap(Act::Refund);
-    assert_eq!(g.saved().perks.spent(), 0);
-    assert_eq!(g.saved().free_stars(), 12);
+    assert_eq!(g.saved().perks.ranks, [0; 10]);
+    assert_eq!((g.saved().free_cores(1), g.saved().free_cores(9)), (11, 2));
 }
 
 #[test]
 fn research_has_an_end() {
-    let mut progress = veteran(10);
+    let mut progress = collector(ALL);
     progress.perks.ranks[0] = RANKS;
     let mut g = at_bench(&progress, Bench::Research);
     assert!(g.words().contains(&format!("{RANKS}/{RANKS}")), "{}", g.words());
     assert!(g.words().contains("As good as it gets"), "{}", g.words());
     assert!(g.place(Act::Buy(0)).is_none());
+}
+
+#[test]
+fn a_creature_not_met_yet_cannot_be_touched() {
+    let progress = veteran(4);
+    let mut g = at_bench(&progress, Bench::Research);
+    let met: Vec<bool> = SUBJECTS.iter().map(|e| progress.met(*e)).collect();
+    assert!(met.contains(&true) && met.contains(&false));
+    for (i, met) in met.into_iter().enumerate() {
+        assert_eq!(g.place(Act::Choose(i)).is_some(), met, "{:?}", SUBJECTS[i]);
+    }
+}
+
+#[test]
+fn each_room_shows_only_what_counts_there() {
+    let mut progress = Progress { cinders: 7321, ..collector(0) };
+    progress.cores.found[0] = 17;
+    let mut g = at_bench(&progress, Bench::Towers);
+    let counts = |g: &mut Game| ["7321", "210", "17"].map(|n| g.words().split_whitespace().any(|w| w == n));
+    assert_eq!(counts(&mut g), [true, false, false], "{}", g.words());
+    g.tap(Act::Bench(Bench::Research));
+    assert_eq!(counts(&mut g), [false, false, true], "{}", g.words());
+    g.tap(Act::Bench(Bench::Powers));
+    assert_eq!(counts(&mut g), [false, true, false], "{}", g.words());
 }
 
 #[test]
@@ -88,19 +125,25 @@ fn a_tower_not_found_yet_cannot_be_touched() {
 }
 
 #[test]
-fn powers_are_raised_with_cinders() {
-    let mut g = at_bench(&Progress { cinders: 1000, ..veteran(8) }, Bench::Powers);
+fn powers_are_raised_with_stars_and_can_be_taken_back() {
+    // thirteen levels: thirty-nine stars
+    let mut g = at_bench(&veteran(13), Bench::Powers);
     g.tap(Act::Choose(Power::Surge as usize));
     assert!(g.words().contains("Win level 14"), "{}", g.words());
     assert!(g.place(Act::Raise(Power::Surge)).is_none());
     g.tap(Act::Choose(Power::Lance as usize));
     (1..POWER_RANKS).for_each(|_| g.tap(Act::Raise(Power::Lance)));
     assert_eq!(g.saved().perks.power(Power::Lance), POWER_RANKS - 1, "the first rank comes with it");
-    assert_eq!(g.saved().cinders, 50);
+    assert_eq!((g.saved().free_stars(), g.saved().cinders), (4, 10_000));
     assert!(g.words().contains("As good as it gets"), "{}", g.words());
     g.tap(Act::Choose(Power::Stasis as usize));
     g.tap(Act::Raise(Power::Stasis));
-    assert_eq!(g.saved().perks.power(Power::Stasis), 0, "fifty are too few");
+    assert_eq!(g.saved().perks.power(Power::Stasis), 0, "four are too few");
+    assert!(g.words().contains("35 stars"), "{}", g.words());
+    g.tap(Act::Refund);
+    assert_eq!((g.saved().perks.powers, g.saved().free_stars()), ([0; 4], 39));
+    g.tap(Act::Raise(Power::Stasis));
+    assert_eq!(g.saved().perks.power(Power::Stasis), 1);
 }
 
 #[test]
@@ -116,10 +159,14 @@ fn each_power_has_a_face_of_its_own() {
 fn it_is_known_whether_something_can_be_bought() {
     let nothing = Progress { cinders: 0, ..Default::default() };
     assert!(!nothing.can_buy());
-    assert!(Progress { stars: vec![1], ..nothing.clone() }.can_buy(), "a star buys research");
+    assert!(!Progress { stars: vec![3], ..nothing.clone() }.can_buy(), "stars are for powers, and there are none yet");
+    assert!(Progress { stars: vec![3; 4], ..nothing.clone() }.can_buy(), "the lance is there");
     assert!(Progress { cinders: MASTERY_PRICE[0], ..nothing.clone() }.can_buy(), "cinders buy mastery");
-    let mut all = Progress { cinders: 100_000, ..veteran(30) };
-    all.perks.ranks = [5; 10];
+    let cores = |which: usize| Cores { found: std::array::from_fn(|i| u32::from(i == which)), ..default() };
+    assert!(Progress { cores: cores(0), ..nothing.clone() }.can_buy(), "a core buys research");
+    assert!(!Progress { cores: cores(9), ..nothing.clone() }.can_buy(), "nobody has met a burrower");
+    let mut all = Progress { cinders: 100_000, ..collector(ALL) };
+    all.perks.ranks = [RANKS; 10];
     all.perks.mastery = [MASTERY; 13];
     assert!(all.can_buy(), "powers are left");
     all.perks.powers = [POWER_RANKS - 1; 4];

@@ -2,6 +2,7 @@
 
 use bevy::mesh::morph::MorphWeights;
 use bevy::prelude::*;
+use game3_sim::cores::SUBJECTS;
 use game3_sim::kinds::{ENEMIES, TOWERS, Tower};
 use game3_sim::levels::{LEVELS, unlocked};
 use game3_sim::perks::{MASTERY, RANKS, RESEARCH};
@@ -131,8 +132,9 @@ fn everybody_has_words_for_everything() {
     assert!(talk::not_yet(Power::Aegis).contains("21"));
     assert_eq!(talk::newest_power(POWERS[1].spec().after), Some(POWERS[1]));
     let everything = veteran(LEVELS.len());
-    let on: std::collections::HashSet<_> = (0..RESEARCH.len()).map(|i| talk::specimen(i, &everything)).collect();
+    let on: std::collections::HashSet<_> = SUBJECTS.into_iter().collect();
     assert_eq!(on.len(), RESEARCH.len(), "another one for each subject");
+    assert!(SUBJECTS.iter().enumerate().all(|(i, e)| Bench::Research.shows(i, &everything) == Some(Thing::Dead(*e))));
     assert!(ENEMIES.iter().all(|e| everything.met(*e)));
 }
 

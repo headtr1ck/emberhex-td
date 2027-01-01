@@ -1305,7 +1305,8 @@ fn events(
                 b.boss = Some((kind, alpha, 3.2));
                 play("boss");
             }
-            Event::WaveCleared { .. } | Event::Won => {}
+            // (cores: see `cores.rs`)
+            Event::Shines(_) | Event::Core { .. } | Event::WaveCleared { .. } | Event::Won => {}
             Event::Lost => {
                 let at = world(b.sim.setup.map.reactor.centre(), 0.3);
                 fx.explosion(at, 2.2, CYAN);

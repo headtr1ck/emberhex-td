@@ -92,6 +92,7 @@ fn field(map: usize, wave: Vec<Group>) -> Sim {
         map: maps::load(map),
         waves: vec![Wave(wave)],
         few: 12,
+        carriers: vec![],
         ember: 100_000,
         each: vec![],
         rise: (0, 1.0),

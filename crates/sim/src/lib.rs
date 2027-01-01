@@ -4,6 +4,7 @@
 //! that waves and balance can be tested without a screen.
 
 pub mod bot;
+pub mod cores;
 pub mod hex;
 pub mod kinds;
 pub mod levels;

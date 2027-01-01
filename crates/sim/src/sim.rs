@@ -1,5 +1,6 @@
 //! A mission being played.
 
+use crate::cores::TOUGH;
 use crate::hex::{Hex, Pos};
 use crate::kinds::{Body, Ending, Enemy, EnemySpec, Harm, LAST, Reach, Stats, TOP, Tower, ending, path};
 use crate::map::{Cell, Field, Map, bend};
@@ -164,6 +165,8 @@ pub struct Setup {
     pub few: usize,
     pub ember: u32,
     pub perks: Perks,
+    /// Who has a core: in which wave (from 0), and of which kind. See `cores.rs`.
+    pub carriers: Vec<(usize, Enemy)>,
 }
 
 impl Setup {
@@ -284,6 +287,14 @@ pub enum Event {
         at: Pos,
         radius: f32,
     },
+    /// One has come that has a core in it, and is no boss.
+    Shines(Enemy),
+    /// Somebody died who had a core.
+    Core {
+        id: u32,
+        enemy: Enemy,
+        at: Pos,
+    },
     /// One arrives; or is it an alpha of an ordinary kind?
     Boss(Enemy, Option<Breed>),
     /// A power was used; for the lance this comes when it is called, and `Struck` when it hits.
@@ -361,6 +372,8 @@ pub struct Creature {
     /// How many times the health of its kind it has.
     pub alpha: f32,
     pub breed: Breed,
+    /// It has a core in it.
+    pub core: bool,
     /// How fast it is just now, in hexes a second.
     pub pace: f32,
     pub slow: f32,
@@ -419,6 +432,18 @@ impl Creature {
     /// A boss by its kind, or the alpha of an ordinary one.
     pub fn boss(&self) -> bool {
         self.spec().boss || self.alpha > 1.0
+    }
+    /// It gets a core. If that makes it a shiny, it takes more to bring it down.
+    pub fn carry(&mut self) {
+        self.core = true;
+        if self.shiny() {
+            self.most *= TOUGH;
+            self.health *= TOUGH;
+        }
+    }
+    /// It has a core and shows it.
+    pub fn shiny(&self) -> bool {
+        self.core && !self.boss()
     }
     /// How often it has broken, or let go of its young, already.
     pub fn broken(&self) -> u8 {
@@ -867,6 +892,7 @@ struct Coming {
     wave: usize,
     alpha: f32,
     breed: Breed,
+    core: bool,
 }
 
 #[derive(Clone)]
@@ -1196,7 +1222,14 @@ impl Sim {
 
     fn start_wave(&mut self) {
         let wave = self.wave;
-        for g in &self.setup.waves[wave].0 {
+        let groups = &self.setup.waves[wave].0;
+        // whoever has a core walks in the middle of the largest group of its kind
+        let largest = |kind: Enemy| {
+            let own = groups.iter().enumerate().filter(|(_, g)| g.enemy == kind && g.alpha == 1.0);
+            own.max_by_key(|(_, g)| g.count).map(|(i, g)| (i, g.count / 2))
+        };
+        let cores: Vec<_> = self.setup.carriers.iter().filter(|c| c.0 == wave).filter_map(|c| largest(c.1)).collect();
+        for (i, g) in groups.iter().enumerate() {
             for n in 0..g.count {
                 self.coming.push(Coming {
                     time: g.start + g.gap * n as f32,
@@ -1205,6 +1238,7 @@ impl Sim {
                     wave,
                     alpha: g.alpha,
                     breed: g.breed,
+                    core: cores.contains(&(i, n)),
                 });
             }
         }
@@ -1308,12 +1342,12 @@ impl Sim {
         let mut now = vec![];
         self.coming.retain(|c| {
             if c.time <= 0.0 {
-                now.push((c.enemy, c.entrance, c.wave, (c.alpha, c.breed)));
+                now.push((c.enemy, c.entrance, c.wave, (c.alpha, c.breed), c.core));
             }
             c.time > 0.0
         });
-        for (enemy, entrance, wave, alpha) in now {
-            self.spawn(enemy, entrance, wave, alpha);
+        for (enemy, entrance, wave, alpha, core) in now {
+            self.spawn(enemy, entrance, wave, alpha, core);
         }
         // whoever has a hard time with one wave doesn't get the next one on top of it
         let quiet = || self.creatures.len() <= LEFT_OVER && !self.creatures.iter().any(Creature::boss);
@@ -1356,6 +1390,7 @@ impl Sim {
             wave: self.wave.saturating_sub(1),
             alpha: 1.0,
             breed: Breed::Leader,
+            core: false,
             pace: spec.speed,
             slow: 0.0,
             slow_time: 0.0,
@@ -1388,7 +1423,7 @@ impl Sim {
         }
     }
 
-    fn spawn(&mut self, kind: Enemy, entrance: usize, wave: usize, (alpha, breed): (f32, Breed)) {
+    fn spawn(&mut self, kind: Enemy, entrance: usize, wave: usize, (alpha, breed): (f32, Breed), core: bool) {
         let more = self.more(kind, wave);
         let mut c = self.new_creature(kind, more);
         let hex = self.setup.map.entrances[entrance % self.setup.map.entrances.len()];
@@ -1397,6 +1432,12 @@ impl Sim {
         if c.boss() {
             c.most *= alpha * self.setup.bosses * if alpha > 1.0 { breed.health() } else { 1.0 };
             c.health = c.most;
+        }
+        if core {
+            c.carry();
+        }
+        if c.shiny() {
+            self.events.push(Event::Shines(kind));
         }
         if alpha > 1.0 && breed == Breed::Plated {
             c.armour += PLATES * more.powf(0.4);
@@ -2321,6 +2362,9 @@ impl Sim {
                     cold: c.slow > 0.25 || c.brittle_time > 0.0,
                     way: c.way,
                 });
+                if c.core {
+                    self.events.push(Event::Core { id: c.id, enemy: c.kind, at: c.at });
+                }
                 if let Some(by) = c.keg.filter(|_| c.burn_time > 0.0) {
                     kegs.push((c.at, c.spec().flies, c.most, by));
                 }

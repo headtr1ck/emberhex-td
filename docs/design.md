@@ -182,16 +182,31 @@ time runs at a third of its pace meanwhile. The scripted player that sets the di
 them, so they are the reserve of a player in trouble.
 
 **Cinders** are what the reactor leaves of the ember. Every fight brings some for each wave held,
-lost and endless ones too, and twice as many when a level is won for the first time. In the workshop
+lost and endless ones too, and twice as many when a level is won for the first time. In the tech lab
 they buy *mastery* of a tower (five steps of +4% damage and +1% range; from the third step on it has a
-third final form) and further ranks of the powers. All of it comes to about 14,000 cinders.
+third final form). All of it comes to 10,400 cinders, and winning every level once brings 12,300.
 
-Stars buy research: ten small improvements in five steps each, which can be taken back and spent
-anew at any time. Every level can be won without any.
+**Stars** buy further ranks of the powers in the command cockpit, for 5, 10 and 20 each: 140 for all, of 210.
+
+**Cores** buy research in the bio lab: ten small improvements in five steps each, and each belongs to a creature and
+takes cores of that creature only, 1, 2, 3, 4 and 5, or 150 in all. A core is ember that has grown together into one
+piece in somebody alive. Now and then a *shiny* comes that has one in it: one of ten kinds, with twice the health of its
+kind, in a shell like mother-of-pearl. If it gets past the reactor, that core is missed, nothing else. Winning every
+level once brings about 65 cores, 4 to 9 of each kind; the rest is for those who play on, endless missions or levels
+again. What was spent on research and powers can be taken back at any time. Every level can be won without any of it.
+
+Who has a core is settled before a mission begins (`crates/sim/src/cores.rs`), from the level, what the player has
+found, and how many waves they held since each kind last had one; the rules only get to know it. A level has one mostly,
+two at most, and none in one of four. The longer a kind had none, the likelier it is its turn, and after 200 waves it
+surely is, as soon as it comes. One that got away stays due. A mission begun again is the same again, and after a core
+five waves have to be held before there is another, so nobody gains by starting over. The Burrower is a boss and no
+shiny: it has to grow for 70 waves before there is a core in it again, or the twenty levels it comes in would bring more
+than it is good for. The bots play without any cores, so levels are as hard as before. `income` plays the whole
+campaign for a thousand players and prints what there is to earn beside what all costs.
 
 The **workshop** is three rooms with somebody in each: Reyes' tech lab and Dr. Nwosu's bio lab on the ship, and the
 command cockpit of the station, where Tally is. What is chosen lies before them: the tower as it looks at the level that
-fits its mastery, one of the dead for each subject of research, a power as a picture of light. They say a word about
+fits its mastery, one of the dead for each subject of research (none that nobody has met), a power as a picture of light. They say a word about
 it, are glad when something works, tell what is new when one comes in, and more when touched (`talk.rs`; nothing is said
 before its time in the story). The talks between the levels show the same people from close by; the Hive and what lies
 below speak through Tally. How rooms and people are made: `docs/models.md`.

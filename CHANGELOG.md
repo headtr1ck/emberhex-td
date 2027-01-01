@@ -11,6 +11,9 @@ that of its release.
   choose turns on the bench, looks as good as you have made it, and Reyes has something to say about it. In the bio lab
   Dr. Nwosu has one of the dead on her table for each subject of research, and from the command cockpit, high
   over the canyons, Tally shows your powers as light. All of them tell what is new, and more when you touch them.
+- **Each room of the workshop has a currency of its own.** Cinders are for towers alone now, and there are fewer
+  of them, as they have less to pay for. Stars make your powers stronger, and can be taken back. Research takes the
+  cores of the creature it is about. (Research bought with stars before is undone once, and its stars are yours again.)
 - **You see who talks to you.** In the talks between the levels whoever speaks is there in person, in the
   room they are in, and their lips move.
 - **Railgun, laser, tesla coil and drones fire each in a way of their own.** The railgun loads its rails from back

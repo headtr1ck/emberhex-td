@@ -44,6 +44,7 @@ fn main() {
                                             bosses: 1.0,
                                             rise: (0, 1.0),
                                             few: 12,
+                                            carriers: vec![],
                                             ember: 100_000,
                                             perks: Perks::default(),
                                         });

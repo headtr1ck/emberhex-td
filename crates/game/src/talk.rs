@@ -1,5 +1,6 @@
 //! What is said in the rooms of the station: about what lies on the bench, about what is new, and about how things are.
 
+use game3_sim::cores::SUBJECTS;
 use game3_sim::kinds::{Enemy, Tower};
 use game3_sim::levels::{LEVELS, PER_SECTOR, reward};
 use game3_sim::perks::{MASTERY, RANKS, THIRD};
@@ -79,6 +80,7 @@ const MORE: [&[(usize, &str)]; 3] = [
     &[
         (0, "I have sorted the switches by how often you press them. The red one is last. Please leave it there."),
         (0, "The large thing in the window is a planet. It has eighty-one moons. This one has the drill in it."),
+        (2, "The ship only lends us what we have earned. I show her your stars. She is strict, but she can count."),
         (3, "I say good night to all four thousand of them. It takes eleven minutes. Nobody has complained."),
         (8, "When you win I ring a small bell. It is not loud. It is in a compartment without air."),
         (16, "Reyes calls it a mood. I call it a rounding error that has lasted for three weeks."),
@@ -98,7 +100,7 @@ pub fn greeting(bench: Bench, progress: &Progress) -> String {
     let news = match bench {
         Bench::Towers => newest_tower(won).map(|t| format!("New on the bench: the {}. {}", t.spec().name, about_tower(t))),
         Bench::Powers => newest_power(won).map(|p| format!("There is something new on the table. {}", about_power(p))),
-        Bench::Research => None,
+        Bench::Research => (progress.cores.found.iter().sum::<u32>() < 3).then(|| about_cores(won).into()),
     };
     news.unwrap_or_else(|| time(bench, won).into())
 }
@@ -119,7 +121,8 @@ fn time(bench: Bench, won: usize) -> &'static str {
 /// The nth thing somebody says when asked, over and over in a circle.
 pub fn remark(bench: Bench, progress: &Progress, n: usize) -> &'static str {
     let won = progress.won();
-    let known: Vec<&str> = MORE[bench as usize].iter().filter(|m| m.0 <= won).map(|m| m.1).chain([time(bench, won)]).collect();
+    let cores = (bench == Bench::Research).then(|| about_cores(won));
+    let known: Vec<&str> = MORE[bench as usize].iter().filter(|m| m.0 <= won).map(|m| m.1).chain([time(bench, won)]).chain(cores).collect();
     known[n % known.len()]
 }
 
@@ -155,21 +158,22 @@ pub fn mastered(rank: u8) -> &'static str {
     }
 }
 
-/// Whom Dr. Nwosu has on her table for each subject of research. (Whoever nobody has met yet can't lie there.)
-pub fn specimen(research: usize, progress: &Progress) -> Enemy {
-    let who = [
-        Enemy::Crawler,
-        Enemy::Shellback,
-        Enemy::Mender,
-        Enemy::Spore,
-        Enemy::Manta,
-        Enemy::Skitterer,
-        Enemy::Swarmling,
-        Enemy::Magmite,
-        Enemy::Brood,
-        Enemy::Burrower,
-    ][research];
-    if progress.met(who) { who } else { Enemy::Crawler }
+/// About a creature nobody has met yet.
+pub const UNMET: &str = "I have an empty drawer for that one, and a label without a name. Somebody will have to meet it first.";
+
+/// What a core is, as far as anybody knows by then.
+fn about_cores(won: usize) -> &'static str {
+    match won {
+        ..14 => {
+            "Now and then one of them shimmers. It has a core in it: ember that has grown together into one clear piece. Bring me those, and I can tell you how its kind is made."
+        }
+        14..18 => {
+            "The ones that shimmer have a core in them, and it hums, Keeper. It's the pattern I hear in all ember, only whole and very clear. With a few of each kind I begin to follow."
+        }
+        _ => {
+            "Those that shimmer carry a core: a whole life in one piece, and nothing of it lost. I don't burn these. I read them, and after that I know their kind a little better."
+        }
+    }
 }
 
 pub fn about_research(research: usize) -> &'static str {
@@ -196,7 +200,12 @@ pub fn studied(rank: u8) -> &'static str {
     }
 }
 
-pub const RETURNED: &str = "All of it back in the drawer, then. No harm done. In here, changing your mind is called method.";
+pub fn returned(bench: Bench) -> &'static str {
+    match bench {
+        Bench::Powers => "All stars are back in their places. You may change your mind as often as you like. I do it nine times a second.",
+        _ => "All of it back in the drawer, then. No harm done. In here, changing your mind is called method.",
+    }
+}
 
 pub fn about_power(p: Power) -> &'static str {
     match p {
@@ -220,11 +229,16 @@ pub fn raised(rank: u8) -> &'static str {
     }
 }
 
-pub const TOO_DEAR: [&str; 3] = [
-    "Can't be done with what's in the drawer, Keeper. Bring me more cinders.",
-    "I need more time for that, and time is what your stars buy me.",
-    "We do not have that many cinders. I have counted them again, in case it helped. It did not.",
-];
+pub fn too_dear(bench: Bench, which: usize) -> &'static str {
+    match bench {
+        Bench::Towers => "Can't be done with what's in the drawer, Keeper. Bring me more cinders.",
+        Bench::Research if SUBJECTS[which] == Enemy::Burrower => {
+            "For that I need its core, and it has to grow for a while before there is one in it. You will not overlook it."
+        }
+        Bench::Research => "I can't read what I don't have. Look out for one of them that shimmers, and mind that it doesn't get past you.",
+        Bench::Powers => "There are not enough stars for that. I have looked out of the window as well. Those do not count.",
+    }
+}
 
 impl Progress {
     /// Whether this creature came in any level that is open.
