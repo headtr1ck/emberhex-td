@@ -163,14 +163,20 @@ fn news(
 fn counter(commands: &mut Commands, art: &Art, core: Entity, kind: Enemy, count: u32, slot: usize) -> Entity {
     let node = Node {
         position_type: PositionType::Absolute,
-        top: px(DOWN + slot as f32 * (TALL + 6.0)),
         right: px(-WIDE),
         width: px(WIDE),
         height: px(TALL),
         padding: UiRect::horizontal(px(8)),
         ..row(6.0)
     };
-    let mut panel = commands.spawn((OnField, Counter(core), panel(node), GlobalZIndex(5), Pickable::IGNORE));
+    let mut panel = commands.spawn((
+        OnField,
+        Counter(core),
+        Below::Top(DOWN + slot as f32 * (TALL + 6.0)),
+        panel(node),
+        GlobalZIndex(5),
+        Pickable::IGNORE,
+    ));
     panel.with_children(|p| {
         p.spawn(art.portrait(kind.spec().id, 42.0, Color::WHITE));
         p.spawn((Jewel(core), Coin::core(kind).picture(art, 32.0, false)));
@@ -186,7 +192,7 @@ fn flies(
     mut commands: Commands,
     mut cores: Query<(Entity, &mut Core, &mut Transform)>,
     camera: Single<(&Camera, &GlobalTransform), With<Camera3d>>,
-    (window, scale): (Single<&Window>, Res<UiScale>),
+    (window, scale, notch): (Single<&Window>, Res<UiScale>, Res<Notch>),
     mut panels: Query<(&Counter, &mut Node, &mut BorderColor)>,
     mut jewels: Query<(&Jewel, &mut ImageNode, &mut UiTransform), Without<Number>>,
     mut numbers: Query<(&Number, &mut Text, &mut UiTransform)>,
@@ -208,7 +214,7 @@ fn flies(
         let hover = core.from + Vec3::Y * if core.kind.spec().flies { 0.5 } else { 1.0 };
         let far = eye.translation().distance(hover) * 0.6;
         let glass = |x: f32, y: f32| camera.viewport_to_world(eye, Vec2::new(x, y) * scale.0).ok().map(|ray| ray.get_point(far));
-        let (x, y) = (window.width() / scale.0 - LANDING, DOWN + core.slot as f32 * (TALL + 6.0) + TALL / 2.0);
+        let (x, y) = (window.width() / scale.0 - LANDING, notch.0 + DOWN + core.slot as f32 * (TALL + 6.0) + TALL / 2.0);
         let goal = glass(x, y).unwrap_or(hover);
         let small = glass(x + 32.0, y).map_or(0.3, |p| p.distance(goal));
 

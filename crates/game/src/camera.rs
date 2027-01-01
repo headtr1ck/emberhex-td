@@ -22,7 +22,7 @@ use crate::debug::Trial;
 use crate::effects::Effects;
 use crate::save::Progress;
 use crate::station::{self, Station};
-use crate::ui::NIGHT;
+use crate::ui::{NIGHT, Notch};
 
 const FOV: f32 = 26.0;
 pub const PITCH: f32 = 65.0;
@@ -175,12 +175,13 @@ fn mood(
 }
 
 /// The nearest place from which the whole field is seen between the bars, with every cave and the reactor.
-fn overview(size: Vec2, scale: f32, map: &Map, powers: bool) -> Transform {
+fn overview(size: Vec2, scale: f32, notch: f32, map: &Map, powers: bool) -> Transform {
     let look = Quat::from_rotation_x(-PITCH.to_radians());
     let (ahead, up) = (look * Vec3::NEG_Z, look * Vec3::Y);
     let tan = (FOV.to_radians() / 2.0).tan();
     let aspect = size.x / size.y;
-    let (high, low) = (1.0 - 2.0 * TOP * scale / size.y, -1.0 + 2.0 * (BOTTOM + if powers { POWERS } else { 0.0 }) * scale / size.y);
+    let (high, low) =
+        (1.0 - 2.0 * (TOP + notch) * scale / size.y, -1.0 + 2.0 * (BOTTOM + if powers { POWERS } else { 0.0 }) * scale / size.y);
     let (x, z) = (COLS as f32 / 2.0 + 0.22, (ROWS as f32 - 1.0) * 0.433 + 0.5);
     // caves lie outside of the field, and the reactor reaches out of it
     let caves: Vec<Vec3> = map.entrances.iter().map(|e| world(deep(map, *e), 0.0)).collect();
@@ -226,7 +227,7 @@ fn front(sim: &Sim) -> Option<Vec3> {
 fn place(
     battle: Option<Res<Battle>>,
     window: Single<&Window>,
-    scale: Res<UiScale>,
+    (scale, notch): (Res<UiScale>, Res<Notch>),
     camera: Single<(&mut Transform, &mut Projection, &mut Tonemapping), With<Camera3d>>,
     (station, sets, places): (Res<Station>, Query<&station::Set>, Query<&GlobalTransform, Without<Camera3d>>),
     mut fx: ResMut<Effects>,
@@ -267,7 +268,7 @@ fn place(
         let look = Quat::from_rotation_x(-near.2.to_radians());
         Transform::from_translation(near.0 - look * Vec3::NEG_Z * near.1).with_rotation(look)
     } else {
-        overview(size, scale.0, &b.sim.setup.map, progress.equipped().powers.iter().any(|p| *p > 0))
+        overview(size, scale.0, notch.0, &b.sim.setup.map, progress.equipped().powers.iter().any(|p| *p > 0))
     };
     if fx.shake > 0.0 && progress.settings.shake {
         let s = fx.shake * fx.shake * 0.22;

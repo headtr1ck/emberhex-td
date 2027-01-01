@@ -530,10 +530,10 @@ fn draw(
             width: percent(100),
             max_width: px(470),
             height: percent(100),
-            padding: UiRect { top: px(46), bottom: px(26), left: px(16), right: px(16) },
+            padding: UiRect { bottom: px(26), left: px(16), right: px(16), ..default() },
             ..column(12.0)
         };
-        root.spawn((page, Pickable::IGNORE)).with_children(|p| match nav.screen {
+        root.spawn((Below::Pad(46.0), page, Pickable::IGNORE)).with_children(|p| match nav.screen {
             Screen::Loading => loading(p, &art),
             Screen::Menu => menu(p, &art, &progress),
             Screen::Levels => levels(p, &art, &progress, &nav),

@@ -339,9 +339,17 @@ fn tries(mut commands: Commands, trial: Res<Trial>, camera: Single<Entity, With<
 struct Overlay;
 
 fn start(mut commands: Commands, art: Res<Art>) {
-    let node = Node { position_type: PositionType::Absolute, top: px(112), left: px(4), padding: UiRect::all(px(5)), ..default() };
+    let node = Node { position_type: PositionType::Absolute, left: px(4), padding: UiRect::all(px(5)), ..default() };
     commands
-        .spawn((Overlay, node, BackgroundColor(NIGHT.with_alpha(0.75)), GlobalZIndex(29), Visibility::Hidden, Pickable::IGNORE))
+        .spawn((
+            Overlay,
+            Below::Top(112.0),
+            node,
+            BackgroundColor(NIGHT.with_alpha(0.75)),
+            GlobalZIndex(29),
+            Visibility::Hidden,
+            Pickable::IGNORE,
+        ))
         .with_child(art.text("", SMALL, INK));
 }
 

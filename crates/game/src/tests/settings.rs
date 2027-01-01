@@ -169,3 +169,15 @@ fn from_the_advanced_page_one_gets_back_to_the_fight() {
     g.key(KeyCode::Escape);
     assert_eq!(g.screen(), Screen::Battle);
 }
+
+#[test]
+fn nothing_hides_behind_the_hole_of_the_camera() {
+    set("GAME3_NOTCH", "90");
+    let mut g = Game::with(&Progress { stars: vec![3; 6], ..Default::default() });
+    let down = 90.0;
+    g.tap(Act::Go(Screen::Settings));
+    assert!(g.place(Act::Go(Screen::Menu)).unwrap().y > down, "{:?}", g.place(Act::Go(Screen::Menu)));
+    at_level(&mut g, 2, &[Tower::Pulse]);
+    g.frame();
+    assert!(g.place(Act::Pause).unwrap().y - 20.0 > down, "{:?}", g.place(Act::Pause));
+}

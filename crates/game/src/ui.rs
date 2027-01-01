@@ -239,6 +239,52 @@ fn scale(window: Single<&Window>, mut scale: ResMut<UiScale>) {
     }
 }
 
+/// How much lower than usual everything at the top is, so that the hole of the camera covers none of it.
+#[derive(Resource, Default)]
+pub struct Notch(pub f32);
+
+/// What is at the top of the screen, so far from its edge: by its own place, or by the space it leaves.
+#[derive(Component, Clone, Copy)]
+pub enum Below {
+    Top(f32),
+    Pad(f32),
+}
+
+/// The highest of it begins here, and so far below the hole.
+const HIGHEST: f32 = 44.0;
+const CLEAR: f32 = 5.0;
+
+/// How far the hole of the camera reaches down, in pixels of the screen.
+fn hole() -> Option<f32> {
+    #[cfg(target_os = "android")]
+    {
+        use bevy::android::android_activity::InsetType;
+        let hole = bevy::android::ANDROID_APP.get()?.window_insets(InsetType::DisplayCutout)?;
+        Some(hole.top as f32)
+    }
+    #[cfg(not(target_os = "android"))]
+    std::env::var("GAME3_NOTCH").ok()?.parse().ok()
+}
+
+fn notch(window: Single<&Window>, scale: Res<UiScale>, mut notch: ResMut<Notch>) {
+    let down = hole().unwrap_or(0.0) / window.scale_factor() / scale.0;
+    let want = if down > 0.0 { (down + CLEAR - HIGHEST).max(0.0) } else { 0.0 };
+    if (notch.0 - want).abs() > 0.1 {
+        notch.0 = want;
+    }
+}
+
+fn hang(notch: Res<Notch>, mut all: Query<(Ref<Below>, &mut Node)>) {
+    for (below, mut node) in &mut all {
+        if notch.is_changed() || below.is_added() {
+            match *below {
+                Below::Top(at) => node.top = px(at + notch.0),
+                Below::Pad(at) => node.padding.top = px(at + notch.0),
+            }
+        }
+    }
+}
+
 /// What is touched lights up until the finger is gone.
 fn down(press: On<PointerPress>, mut moved: ResMut<Moved>, mut buttons: Query<(&Back, &mut BackgroundColor)>) {
     if press.entity == press.original_event_target() {
@@ -302,7 +348,9 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Acts>()
         .init_resource::<Moved>()
         .add_systems(PreStartup, start)
-        .add_systems(PreUpdate, scale)
+        .init_resource::<Notch>()
+        .add_systems(PreUpdate, (scale, notch).chain())
+        .add_systems(PostUpdate, hang.before(bevy::ui::UiSystems::Layout))
         .add_systems(Update, up)
         .add_observer(down)
         .add_observer(click)

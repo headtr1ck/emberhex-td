@@ -64,52 +64,51 @@ pub fn spawn(commands: &mut Commands, art: &Art, powers: &[u8; 4]) {
         ..default()
     };
     commands.spawn((Hud, whole, Pickable::IGNORE)).with_children(|hud| {
-        hud.spawn((Node { padding: UiRect { top: px(44), left: px(10), right: px(10), bottom: px(0) }, ..column(6.0) }, Pickable::IGNORE))
-            .with_children(|top| {
-                top.spawn((Node { justify_content: JustifyContent::SpaceBetween, ..row(6.0) }, Pickable::IGNORE)).with_children(|bar| {
-                    let chip = |bar: &mut ChildSpawnerCommands, icon: &str, colour: Color, what: Shows, name: &str, wide: f32| {
-                        let node = Node { height: px(46), width: px(wide), padding: UiRect::horizontal(px(10)), ..row(7.0) };
-                        bar.spawn((panel(node), Blocks)).with_children(|c| {
-                            c.spawn(art.picture(icon, 20.0, colour));
-                            c.spawn((column(-3.0), Pickable::IGNORE)).with_children(|c| {
-                                c.spawn((what, art.strong("", 19.0, INK)));
-                                let label = art.text(name, 11.0, DIM);
-                                match what {
-                                    Shows::Wave => c.spawn((Shows::Few, label)),
-                                    Shows::Integrity => c.spawn((Shows::Whole, label)),
-                                    _ => c.spawn(label),
-                                };
-                            });
+        hud.spawn((Below::Pad(44.0), Node { padding: UiRect::horizontal(px(10)), ..column(6.0) }, Pickable::IGNORE)).with_children(|top| {
+            top.spawn((Node { justify_content: JustifyContent::SpaceBetween, ..row(6.0) }, Pickable::IGNORE)).with_children(|bar| {
+                let chip = |bar: &mut ChildSpawnerCommands, icon: &str, colour: Color, what: Shows, name: &str, wide: f32| {
+                    let node = Node { height: px(46), width: px(wide), padding: UiRect::horizontal(px(10)), ..row(7.0) };
+                    bar.spawn((panel(node), Blocks)).with_children(|c| {
+                        c.spawn(art.picture(icon, 20.0, colour));
+                        c.spawn((column(-3.0), Pickable::IGNORE)).with_children(|c| {
+                            c.spawn((what, art.strong("", 19.0, INK)));
+                            let label = art.text(name, 11.0, DIM);
+                            match what {
+                                Shows::Wave => c.spawn((Shows::Few, label)),
+                                Shows::Integrity => c.spawn((Shows::Whole, label)),
+                                _ => c.spawn(label),
+                            };
                         });
-                    };
-                    chip(bar, "ember", THEIRS, Shows::Ember, "ember", 104.0);
-                    chip(bar, "wave", DIM, Shows::Wave, "wave", 102.0);
-                    chip(bar, "shield", OURS, Shows::Integrity, "reactor", 90.0);
-                    bar.spawn(button(Act::Pause, Kind::Plain, middle(Node { width: px(52), height: px(46), ..default() }))).with_children(
-                        |b| {
-                            b.spawn(art.picture("pause", 22.0, INK));
-                        },
-                    );
-                });
-                // what comes next, and beside it what there is to say (below it are the caves)
-                top.spawn((row(8.0), Pickable::IGNORE)).with_children(|line| {
-                    line.spawn((Coming(None), Node { height: px(34), flex_shrink: 0.0, ..row(6.0) }, Pickable::IGNORE));
-                    line.spawn((
-                        Node { flex_grow: 1.0, flex_shrink: 1.0, justify_content: JustifyContent::Center, ..default() },
-                        Pickable::IGNORE,
-                    ))
-                    .with_children(|m| {
-                        m.spawn((
-                            Shows::Message,
-                            art.strong("", 15.0, INK),
-                            BackgroundColor(Color::srgba(0.03, 0.02, 0.06, 0.72)),
-                            TextLayout::justify(Justify::Center),
-                            Node { max_width: px(270), ..default() },
-                        ));
                     });
-                });
-                top.spawn((Info { top: true, shown: None }, Node::default(), Pickable::IGNORE));
+                };
+                chip(bar, "ember", THEIRS, Shows::Ember, "ember", 104.0);
+                chip(bar, "wave", DIM, Shows::Wave, "wave", 102.0);
+                chip(bar, "shield", OURS, Shows::Integrity, "reactor", 90.0);
+                bar.spawn(button(Act::Pause, Kind::Plain, middle(Node { width: px(52), height: px(46), ..default() }))).with_children(
+                    |b| {
+                        b.spawn(art.picture("pause", 22.0, INK));
+                    },
+                );
             });
+            // what comes next, and beside it what there is to say (below it are the caves)
+            top.spawn((row(8.0), Pickable::IGNORE)).with_children(|line| {
+                line.spawn((Coming(None), Node { height: px(34), flex_shrink: 0.0, ..row(6.0) }, Pickable::IGNORE));
+                line.spawn((
+                    Node { flex_grow: 1.0, flex_shrink: 1.0, justify_content: JustifyContent::Center, ..default() },
+                    Pickable::IGNORE,
+                ))
+                .with_children(|m| {
+                    m.spawn((
+                        Shows::Message,
+                        art.strong("", 15.0, INK),
+                        BackgroundColor(Color::srgba(0.03, 0.02, 0.06, 0.72)),
+                        TextLayout::justify(Justify::Center),
+                        Node { max_width: px(270), ..default() },
+                    ));
+                });
+            });
+            top.spawn((Info { top: true, shown: None }, Node::default(), Pickable::IGNORE));
+        });
         // a boss announces itself across the middle
         let band = Node {
             position_type: PositionType::Absolute,
