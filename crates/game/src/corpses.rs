@@ -1400,7 +1400,7 @@ impl Worn {
             Self::Red => Skin { of: of(0.30, 0.06, 0.02), glow: Vec3::new(1.25, 0.24, 0.025), ..plain },
             Self::Slag => Skin { of: of(0.075, 0.066, 0.064), glow: Vec3::new(0.012, 0.004, 0.001), shine: 0.30, ..plain },
             Self::Shade => Skin { of: of(0.003, 0.003, 0.004), ..plain },
-            Self::Ice => Skin { of: of(0.50, 0.85, 1.0), glow: Vec3::new(0.05, 0.16, 0.24), shine: 0.12, ..plain },
+            Self::Ice => Skin { of: of(0.34, 0.64, 0.86), glow: Vec3::new(0.05, 0.16, 0.24), shine: 0.12, ..plain },
             Self::Rime => Skin { of: of(0.10, 0.24, 0.33), glow: Vec3::new(0.004, 0.014, 0.022), shine: 0.10, ..plain },
         }
     }
