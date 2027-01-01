@@ -5,6 +5,8 @@ that of its release.
 
 ## Unreleased
 
+## 0.3.0 - 2027-01-01
+
 ### New
 
 - **The workshop is a place now, with people in it.** In the tech lab Reyes, the ship's engineer, works on the tower
@@ -17,7 +19,7 @@ that of its release.
 - **Each room of the workshop has a currency of its own.** Cinders are for towers alone. Stars make your powers stronger
   and can be taken back. Research takes cores of the creature it is about; one playthrough brings nearly half of them,
   endless missions and levels played again the rest. (Research bought with stars before is undone once, and its stars
-  are yours again.)
+  are yours again. Powers keep their steps if your stars are enough for them, and start anew if not.)
 - **You see who talks to you.** In the talks between the levels Captain Varga, Reyes, Dr. Nwosu and Tally are there in
   person, and their lips move. Tally has a face at last: an abacus of light.
 - **Every tower fires in its own way**, and so does every path and every ending. The laser starts ruby and turns
