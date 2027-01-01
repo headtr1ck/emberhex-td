@@ -811,7 +811,7 @@ impl Tower {
             TowerSpec {
                 id: "relay",
                 name: "Relay",
-                about: "Doesn't fight. Makes the towers on the six hexes around it better, a second relay half as much.",
+                about: "Makes the towers on the six hexes around it better. A second relay adds half.",
                 cost: 100,
                 harm: Harm::Energy,
                 reach: Reach::Both,

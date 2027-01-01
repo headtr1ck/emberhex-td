@@ -5,6 +5,8 @@ that of its release.
 
 ## Unreleased
 
+## 0.3.1 - 2027-01-01
+
 ### Changed
 
 - **From level 6 on it takes strategy to lose nothing.** All levels are tuned anew, with many thousands of simulated

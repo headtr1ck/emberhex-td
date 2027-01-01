@@ -243,6 +243,11 @@ It is measured, not guessed:
 - `margins` prints that for every level, and how much each tower adds to a team over the whole campaign.
   `arena mixed` does the same for every path and ending: how much more a mixed defence holds of real waves when 1500
   ember are spent on it. In both no tower should stand out.
+- As of 1 January 2027, levels 6 to 70, with 48 teams a level that they weren't tuned with: random teams in good places
+  lose nothing in 16 of 100 games in canyons and 25 on open ground, and win 72 and 71; in bad places that is 7 and 4,
+  and 48 and 32. Who builds anything anywhere never wins. Before, most random teams lost nothing in most levels. With
+  one of the 13 towers in a team the waves may be 0.91 (tesla) to 1.13 times (relay, before 1.52) as strong as with
+  the mean tower.
 - `mazes` lets the scripted player plan a maze on open ground. The ways get twice as long and more, but hardly ever it
   holds more than with the next best tower in the next best place: the walls are missing elsewhere. So there is no
   trick that makes open ground easy.
