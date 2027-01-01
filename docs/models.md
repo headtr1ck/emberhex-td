@@ -199,6 +199,10 @@ fetches what it needs into `target/scratch/mh`, writes `assets/models/nwosu.glb`
 `target/scratch` (`look_nwosu.png`, `moves_nwosu.png`). With `-- draft` it is quicker, coarser, and stays in
 `target/scratch`; with `-- moves` only the animations are made anew. Cloth that has fallen once is kept there too.
 
+`fit.py`, called in the same way with the names after `--`, measures the finished files picture by picture: whether a hand
+goes into the other, into an arm or the body, also while the game goes over from one animation into another; whether the
+finger of Reyes is on the glass of his display; and whether a collar stays with the chest and the neck in the collar.
+
 | Animation | What it is for |
 |---|---|
 | `idle` | Loop: stands there, breathes, looks round |
@@ -206,9 +210,13 @@ fetches what it needs into `target/scratch/mh`, writes `assets/models/nwosu.glb`
 | `work` | Loop: is busy, and looks up now and then |
 | `glad` | Once, about 2 s |
 
-All begin and end in about the same pose, and none of them touches the face. That is the game's part, with the shape keys
-of the mesh `<id>_face`: `open`, `wide` and `round` for the mouth while speaking, `smile`, `blink` and `brows`. The bones `eye_l` and `eye_r`
-turn the eyes, and the lids go along a little.
+All begin and end in about the same pose, with the hands beside each other: hands that lie on each other there would pass
+through each other when the game goes over from one to the next (Varga, who folds her arms, does it for a moment). What is
+worn goes with the chest, also round the neck (`worn` in `people.py`); only hair, goggles and headset go with the head.
+
+None of the animations touches the face. That is the game's part, with the shape keys of the mesh `<id>_face`: `open`,
+`wide` and `round` for the mouth while speaking, `smile`, `blink` and `brows`. The bones `eye_l` and `eye_r` turn the
+eyes, and the lids go along a little.
 
 Bodies, expressions, skins and teeth come from [MakeHuman](https://static.makehumancommunity.org) and are CC0: the base mesh, its
 targets and weights as they lie in [MPFB](https://github.com/makehumancommunity/mpfb2) (only its data; its code is GPL and not used here), the

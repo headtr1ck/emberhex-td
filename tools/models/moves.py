@@ -20,11 +20,13 @@ HANDS = {
     "open": (4, 6, 8, 10, 4, 4, 9),
     "flat": (3, 3, 3, 4, 6, 6, 1),
     "point": (6, 62, 68, 70, 38, 34, 0),
+    "tap": (24, 62, 68, 70, 38, 34, 0),
     "pinch": (44, 34, 24, 18, 40, 24, 3),
     "small": (46, 58, 62, 64, 40, 22, 0),
     "grip": (58, 62, 66, 68, 42, 30, 0),
     "fist": (76, 80, 82, 82, 48, 40, 0),
     "hold": (34, 38, 42, 46, 30, 18, 2),
+    "tucked": (52, 56, 60, 62, 20, 20, 0),
     "claw": (28, 30, 32, 34, 22, 16, 10),
 }
 FINGERS = ("index", "middle", "ring", "pinky")
@@ -98,6 +100,7 @@ class Body:
         self.head = {b.name: b.head_local.copy() for b in bones}
         self.tail = {b.name: b.tail_local.copy() for b in bones}
         self.rest = {b.name: b.matrix_local.to_3x3() for b in bones}
+        self.display = None  # what the right forefinger can touch: the bone it is on, its middle, and three ways: to the side, up, out of it
         self.hands = {}
         for s, x in (("l", -1), ("r", 1)):
             w = self.head[f"hand_{s}"]
@@ -164,9 +167,12 @@ class Body:
             free = self.at[c] + self.turn[c] @ (want - self.head[c])
             want = want.lerp(free, k)
             q = Quaternion().slerp(self.turn[c].to_quaternion(), k).to_matrix()
-            self.limb("upperarm_" + s, "lowerarm_" + s, "hand_" + s, want, q @ Vector(p["elbow_" + s]))
             f0, n0 = self.hands[s]
-            self.turn["hand_" + s] = q @ basis(f, n) @ basis(f0, n0).transposed()
+            hand = q @ basis(f, n) @ basis(f0, n0).transposed()
+            if s == "r" and "touch" in p and p["touch"][0] > 1e-4:
+                want, hand = self.touching(p, want, hand)
+            self.limb("upperarm_" + s, "lowerarm_" + s, "hand_" + s, want, q @ Vector(p["elbow_" + s]))
+            self.turn["hand_" + s] = hand
             # half of what the hand is turned the forearm does
             arm = self.turn["lowerarm_" + s]
             rel = (arm.transposed() @ self.turn["hand_" + s]).to_quaternion()
@@ -207,6 +213,20 @@ class Body:
         for n in self.names:
             if n not in self.turn:
                 go(n, Matrix.Identity(3))
+
+    def touching(self, p, want, hand):
+        """Where the right hand is and how it is turned when the tip of its forefinger is over the display. `touch`: how far that counts, from 0
+        (the hand goes its own way) to 1; where the tip is, to the side and up from the middle, and how high above it; then the ways
+        of fingers and palm as seen on the display. The left arm has its place already, so the finger goes wherever the display goes."""
+        k, tip, f, n = float(p["touch"][0]), Vector(p["touch"][1:4]), p["touch"][4:7], p["touch"][7:10]
+        bone, middle, *ways = self.display
+        on = self.turn[bone] @ Matrix(ways).transposed()
+        hand = hand.to_quaternion().slerp((basis(on @ Vector(f), on @ Vector(n)) @ basis(*self.hands["r"]).transposed()).to_quaternion(), k).to_matrix()
+        self.at["hand_r"], self.turn["hand_r"] = Vector(), hand
+        self.fingers("r", p["fingers_r"])
+        b = "index_03_r"
+        reach = self.at[b] + self.turn[b] @ (self.tail[b] - self.head[b])
+        return want.lerp(self.at[bone] + self.turn[bone] @ (Vector(middle) - self.head[bone]) + on @ tip - reach, k), hand
 
     def fingers(self, s, bent):
         n0 = self.hands[s][1]
@@ -254,7 +274,7 @@ class Body:
                 b.keyframe_insert("location", frame=frame, group=n)
 
 
-SPRINGS = {"hips": (1.1, 0.95), "chest": (1.7, 0.85), "head": (2.4, 0.80), "shoulder": (2.2, 0.8), "hand": (2.9, 0.78), "elbow": (1.6, 0.9), "fingers": (3.6, 0.85), "foot": (3, 1), "with": (2, 1)}
+SPRINGS = {"hips": (1.1, 0.95), "chest": (1.7, 0.85), "head": (2.4, 0.80), "shoulder": (2.2, 0.8), "hand": (2.9, 0.78), "elbow": (1.6, 0.9), "fingers": (3.6, 0.85), "foot": (3, 1), "with": (2, 1), "touch": (8, 1)}
 
 
 def act(body, name, seconds, lines, rest, loop=True, breath=4.0, calm=1.0, seed=1):
@@ -283,10 +303,12 @@ def act(body, name, seconds, lines, rest, loop=True, breath=4.0, calm=1.0, seed=
         for i in range(3):
             c["chest"][:, i] += drift(t, seconds, 0.55 * calm, seed + 2 + i)
             c["head"][:, i] += drift(t, seconds, 0.8 * calm, seed + 5 + i, 4)
-            for s, k in (("l", 0), ("r", 3)):
-                c["hand_" + s][:, i] += drift(t, seconds, 0.0028 * calm, seed + 9 + i + k, 4)
+            left, right = (drift(t, seconds, 0.0028 * calm, seed + 9 + i + k, 4) for k in (0, 3))
+            # hands that lie on each other wander together
+            c["hand_l"][:, i] += left + (right - left) * (c["folded"][:, 0] if "folded" in c else 0)
+            c["hand_r"][:, i] += right
         for s, k in (("l", 0), ("r", 1)):
-            c["fingers_" + s][:, :4] += drift(t, seconds, 1.6 * calm, seed + 20 + k, 5)[:, None]
+            c["fingers_" + s][:, :4] += drift(t, seconds, 1.6 * calm, seed + 20 + k, 5)[:, None] * (1 - 0.8 * c["folded"] if "folded" in c else 1)
     # what hangs follows the hips late
     c["swing"] = np.zeros((len(t), 2))
     late = spring(c["hips"], 0.8, 0.35, loop) - c["hips"]

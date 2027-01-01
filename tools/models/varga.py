@@ -193,7 +193,8 @@ def person():
     white = lambda s: brows(h, s, (0.42, 0.40, 0.39), (0.66, 0.65, 0.64), line=((-0.95, 1.30), (-0.2, 1.44), (0.80, 1.54), (1.85, 1.12)), thick=0.0050, long=0.0082, n=190, mat=hairs, width=0.00045)
     mid = np.array([0, e[1] - 0.090, e[2] + 0.015])
     down = lambda s: fuzz(h, s, mid, hairline, (0.62, 0.61, 0.60), hairs, 3000, spread=3.0, long=0.012)
-    face(p, h, flesh, spots, [white, down], count=5900, below=-0.055, lash=dict(long=0.70), ao=0.5, sculpt=laughed, paint=lambda v: under_hair(v, mid, hairline, (0.42, 0.66, 0.95)))
+    light = face(p, h, flesh, spots, [white, down], count=5900, below=-0.055, lash=dict(long=0.70), ao=0.5, sculpt=laughed, paint=lambda v: under_hair(v, mid, hairline, (0.42, 0.66, 0.95)))
+    sunk(light, m["neck"] + [0, 0.02, -0.012], (0, 0.32, 1), 0.009)  # under the jersey
     hair(p, h, skull, hairs)
     dress(p, h, m, skull, flesh)
     return p
@@ -235,7 +236,8 @@ def dress(p, h, m, skull, flesh):
     v = points(fine)
     moved(fine, v + normals(fine) * (0.0012 * np.sin(v[:, 0] * 1300))[:, None])
     fine.data.materials.append(grey)
-    p.part(fewer(jersey, 220), fine, "cloth", 0.8)
+    low = fewer(jersey, 220)
+    p.part(low, fine, "cloth", 0.8, weights=p.worn(points(low), 0.3))  # knitted, and tight on her neck
     a = np.linspace(math.pi, 3 * math.pi, 31)
     up = (0, 0.32, 1)
     roll = collar("roll", skull, neck + [0, 0.02, 0.004], up, a, [(0.012, -0.022), (0.011, 0.0), (0.0125, 0.020), (0.0125, 0.038), (0.009, 0.043), (0.004, 0.036)], grey, loops=10)
@@ -244,7 +246,7 @@ def dress(p, h, m, skull, flesh):
     v = points(fine)
     turn = np.arctan2(v[:, 0], v[:, 1] - neck[1])
     moved(fine, v + normals(fine) * (0.0017 * np.sin(turn * 64))[:, None])
-    p.part(roll, fine, "cloth", 0.9, ao=0.3)
+    p.part(roll, fine, "cloth", 0.9, ao=0.3, weights=p.worn(points(roll), 0.3))
 
     # the coat
     o = kept(h, coat)
@@ -320,7 +322,7 @@ def dress(p, h, m, skull, flesh):
             return c - way * 0.3 + x * (u - 0.5) * 0.104 + np.array([0, (t - 0.5) * 0.050 * (1 - 0.25 * (1 - u)), 0])
         board = patch("board", cloth, at, 4, 7, 0.0085, blue, way=way, thick=0.007)
         facing(board, -way)
-        carried = lambda o: padded(p, points(o), Skin.carry(p.skin.bind(points(o)), p.bones.weights))
+        carried = lambda o: padded(p, points(o), p.worn(points(o)))
         p.part(board, finer(board), "cloth", 0.8, layer="boards", ao=0.4, weights=carried(board))
         t = tree(board)
         for d in (0.030, 0.012, -0.006):
@@ -342,13 +344,13 @@ def dress(p, h, m, skull, flesh):
     add(block("light", (0.006, 0.003, 0.006), c + n * 0.003 + [-0.022, 0, 0], painted("cyan", (0.35, 0.90, 1.0), tint=False), way=n, bevel=0), None, "glow", 1.2, at=c)
 
 
-# arms folded: her right over her left
+# arms folded: her right over her left, whose fingers are bent between arm and chest, or they would come out of the other sleeve
 FOLD_R, FOLD_L = (-0.055, 0.235, 1.300, -0.86, -0.48, 0.16, 0.42, -0.90, -0.10), (0.050, 0.195, 1.225, 0.95, -0.25, 0.10, -0.05, -0.97, -0.05)
 REST = {
     "hips": (0.0, 0, -0.008, 0, 0, 0), "chest": (-3, 0, 0), "head": (-8, 0, 0), "neck": 9, "with": 1.0, "eyes": (0.0, 1.4, 1.88),
     "shoulder_l": (-3, -3), "shoulder_r": (-3, -3), "elbow_l": (-0.80, -0.25, -0.55), "elbow_r": (0.80, -0.20, -0.55),
     "hand_r": FOLD_R, "hand_l": FOLD_L,
-    "fingers_l": moves.HANDS["flat"], "fingers_r": moves.HANDS["calm"], "foot_l": (0.03, 0, 0, 9), "foot_r": (-0.03, 0, 0, 9),
+    "fingers_l": moves.HANDS["tucked"], "fingers_r": moves.HANDS["calm"], "foot_l": (0.03, 0, 0, 9), "foot_r": (-0.03, 0, 0, 9),
 }
 
 
@@ -376,7 +378,7 @@ def animate(arm):
                    (9.0, (0.11, 0.34, 1.485, -0.35, 0.80, 0.48, -0.85, -0.45, 0.15)), (9.4, (0.115, 0.365, 1.445, -0.35, 0.90, 0.22, -0.85, -0.45, 0.15)), (9.85, (0.11, 0.34, 1.49, -0.35, 0.80, 0.48, -0.85, -0.45, 0.15)), (10.3, (0.115, 0.36, 1.455, -0.35, 0.90, 0.22, -0.85, -0.45, 0.15)), (11.4, FOLD_R)],
         "hand_l": [(0, FOLD_L), (4.65, FOLD_L), (5.5, (-0.115, 0.34, 1.415, *both_l)), (6.0, (-0.125, 0.36, 1.375, *both_l)), (6.3, (-0.115, 0.34, 1.42, *both_l)), (7.1, FOLD_L)],
         "fingers_r": [(0, "calm"), (0.9, ("open", "calm", 0.5)), (2.8, "calm"), (4.5, "calm"), (5.3, ("open", "calm", 0.3)), (6.6, "calm"), (8.5, "calm"), (9.0, "pinch"), (10.3, "pinch"), (11.2, "calm")],
-        "fingers_l": [(0, "flat"), (4.5, "flat"), (5.3, ("open", "calm", 0.3)), (6.6, "calm"), (7.4, "flat")],
+        "fingers_l": [(0, "tucked"), (4.5, "tucked"), (5.3, ("open", "calm", 0.3)), (6.6, "calm"), (7.4, "tucked")],
     }, REST, breath=4.3, calm=0.7, seed=83)
     # hands on the rail, looking out
     r, l = (0.245, 0.43, 1.085, -0.20, 0.86, -0.38, 0.02, -0.40, -0.92), (-0.245, 0.43, 1.085, 0.20, 0.86, -0.38, -0.02, -0.40, -0.92)
@@ -389,8 +391,8 @@ def animate(arm):
         "eyes": [(0, me), (0.8, me), (1.0, (0.3, 6, 2.4)), (3.0, (0.3, 6, 2.4)), (3.15, (2.6, 5, 2.3)), (6.6, (2.6, 5, 2.3)), (6.75, (0, 1.2, 0.9)), (9.4, (0, 1.2, 0.9)), (9.55, (-2.4, 5, 2.4)), (12.9, (-2.4, 5, 2.4)), (13.1, me)],
         "shoulder_r": [(0, (-3, -3)), (1.8, (-4, 0)), (8.4, (-2, 1)), (9.4, (-6, -1)), (12.8, (-4, 0)), (14.2, (-3, -3))], "shoulder_l": [(0, (-3, -3)), (1.8, (-4, 0)), (8.4, (-2, 1)), (9.4, (-6, -1)), (12.8, (-4, 0)), (14.2, (-3, -3))],
         "elbow_r": [(0, REST["elbow_r"]), (1.8, (0.62, -0.60, -0.50)), (12.8, (0.62, -0.60, -0.50)), (14.2, REST["elbow_r"])], "elbow_l": [(0, REST["elbow_l"]), (1.8, (-0.62, -0.60, -0.50)), (12.8, (-0.62, -0.60, -0.50)), (14.2, REST["elbow_l"])],
-        "hand_r": [(0, REST["hand_r"]), (0.9, by_r), (1.9, r), (12.6, r), (13.4, by_r), (14.3, REST["hand_r"])], "hand_l": [(0, REST["hand_l"]), (0.9, by_l), (1.9, l), (12.6, l), (13.4, by_l), (14.3, REST["hand_l"])],
-        "fingers_r": [(0, "calm"), (1.2, "open"), (2.1, "grip"), (6.4, "hold"), (7.0, "grip"), (12.4, "grip"), (12.9, "calm"), (14.3, "calm")], "fingers_l": [(0, "flat"), (1.2, "open"), (2.1, "grip"), (12.4, "grip"), (12.9, "calm"), (14.3, "flat")],
+        "hand_r": [(0, REST["hand_r"]), (0.75, by_r), (1.8, r), (12.6, r), (13.5, by_r), (14.5, REST["hand_r"])], "hand_l": [(0, REST["hand_l"]), (0.2, REST["hand_l"]), (1.1, by_l), (2.0, l), (12.5, l), (13.2, by_l), (14.0, REST["hand_l"])],
+        "fingers_r": [(0, "calm"), (1.2, "open"), (2.1, "grip"), (6.4, "hold"), (7.0, "grip"), (12.4, "grip"), (12.9, "calm"), (14.3, "calm")], "fingers_l": [(0, "tucked"), (1.2, "open"), (2.1, "grip"), (12.4, "grip"), (12.9, "calm"), (14.3, "tucked")],
     }, REST, breath=5.0, calm=0.6, seed=97)
     moves.act(b, "glad", 2.4, {
         "chest": [(0, (-3, 0, 0)), (0.45, (-6, 0, 0)), (1.0, (0, 0, 0)), (2.2, (-3, 0, 0))],

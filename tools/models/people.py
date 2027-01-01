@@ -787,6 +787,13 @@ def curve(keys, n):
     return np.stack([np.interp(np.linspace(0, s[-1], n), s, fine[:, i]) for i in range(fine.shape[1])], 1)
 
 
+def sunk(o, at, up, deep=0.006, over=0.012):
+    """Lets skin lie lower where cloth is on it: below the plane through `at`, over the length `over`. It may bend otherwise than the cloth."""
+    v = points(o)
+    d = (v - np.array(at)) @ (np.array(up) / np.linalg.norm(up))
+    moved(o, v - normals(o) * (deep * step(0, -over, d))[:, None])
+
+
 def hem(o, pick=None, width=0.012, inward=0.004):
     """Turns the open edges of cloth in, so that it looks as thick as it is."""
     bm = bmesh.new()
@@ -978,9 +985,19 @@ class Person:
         for s, k in lid_follow(h, h.on[body]).items():
             bones.weights[body] = bones.weights[body] * (1 - k[:, None]) + bones.only(len(body), "eye_" + s) * k[:, None]
 
+    def worn(self, v, neck=0.0):
+        """Weights for what is worn there: as the skin below, but what that gives to head and neck goes to the chest. A collar stands on the
+        shoulders, and the head turns in it. `neck`: the share that stays with the neck, for what lies tight on it."""
+        w = Skin.carry(self.skin.bind(v), self.bones.weights)
+        head, low, chest = (self.bones.names.index(n) for n in ("head", "neck_01", "spine_03"))
+        up = w[:, head] + w[:, low]
+        w[:, head], w[:, low] = 0, up * neck
+        w[:, chest] += up * (1 - neck)
+        return w
+
     def part(self, low, high=None, kind="cloth", density=1.0, layer=None, bone=None, weights=None, face=False, placed=False, deltas=None, reach=0.012, shades=None, ao=0.7):
-        """Adds a piece. `high`: what is baked on it (itself if none). `bone`: goes with that one only; otherwise as the skin below it,
-        or `weights`. `face`: moves with the face, or by `deltas`. `placed`: its texture corners are already where they should be.
+        """Adds a piece. `high`: what is baked on it (itself if none). `bone`: goes with that one only; otherwise as the skin below it
+        (clothes and gear as `worn`), or `weights`. `face`: moves with the face, or by `deltas`. `placed`: its texture corners are already where they should be.
         `shades`: a colour for each corner instead of baked shade."""
         self.parts.append(dict(name=low.name, low=low, high=[high] if hasattr(high, "data") else high, kind=kind, density=density, layer=layer or low.name, bone=bone, weights=weights, face=face, placed=placed, deltas=deltas, reach=reach, shades=shades, ao=ao))
         return low
@@ -1127,6 +1144,8 @@ class Person:
                 w = self.bones.only(len(v), p["bone"])
             elif p["weights"] is not None:
                 w = p["weights"]
+            elif p["kind"] in ("cloth", "leather", "metal", "glow"):
+                w = self.worn(v)
             else:
                 w = Skin.carry(self.skin.bind(v), self.bones.weights)
             d = p["deltas"]
@@ -2125,7 +2144,7 @@ def boots(h, high, ease, name="boots"):
 
 def weights_at(p, o, at):
     """The whole piece moves as the skin at one place does."""
-    w = Skin.carry(p.skin.bind([at]), p.bones.weights)
+    w = p.worn([at])
     return np.repeat(w, len(o.data.vertices), 0)
 
 
@@ -2300,8 +2319,9 @@ def distance(v, line):
     return out
 
 
-def face(p, h, flesh, spots, extra=(), count=6900, below=-0.035, density=2.1, lash=None, zone=None, sculpt=None, paint=None, ao=0.7):
-    """Head and neck, eyes, lashes, teeth and tongue. `extra`: more detailed things to bake on the skin. Returns the light head."""
+def face(p, h, flesh, spots, extra=(), count=6900, below=-0.035, density=2.1, lash=None, zone=None, sculpt=None, paint=None, ao=0.7, throat=False):
+    """Head and neck, eyes, lashes, teeth and tongue. `extra`: more detailed things to bake on the skin. With `throat` the neck keeps its shape
+    when `count` is hardly enough for the face: the back of the mouth, which nobody sees, gives some of its triangles. Returns the light head."""
     neck, e = h.middle("joint-neck"), h.middle("joint-r-eye")
     low, high, used = bodypart(h, "head", lambda c: c[2] > neck[2] + below - 0.25 * (c[1] - neck[1]) and abs(c[0]) < 0.14, 3)
     v = points(high)
@@ -2313,6 +2333,15 @@ def face(p, h, flesh, spots, extra=(), count=6900, below=-0.035, density=2.1, la
     if sculpt:
         moved(high, v + normals(high) * sculpt(v)[:, None])
     zone = zone or (lambda v: np.clip(step(e[1] - 0.05, e[1] - 0.10, v[:, 1]) + step(e[2] - 0.115, e[2] - 0.135, v[:, 2]) + step(e[2] + 0.065, e[2] + 0.085, v[:, 2]), 0, 1))
+    if throat:
+        free = zone
+
+        def zone(v):
+            q = v - [0, e[1], e[2]]
+            mouth_ = step(0.042, 0.038, np.abs(q[:, 0])) * step(0.004, -0.002, q[:, 1]) * step(-0.108, -0.104, q[:, 2]) * step(-0.028, -0.034, q[:, 2])
+            low = step(-0.100, -0.125, q[:, 2]) * step(neck[2] - 0.07, neck[2] - 0.05, v[:, 2])
+            w = np.maximum(free(v), mouth_)
+            return w * (1 - low) + np.minimum(w, 0.1) * low
     light = fewer(low, count, zone)
     surface = tree(low)
     bpy.data.objects.remove(low)
@@ -2410,7 +2439,7 @@ def pouch(at, out, size, mat, flap, snap, up=(0, 0, 1), sink=0.004):
 
 def hanging(p, v, top, low):
     """What hangs below `top` goes with the hips, and further down with the bones of the coat."""
-    w = Skin.carry(p.skin.bind(v), p.bones.weights)
+    w = p.worn(v)
     k = step(top + 0.04, top - 0.02, v[:, 2])[:, None] * (np.abs(v[:, 0:1]) < 0.30)
     hip = p.bones.only(len(v), "pelvis")
     tail = np.zeros_like(w)

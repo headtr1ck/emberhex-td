@@ -9,6 +9,7 @@ from people import *
 
 EYES = ((0.36, 0.25, 0.12), (0.07, 0.045, 0.03), (0.66, 0.48, 0.22))
 ORANGE, NAVY, BROWN, SHIRT = (0.98, 0.45, 0.10), (0.17, 0.23, 0.37), (0.50, 0.32, 0.19), (0.22, 0.23, 0.24)
+GLASS = 0.014  # so high the glass of the display lies above the frame's middle
 STUMP = 0.30  # how far down the forearm the arm he was born with goes
 
 
@@ -159,8 +160,9 @@ def person():
 
     fine_hair = lambda s: fuzz(h, s, np.array([0, e[1] - 0.090, e[2] + 0.015]), hairline, (0.26, 0.16, 0.09), hairs, 3200, spread=3.0, long=0.012)
     extra = [fine_hair, lambda s: brows(h, s, (0.21, 0.13, 0.08), (0.34, 0.215, 0.125), line=((-0.98, 1.27), (-0.25, 1.46), (0.85, 1.66), (1.90, 1.20)), thick=0.0072, long=0.0098, n=330, mat=hairs, width=0.00042), lambda s: stubble(h, s, hairs)]
-    light = face(p, h, flesh, spots, extra, count=5250, below=-0.060, paint=smudges)
+    light = face(p, h, flesh, spots, extra, count=5780, below=-0.060, paint=smudges, throat=True)  # his open collar shows the neck
     moved(light, slim(points(light), m["neck"]))
+    sunk(light, m["neck"] + [0, 0.055, -0.024], (0, 0.5, 1))  # under the shirt
     # the scalp under his hair lies lower, or it comes through here and there
     mid = np.array([0, e[1] - 0.090, e[2] + 0.015])
     v = points(light)
@@ -407,6 +409,19 @@ def glove(p, h, elbow, wrist, brown, iron):
     p.part(block("plate", (0.050, 0.006, 0.044), c + n * 0.002, brown, way=n, up=s, bevel=0.003), None, "leather", 1.0, layer="gear", bone="hand_r")
 
 
+def display(elbow, wrist):
+    """The middle of the glass on the back of his left forearm, and the ways to the side (to the wrist), up and out of it."""
+    elbow, wrist = np.array(elbow), np.array(wrist)
+    long = np.linalg.norm(wrist - elbow)
+    axis = (wrist - elbow) / long
+    fore = np.array([0, 1.0, 0]) - axis * axis[1]
+    fore /= np.linalg.norm(fore)
+    over = np.cross(axis, fore)
+    over *= 1 if over[2] > 0 else -1
+    s, u, _ = (np.array(x) for x in frame(over, fore if fore[2] > 0 else -fore))
+    return elbow + axis * long * 0.52 + over * (0.047 + GLASS), s, u, over
+
+
 def forearm(p, h, elbow, coat, steel, iron, brass, rubber, brown, cyan, amber):
     """What he built when he lost his own: struts and a piston, hoses, a display, a wrist of brass, and fingers with a joint for each."""
     b = p.bones
@@ -441,10 +456,9 @@ def forearm(p, h, elbow, coat, steel, iron, brass, rubber, brown, cyan, amber):
         add(tube("hose", path, r, 6, col), "leather", far, weights=None)
     add(turned_part("wrist", at(0), axis, [(0.88 * long, 0.018), (0.885 * long, 0.030), (0.93 * long, 0.032), (0.955 * long, 0.029), (0.96 * long, 0.024), (0.99 * long, 0.026), (1.02 * long, 0.022), (1.025 * long, 0.0)], brass, 14), "metal", far)
     # the display, on the back of the forearm where he can read it
-    c = at(0.52) + over * 0.047
-    up = fore if fore @ [0, 0, 1] > 0 else -fore
+    c, s, u, _ = display(elbow, wrist)
+    c, up = c - over * GLASS, u
     add(block("frame", (0.088, 0.016, 0.060), c + over * 0.004, steel, way=over, up=up, bevel=0.005), "metal", far)
-    s, u, w = frame(over, up)
     screen = block("screen", (0.066, 0.003, 0.042), c + over * 0.0125, cyan, way=over, up=up, bevel=0)
     add(screen, "glow", far)
     for k in range(3):
@@ -516,12 +530,14 @@ REST = {
     "hips": (0.0, 0, -0.014, 0, 1.0, 2), "chest": (2, -1, 0), "head": (3, 0, -9), "with": 0.85, "eyes": (0.43, 2.0, 1.37),
     "shoulder_l": (-3, 2), "shoulder_r": (-3, 2), "elbow_l": (-0.75, -0.55, -0.35), "elbow_r": (0.80, -0.60, -0.25),
     "hand_r": (0.235, 0.165, 1.045, -0.62, 0.62, -0.48, -0.55, -0.62, -0.10), "hand_l": (-0.285, 0.190, 0.965, 0.12, 0.62, -0.78, 0.96, -0.15, 0.03),
+    "touch": (0, 0, 0, 0.06, -0.25, -0.88, -0.40, 0, 0.40, -0.90),  # over the display, the finger flat across it, the palm down
     "fingers_l": moves.HANDS["hold"], "fingers_r": moves.HANDS["hold"], "foot_l": (-0.03, 0.02, 0, 12), "foot_r": (0.02, 0, 0, 14),
 }
 
 
 def animate(arm):
     b = moves.Body(arm)
+    b.display = ("twist_l", *display(b.head["lowerarm_l"], b.head["hand_l"]))
     me = (0.43, 2.0, 1.37)  # both cameras of his room stand to his right
     turret = (-2.2, -1.2, 2.3)
     moves.act(b, "idle", 11, {
@@ -539,7 +555,7 @@ def animate(arm):
     moves.act(b, "talk", 13, {
         "hips": [(0, REST["hips"]), (1.0, (0.0, 0.018, -0.02, 2, 0, 0)), (3.0, (-0.022, 0, -0.018, 0, -2, 7)), (5.4, (0.018, 0.015, -0.02, 2, 1, -2)), (8.0, (-0.022, 0, -0.018, 0, -2, 8)), (10.6, (0.008, 0.016, -0.02, 1, 0, 0)), (12.4, REST["hips"])],
         "chest": [(0, (2, -1, 0)), (0.9, (6, 0, -2)), (2.0, (4, 1, 0)), (3.0, (1, -3, 14)), (4.6, (3, -2, 10)), (5.6, (8, 1, -6)), (7.0, (6, 1, -5)), (8.0, (-1, -3, 17)), (9.6, (1, -2, 11)), (10.6, (5, 1, -1)), (12.3, (2, -1, 0))],
-        "head": [(0, (3, 0, -9)), (0.6, (-2, 1, -9)), (1.2, (5, 3, -9)), (1.8, (0, 2, -9)), (2.9, (-2, 3, -16)), (3.7, (1, 4, -19)), (4.2, (4, 4, -18)), (4.8, (0, 4, -16)), (5.5, (6, -3, -6)), (6.0, (0, -3, -5)), (6.5, (5, -4, -6)), (7.1, (0, -2, -7)), (7.9, (-7, 0, 20)), (8.5, (-8, 1, 22)), (9.2, (3, 5, -20)), (10.1, (-1, 4, -18)), (10.7, (0, -6, -8)), (11.3, (5, -5, -9)), (12.3, (3, 0, -9))],
+        "head": [(0, (3, 0, -9)), (0.6, (-2, 1, -9)), (1.2, (5, 3, -9)), (1.8, (0, 2, -9)), (2.9, (-2, 3, -16)), (3.7, (1, 4, -19)), (4.2, (1, 3, -17)), (4.8, (0, 4, -16)), (5.5, (6, -3, -6)), (6.0, (0, -3, -5)), (6.5, (5, -4, -6)), (7.1, (0, -2, -7)), (7.9, (-7, 0, 20)), (8.5, (-8, 1, 22)), (9.2, (0, 4, -19)), (10.1, (-1, 4, -18)), (10.7, (0, -6, -8)), (11.3, (5, -5, -9)), (12.3, (3, 0, -9))],
         "eyes": [(0, me), (7.6, me), (7.7, turret), (8.7, turret), (8.8, me)],
         "shoulder_l": [(0, (-3, 2)), (0.9, (0, 5)), (2.9, (5, -6)), (4.8, (4, -4)), (5.6, (-1, 3)), (8.0, (7, -7)), (9.8, (5, -4)), (10.7, (7, 4)), (11.4, (3, 3)), (12.4, (-3, 2))],
         "shoulder_r": [(0, (-3, 2)), (0.9, (0, 5)), (2.9, (-3, 0)), (5.5, (3, 8)), (7.1, (2, 7)), (8.2, (-3, 0)), (10.7, (7, 4)), (11.4, (3, 3)), (12.4, (-3, 2))],
@@ -556,23 +572,31 @@ def animate(arm):
         "fingers_l": [(0, "hold"), (0.9, "open"), (2.0, "calm"), (2.8, "open"), (4.8, ("open", "calm", 0.5)), (5.6, "hold"), (7.0, "hold"), (7.8, ("open", "point", 0.25)), (8.6, "open"), (9.7, "calm"), (10.6, "open"), (11.4, "calm"), (12.5, "hold")],
         "fingers_r": [(0, "hold"), (0.9, "open"), (2.0, "calm"), (2.9, "hold"), (5.4, ("open", "calm", 0.35)), (7.0, "calm"), (8.1, "hold"), (10.6, "open"), (11.4, "calm"), (12.5, "hold")],
     }, REST, breath=3.3, calm=1.1, seed=53)
-    # the left forearm across his chest, the display up; a finger of the glove on it
-    across = (-0.045, 0.385, 1.195, 0.80, 0.55, 0.20, 0.10, -0.42, -0.90)
-    tap = (-0.72, 0.06, -0.69, 0.66, -0.22, -0.72)
-    a, z = (0.005, 0.300, 1.360, *tap), (0.000, 0.298, 1.343, *tap)
-    a2, z2 = (0.020, 0.322, 1.360, *tap), (0.016, 0.320, 1.345, *tap)
+    # the left forearm across his chest, the display up; the forefinger of the glove taps on it and strokes over it
+    across, lower = (-0.045, 0.395, 1.165, 0.80, 0.55, 0.20, 0.09, -0.15, -0.97), (-0.055, 0.395, 1.145, 0.80, 0.55, 0.20, 0.09, -0.15, -0.97)
+    near = (-0.030, 0.38, 1.33, -0.75, 0.30, -0.58, -0.35, -0.35, -0.87)
+    on, off = 0.0053, 0.026  # the tip of the bone: the finger is a little thicker
+    over = (1, 0.0, 0.0, 0.045)
+    high = (1, 0.0, 0.0, 0.09)
+    touch = [(0, (0, *high[1:])), (0.25, (0, *high[1:])), (1.05, high), (1.3, (1, -0.010, 0.005, off))]
+    for t, x, y in ((1.60, -0.012, 0.006), (2.12, 0.012, -0.004), (2.62, -0.012, 0.006), (7.40, 0.016, 0.006), (7.95, -0.002, 0.006), (8.45, 0.014, -0.006)):
+        touch += [(t, (1, x, y, on)), (t + 0.15, (1, x, y, on)), (t + 0.34, (1, x + 0.002, y + 0.002, off))]
+    for t, x, y, x2, y2 in ((3.20, 0.018, 0.002, -0.018, 0.000), (9.00, 0.002, -0.009, 0.000, 0.006)):
+        touch += [(t, (1, x, y, on)), (t + 0.08, (1, x, y, on)), (t + 0.50, (1, x2, y2, on)), (t + 0.72, (1, x2, y2, off))]
+    touch += [(4.9, over), (6.5, over), (7.12, (1, 0.014, 0.006, off)), (10.3, over), (11.3, over), (11.55, high), (12.5, (0, *high[1:]))]
     moves.act(b, "work", 13, {
         "with": [(0, 0.85), (1.0, 0.6), (11.6, 0.6), (12.6, 0.85)],
         "hips": [(0, REST["hips"]), (1.4, (0.02, 0.008, -0.018, 1, 1.5, 2)), (5.2, (-0.02, 0, -0.018, 0, -1.5, 8)), (7.4, (-0.015, 0.008, -0.018, 1, -1, 1)), (10.0, (-0.02, 0, -0.018, 0, -1.5, 8)), (12.4, REST["hips"])],
         "chest": [(0, (2, -1, 0)), (1.3, (9, 1, 2)), (4.0, (10, 0, 3)), (5.1, (0, -2, 13)), (6.4, (0, -2, 13)), (7.4, (9, 1, 1)), (9.2, (10, 1, 2)), (10.0, (0, -3, 14)), (11.2, (1, -2, 12)), (12.4, (2, -1, 0))],
-        "head": [(0, (3, 0, -9)), (1.1, (20, 2, 8)), (2.6, (22, 4, 7)), (4.1, (21, 1, 9)), (4.9, (-9, 0, 36)), (5.7, (-12, 2, 40)), (6.5, (-10, 1, 37)), (7.3, (21, 3, 7)), (9.0, (23, 0, 9)), (9.8, (-10, 1, 37)), (10.8, (-5, 3, 38)), (11.4, (-9, 2, 36)), (12.5, (3, 0, -9))],
+        "head": [(0, (3, 0, -9)), (1.1, (15, 2, 7)), (2.6, (17, 3, 6)), (3.9, (16, 1, 8)), (4.35, (4, 0, 14)), (4.95, (-9, 0, 36)), (5.7, (-12, 2, 40)), (6.4, (-10, 1, 36)), (6.9, (2, 1, 14)), (7.35, (16, 2, 6)), (8.9, (17, 0, 8)), (9.35, (4, 0, 14)), (9.95, (-10, 1, 37)), (10.8, (-8, 2, 38)), (11.4, (-10, 1, 36)), (12.5, (3, 0, -9))],  # first up, then round: his chin is above the collar
         "eyes": [(0, me), (0.5, me), (0.62, (-0.16, 0.42, 1.20)), (4.35, (-0.16, 0.42, 1.20)), (4.48, turret), (6.75, turret), (6.88, (-0.16, 0.42, 1.20)), (9.3, (-0.16, 0.42, 1.20)), (9.42, turret), (11.7, turret), (11.85, me)],
         "shoulder_l": [(0, (-3, 2)), (1.2, (2, 8)), (11.4, (2, 8)), (12.5, (-3, 2))], "shoulder_r": [(0, (-3, 2)), (1.2, (3, 10)), (11.4, (2, 8)), (12.5, (-3, 2))],
         "elbow_l": [(0, REST["elbow_l"]), (1.2, (-0.80, -0.15, -0.55)), (11.5, (-0.80, -0.15, -0.55)), (12.6, REST["elbow_l"])],
-        "elbow_r": [(0, REST["elbow_r"]), (1.2, (0.85, -0.05, -0.50)), (11.5, (0.85, -0.05, -0.50)), (12.6, REST["elbow_r"])],
-        "hand_l": [(0, REST["hand_l"]), (1.2, across), (4.2, across), (5.1, (-0.06, 0.39, 1.165)), (6.4, (-0.06, 0.39, 1.165)), (7.3, across), (9.1, across), (10.0, (-0.06, 0.39, 1.165)), (11.4, (-0.06, 0.39, 1.165)), (12.6, REST["hand_l"])],
-        "hand_r": [(0, REST["hand_r"]), (1.2, a), (1.6, z), (1.8, a), (2.0, z2), (2.2, a2), (2.45, z), (2.7, a), (3.2, a2), (3.4, z2), (3.6, a2), (3.85, z), (4.1, a), (5.1, (0.06, 0.33, 1.29)), (6.4, (0.06, 0.33, 1.29)), (7.2, a), (7.5, z), (7.7, a), (7.95, z), (8.15, a2), (8.4, z2), (8.6, a2), (8.8, z2), (9.1, a2), (10.0, (0.06, 0.33, 1.29)), (11.3, (0.06, 0.33, 1.29)), (12.6, REST["hand_r"])],
-        "fingers_r": [(0, "hold"), (1.1, "point"), (4.2, "point"), (5.1, "calm"), (6.5, "calm"), (7.2, "point"), (9.1, "point"), (10.0, "calm"), (12.5, "hold")],
+        "elbow_r": [(0, REST["elbow_r"]), (1.2, (0.85, 0.0, -0.27)), (11.5, (0.85, 0.0, -0.27)), (12.6, REST["elbow_r"])],
+        "hand_l": [(0, REST["hand_l"]), (1.2, across), (4.2, across), (5.1, lower), (6.4, lower), (7.1, across), (9.6, across), (10.4, lower), (11.4, lower), (12.6, REST["hand_l"])],
+        "hand_r": [(0, REST["hand_r"]), (0.15, REST["hand_r"]), (1.15, near), (11.4, near), (12.6, REST["hand_r"])],
+        "touch": touch,
+        "fingers_r": [(0, "hold"), (1.1, "tap"), (4.0, "tap"), (5.1, "calm"), (6.4, "calm"), (7.1, "tap"), (9.7, "tap"), (10.6, "calm"), (12.5, "hold")],
         "fingers_l": [(0, "hold"), (1.2, "calm"), (5.0, "claw"), (7.0, "calm"), (10, "claw"), (12.5, "hold")],
     }, REST, breath=3.3, seed=61)
     moves.act(b, "glad", 2.25, {
