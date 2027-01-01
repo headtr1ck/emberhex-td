@@ -54,9 +54,15 @@ def rack(parent, at, across, up, order, step="", r=0.043, long=0.44, gap=0.103):
         for i in range(1, up):
             add(box((w, 0.034, 0.012), (0, y, (i - up / 2) * gap)), stuff, parent, matrix=at)
     stripes(parent, w + 0.02, 0.028, at @ move(0, 0.290, h / 2 + 0.0165), 4, 0.004)
+    # the breech behind it, which new ones come out of: each has a dark mouth there
+    add(box((w + 0.050, 0.125, h + 0.050), (0, -0.0745, 0)), "hull", parent, bevel=0.012, matrix=at)
+    add(box((w + 0.060, 0.026, h + 0.060), (0, -0.030, 0)), "dark", parent, bevel=0.005, matrix=at)
+    add(box((w + 0.060, 0.022, h + 0.060), (0, -0.118, 0)), "dark", parent, bevel=0.005, matrix=at)
+    add(box((w * 0.7, 0.020, 0.008), (0, -0.074, h / 2 + 0.026)), "cyan", parent, matrix=at)
     for i in range(across):
         for j in range(up):
             place = at @ move((i - (across - 1) / 2) * gap, -0.01, ((up - 1) / 2 - j) * gap)
+            hole(parent, place @ move(0, -0.007, 0), 0.040)
             missile(loaded(order[i][j], place, long, parent, step), move(), r * 0.93, long)
 
 
@@ -139,7 +145,7 @@ def build():
     arms(on, 0.142)
     on = until(2, barrels)
     rack(on, move(0, -0.13, 0.045), 2, 2, ((0, 3), (2, 1)))
-    feed(0.46, 0.50, on)
+    feed(0.47, 0, on)
 
     # ── level 2: a box twice as broad, raised on a stand ──
     on = grown(2, until(3, head))
@@ -148,7 +154,7 @@ def build():
     on = grown(2, until(3, barrels))
     at = higher(0, 0.045) @ move(0, -0.14, 0.045)
     rack(on, at, 4, 2, ((0, 5), (6, 3), (2, 7), (4, 1)), "level_2_")
-    feed(0.46, 0.55, on, "level_2_")
+    feed(0.47, 0, on, "level_2_")
 
     # ── level 3: two tall boxes far apart, and a dish between them that finds the target ──
     on = grown(3, until(4, head))
@@ -164,7 +170,7 @@ def build():
         at = higher(0, 0.03) @ move(x * 0.270, -0.15, 0.04)
         side = int(x > 0)  # (from one box and from the other in turn)
         rack(on, at, 2, 3, ((side, 6 + side, 8 + side), (4 + side, 2 + side, 10 + side)), "level_3_")
-    feed(0.46, 0.55, on, "level_3_")
+    feed(0.47, 0, on, "level_3_")
 
     # ── form 0, Salvo: six large rockets side by side, spread like a fan ──
     on = path(0, head)
@@ -199,7 +205,13 @@ def build():
     on = path(1, barrels)
     at = tilt(8) @ move(0, -0.33, 0.105)
     warhead(loaded(0, at, 0.99, on, "form_1_"), move())
-    feed(1.35, 0, on, "form_1_")
+    feed(1.07, 0, on, "form_1_")
+    # the breech it comes out of, wide enough for its fins
+    add(box((0.345, 0.130, 0.345), (0, -0.125, 0)), "pale", on, bevel=0.020, matrix=at)
+    add(box((0.362, 0.034, 0.362), (0, -0.080, 0)), "dark", on, bevel=0.010, matrix=at)
+    add(box((0.318, 0.006, 0.318), (0, -0.0625, 0)), "black", on, matrix=at)
+    add(torus(0.120, 0.010, 24, 6), "violet", on, smooth=True, matrix=at @ move(0, -0.192, 0) @ tilt(90))
+    add(box((0.20, 0.030, 0.010), (0, -0.135, 0.174)), "violet", on, matrix=at)
     for x in (-1, 1):
         add(box((0.030, 0.58, 0.040), (x * 0.090, 0.36, -0.105)), "hull", on, bevel=0.006, matrix=at)
     for y in (0.17, 0.52):
@@ -371,8 +383,14 @@ def headhunter(head, barrels):
         add(box((0.018, 0.27, 0.012), (0, 0.255, 0.026)), "sight", on, matrix=move(0, centre) @ spin_z(a))
     for a in (45, 135, 225, 315):
         add(box((0.060, 0.070, 0.055), (0, big, 0.0)), "hull", on, bevel=0.008, matrix=move(0, centre) @ spin_z(a))
-    lance(loaded(0, move(0, -0.42, 0.062), 1.16, on, "end_1_1_"))
-    feed(1.45, 0, on, "end_1_1_")
+    at = move(0, -0.42, 0.062)
+    lance(loaded(0, at, 1.16, on, "end_1_1_"))
+    feed(1.27, 0, on, "end_1_1_")
+    # the breech it comes out of, as wide as its fins
+    add(lathe([(-0.190, 0.120), (-0.180, 0.165), (-0.160, 0.190), (-0.095, 0.190)], 32), "pale", on, smooth="round", matrix=at)
+    add(lathe([(-0.125, 0.198), (-0.092, 0.198), (-0.092, 0.180)], 32), "dark", on, smooth="round", matrix=at)
+    add(lathe([(-0.0945, 0.182), (-0.0940, 0.182)], 32), "black", on, matrix=at)
+    add(torus(0.196, 0.008, 32, 6), "sight", on, smooth=True, matrix=at @ move(0, -0.145, 0) @ tilt(90))
 
 
 def lance(parent):

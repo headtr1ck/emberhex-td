@@ -36,10 +36,11 @@ those of the ending before those of the form. A `rear` and a `front` hold for th
 
 **What is seen in a tube is what flies.** A shot takes the next tube in turn: what hangs there is gone from the
 model at that moment and is itself the shot, as large as it was and from where it was, and turns to its goal.
-Then the next one comes from `load`, up from below first and then forward, and is in its place just before the
-tube's next turn. `tube_2` has its tip at `muzzle_2`, under the same parent (`loaded()` in `machines.py` makes
+Then the next one comes from `load` and is in its place just before the tube's next turn. If that is behind the tube,
+what is still further back than the tail of a loaded one isn't drawn (`breech.rs`): there the model needs something closed
+with a dark mouth, at least 0.06 deep, that the rocket seems to come out of, and `load` as far back as the rocket is long. `tube_2` has its tip at `muzzle_2`, under the same parent (`loaded()` in `machines.py` makes
 both, `feed()` the `load`), and as with muzzles a form or a level may bring its own: `form_0_tube_3`,
-`end_0_1_load`. Where it waits it must be hidden, in a drum or below the ground, and an empty tube must look like one. All of
+`end_0_1_load`. If it comes from below it must be hidden there, and an empty tube must look like one. All of
 a kind share one mesh.
 
 **Each step must change the outline**, as seen from the game's angle at 130 pixels a hex: level 2 and 3 are

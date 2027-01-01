@@ -7,6 +7,7 @@ mod aim;
 mod battle;
 mod bloom;
 mod board;
+mod breech;
 mod camera;
 mod canvas;
 mod cores;

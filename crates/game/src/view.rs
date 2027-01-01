@@ -15,6 +15,7 @@ use game3_sim::sim::{Breed, Built, DT, Event, Group, Phase, RISING, Shot, ShotKi
 use crate::aim::{self, Arm, FLIES, Mount, Muzzle};
 use crate::battle::{Advance, Battle};
 use crate::board::{BIOMES, OnField, deep, den, height, into_ground, middle_of_reactor, on_map, world};
+use crate::breech::Breeches;
 use crate::canvas::{Canvas, Look};
 use crate::corpses::{self, Dead, Death, Wardrobe, Worn};
 use crate::dress;
@@ -74,12 +75,14 @@ pub(crate) struct Tube {
     step: Step,
     number: u8,
     pub(crate) node: Entity,
-    rest: Transform,
+    pub(crate) rest: Transform,
     /// Where it is in the world, in the picture that is drawn now.
     pub(crate) now: Transform,
     /// From its tail to its tip.
     long: f32,
     pub(crate) wears: (Handle<Mesh>, Handle<StandardMaterial>),
+    /// What wears it: while it is loaded, only the part of it that is out of its breech.
+    pub(crate) body: Entity,
     /// From 0, when it has just been fired, to 1, when there is another one.
     pub(crate) full: f32,
 }
@@ -179,12 +182,10 @@ impl Parts {
     }
 }
 
-/// How much of its way a new rocket still has before it, back in its tube and up to there, or nothing
-/// while none is seen. If it has to go `both` ways it comes up first and slides in then.
-fn loading(full: f32, both: bool) -> Option<(f32, f32)> {
+/// How much of its way a new rocket still has before it, or nothing while none is seen.
+fn loading(full: f32) -> Option<f32> {
     let part = (full - 0.12) / (CLICKS - 0.12);
-    let left = |from: f32, to: f32| 1.0 - smooth((part - from) / (to - from));
-    (part > 0.0).then(|| if both { (left(0.45, 1.0), left(0.0, 0.6)) } else { (left(0.0, 1.0), left(0.0, 1.0)) })
+    (part > 0.0).then(|| 1.0 - smooth(part))
 }
 
 /// So much of the time that a tube has is over when the new rocket is in its place.
@@ -266,10 +267,10 @@ fn find_parts(
         } else if name.rsplit_once("arm_").is_some_and(|(_, n)| number(n)) {
             mount.arms.push(Arm { node: e, rest: *at, turned: (0.0, 0.0) });
         } else if let Some((_, n)) = name.rsplit_once("tube_") {
-            let wears = children.iter_descendants(e).find_map(|c| worn.get(c).ok());
-            if let (Ok(number), Some((mesh, material))) = (n.parse(), wears) {
+            let wears = children.iter_descendants(e).find_map(|c| worn.get(c).ok().map(|w| (c, w)));
+            if let (Ok(number), Some((body, (mesh, material)))) = (n.parse(), wears) {
                 let wears = (mesh.0.clone(), material.0.clone());
-                parts.tubes.push(Tube { step, number, node: e, rest: *at, now: *at, long: 0.0, wears, full: 1.0 });
+                parts.tubes.push(Tube { step, number, node: e, rest: *at, now: *at, long: 0.0, wears, body, full: 1.0 });
             }
         } else if name == "load" || name.ends_with("_load") {
             parts.loads.push((step, at.translation.z, -at.translation.y));
@@ -379,6 +380,8 @@ fn towers(
     mut views: Query<(&mut TowerView, &mut Parts, &mut Transform), Without<Turning>>,
     mut nodes: Query<(&mut Transform, &mut Visibility), (Without<TowerView>, Without<Turning>)>,
     spots: Query<&GlobalTransform>,
+    mut bodies: Query<&mut Mesh3d>,
+    (mut breeches, mut meshes): (ResMut<Breeches>, ResMut<Assets<Mesh>>),
     mut fx: ResMut<Effects>,
     time: Res<Time>,
 ) {
@@ -428,6 +431,9 @@ fn towers(
                 if let Ok((mut at, mut v)) = nodes.get_mut(tube.node) {
                     (*at, *v) = (tube.rest, Visibility::Inherited);
                 }
+                if let Ok(mut body) = bodies.get_mut(tube.body) {
+                    body.0 = tube.wears.0.clone();
+                }
             }
         }
         let idle = b.paused || t.out > 0.0;
@@ -444,7 +450,12 @@ fn towers(
         };
         let run = if idle { 0.0 } else { b.passes(dt) };
         let more = if b.sim.surge > 0.0 { Power::Surge.strength(b.sim.setup.perks.power(Power::Surge)) } else { 0.0 };
-        reload(&mut parts, t, run * (1.0 + more), &mut nodes, &spots);
+        reload(&mut parts, t, run * (1.0 + more), &mut nodes, &spots, |tube, back, behind| {
+            let out = breeches.out(&tube.wears.0, back, behind, &mut meshes);
+            if let Some(mut body) = bodies.get_mut(tube.body).ok().filter(|b| b.0 != out) {
+                body.0 = out;
+            }
+        });
         if !idle {
             if t.stats.ending == Some(Ending::Barrage) {
                 // the next one comes up to the top
@@ -493,13 +504,15 @@ fn towers(
     });
 }
 
-/// New rockets slide into the tubes that were fired, each just in time for its next turn.
+/// New rockets slide into the tubes that were fired, each just in time for its next turn. `shows` is told how far
+/// each has to come, and how much of that is still before it.
 fn reload(
     parts: &mut Parts,
     t: &Built,
     run: f32,
     nodes: &mut Query<(&mut Transform, &mut Visibility), (Without<TowerView>, Without<Turning>)>,
     spots: &Query<&GlobalTransform>,
+    mut shows: impl FnMut(&Tube, f32, f32),
 ) {
     let (tubes, back, down) = parts.tubes(t.level, t.form);
     // who fires fast has more tubes, and more time for each
@@ -510,15 +523,16 @@ fn reload(
     for tube in tubes.iter_mut().filter(|t| t.full < 1.0) {
         tube.full = (tube.full + run * t.stats.rate / shots).min(1.0);
         let (Ok((mut at, mut seen)), Ok(spot)) = (nodes.get_mut(tube.node), spots.get(tube.node)) else { continue };
-        let Some((behind, below)) = loading(tube.full, back > 0.0 && down > 0.0) else {
+        let Some(behind) = loading(tube.full) else {
             *seen = Visibility::Hidden;
             continue;
         };
         *seen = Visibility::Inherited;
+        shows(tube, back, behind);
         // it goes a little too far, and settles
         let click = 0.022 * ((tube.full - CLICKS).max(0.0) / (1.0 - CLICKS) * PI).sin();
         let up = tube.rest.rotation * spot.rotation().inverse() * Vec3::Y;
-        at.translation = tube.rest.translation + tube.rest.rotation * Vec3::Z * (back * behind - click) - up * down * below;
+        at.translation = tube.rest.translation + tube.rest.rotation * Vec3::Z * (back * behind - click) - up * down * behind;
     }
 }
 
@@ -1577,7 +1591,7 @@ fn draw(
 }
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Shown>().add_systems(
+    app.init_resource::<Shown>().init_resource::<Breeches>().add_systems(
         Update,
         (
             furnish,

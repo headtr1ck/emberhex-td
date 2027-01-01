@@ -10,6 +10,7 @@ use game3_sim::perks::MASTERY;
 use super::field::*;
 use super::game::*;
 use crate::battle::Battle;
+use crate::breech::before;
 use crate::view::{Parts, suits};
 
 /// One tower, and a crowd before it that doesn't die.
@@ -187,4 +188,55 @@ fn a_rocket_flies_on_when_its_tower_is_gone_and_a_better_tower_is_full() {
     assert!(g.get::<Battle>().sim.shots.iter().any(|s| s.flown > 0.0));
     g.seconds(3.0);
     assert!(g.get::<Battle>().sim.shots.is_empty());
+}
+
+/// How far back it reaches.
+fn tail(mesh: &Mesh) -> f32 {
+    let at = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
+    at.iter().map(|p| p[2]).fold(f32::MIN, f32::max)
+}
+
+#[test]
+fn a_new_rocket_is_never_seen_behind_its_breech() {
+    let forms = [(1, 0), (2, 0), (3, 0), (TOP, 0), (TOP, 1), (TOP, 2), (LAST, 3), (LAST, 4), (LAST, 5), (LAST, 6), (LAST, 7)];
+    for (level, form) in forms {
+        let mut g = range(Tower::Rockets, level, form);
+        g.until("the first rocket", |g| !flying(g).is_empty());
+        // (the great bomb comes up through the hatch in its carriage)
+        let (mut cut, below) = (0, form == 4);
+        for _ in 0..(4.0 / FRAME) as u32 {
+            g.frame();
+            let world = g.app.world_mut();
+            let all: Vec<_> = world
+                .query::<&Parts>()
+                .iter(world)
+                .flat_map(|p| &p.tubes)
+                .map(|t| (t.node, t.body, t.rest, t.wears.0.clone(), t.full))
+                .collect();
+            for (node, body, rest, whole, full) in all {
+                let (worn, meshes) = (&world.get::<Mesh3d>(body).unwrap().0, world.resource::<Assets<Mesh>>());
+                if full == 1.0 {
+                    assert_eq!(*worn, whole, "it is whole when it can be fired");
+                }
+                if *world.get::<Visibility>(node).unwrap() == Visibility::Hidden {
+                    continue;
+                }
+                let back = (world.get::<Transform>(node).unwrap().translation - rest.translation).dot(rest.rotation * Vec3::Z);
+                let out = back + tail(meshes.get(worn).unwrap()) - tail(meshes.get(&whole).unwrap());
+                assert!(out < 0.06 || below, "{out} of it is seen behind the breech: form {form} of level {level}");
+                cut += u32::from(*worn != whole);
+            }
+        }
+        assert_eq!(cut > 0, !below, "form {form} of level {level}");
+    }
+}
+
+#[test]
+fn a_mesh_is_cut_straight() {
+    let whole = Mesh::from(Cuboid::new(0.2, 0.2, 1.0));
+    let part = before(&whole, 0.3).unwrap();
+    assert!((tail(&part) - 0.2).abs() < 1e-5);
+    let tip = |m: &Mesh| m.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().iter().map(|p| p[2]).fold(f32::MAX, f32::min);
+    assert_eq!(tip(&part), tip(&whole));
+    assert_eq!(before(&whole, 1.5).unwrap().count_vertices(), 0);
 }
