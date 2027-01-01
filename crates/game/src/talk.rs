@@ -2,7 +2,7 @@
 
 use game3_sim::cores::SUBJECTS;
 use game3_sim::kinds::{Enemy, Tower};
-use game3_sim::levels::{LEVELS, PER_SECTOR, reward};
+use game3_sim::levels::{PER_SECTOR, reward};
 use game3_sim::perks::{MASTERY, RANKS, THIRD};
 use game3_sim::powers::{POWER_RANKS, POWERS, Power};
 
@@ -233,12 +233,5 @@ pub fn too_dear(bench: Bench, which: usize) -> &'static str {
         }
         Bench::Research => "I can't read what I don't have. Look out for one of them that shimmers, and mind that it doesn't get past you.",
         Bench::Powers => "There are not enough stars for that. I have looked out of the window as well. Those do not count.",
-    }
-}
-
-impl Progress {
-    /// Whether this creature came in any level that is open.
-    pub fn met(&self, e: Enemy) -> bool {
-        LEVELS[..=self.won().min(LEVELS.len() - 1)].iter().any(|l| l.enemies().contains(&e))
     }
 }

@@ -5,6 +5,14 @@ that of its release.
 
 ## Unreleased
 
+## Unreleased
+
+### Fixed
+
+- **The archive keeps to those you have met.** A creature or a sort of alpha counts as met once it has come out of a hive
+  in one of your fights, no longer as soon as its level is open. Touching the others doesn't tell who they are any more.
+  The bio lab goes by the same rule.
+
 ## 0.3.1 - 2027-01-01
 
 ### Changed

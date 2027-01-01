@@ -163,7 +163,8 @@ fn it_is_known_whether_something_can_be_bought() {
     assert!(Progress { stars: vec![3; 4], ..nothing.clone() }.can_buy(), "the lance is there");
     assert!(Progress { cinders: MASTERY_PRICE[0], ..nothing.clone() }.can_buy(), "cinders buy mastery");
     let cores = |which: usize| Cores { found: std::array::from_fn(|i| u32::from(i == which)), ..default() };
-    assert!(Progress { cores: cores(0), ..nothing.clone() }.can_buy(), "a core buys research");
+    let met = Progress { seen: [SUBJECTS[0].spec().id.to_string()].into(), ..nothing.clone() };
+    assert!(Progress { cores: cores(0), ..met }.can_buy(), "a core buys research");
     assert!(!Progress { cores: cores(9), ..nothing.clone() }.can_buy(), "nobody has met a burrower");
     let mut all = Progress { cinders: 100_000, ..collector(ALL) };
     all.perks.ranks = [RANKS; 10];

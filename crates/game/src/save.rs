@@ -4,12 +4,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use crate::battle::Battle;
+use crate::dress::word;
 use bevy::prelude::*;
 use game3_sim::cores::Cores;
 use game3_sim::kinds::{Enemy, TOWERS, Tower};
-use game3_sim::levels::{LEVELS, cinders, unlocked};
+use game3_sim::levels::{LEVELS, Level, cinders, unlocked};
 use game3_sim::perks::Perks;
 use game3_sim::powers::{POWERS, Power};
+use game3_sim::sim::{Breed, Creature};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -65,6 +67,8 @@ pub struct Progress {
     pub heard: BTreeSet<usize>,
     /// How many of each creature were killed, by its id.
     pub kills: BTreeMap<String, u32>,
+    /// Who came out of a hive in any fight: creatures by their id, and sorts of alphas by their word.
+    pub seen: BTreeSet<String>,
     pub loadout: Vec<Tower>,
     pub settings: Settings,
     /// How to build and better towers was shown.
@@ -168,6 +172,25 @@ impl Progress {
     }
     pub fn killed(&mut self, enemy: Enemy) {
         *self.kills.entry(enemy.spec().id.into()).or_default() += 1;
+    }
+    /// Takes down who is on the field. Says whether anybody is new.
+    pub fn meet(&mut self, creatures: &[Creature]) -> bool {
+        let leads = |c: &Creature| (c.alpha > 1.0).then(|| word(c.breed));
+        let new: Vec<&str> =
+            creatures.iter().flat_map(|c| [Some(c.kind.spec().id), leads(c)]).flatten().filter(|id| !self.seen.contains(*id)).collect();
+        self.seen.extend(new.iter().map(|id| id.to_string()));
+        !new.is_empty()
+    }
+    /// Whether this creature was met: in a fight, or in a level that was won before this was written down.
+    pub fn met(&self, e: Enemy) -> bool {
+        self.seen.contains(e.spec().id) || self.kills(e) > 0 || self.behind().any(|l| l.enemies().contains(&e))
+    }
+    /// The same for a sort of alphas.
+    pub fn met_leader(&self, b: Breed) -> bool {
+        self.seen.contains(word(b)) || self.behind().any(|l| l.breeds().contains(&b))
+    }
+    fn behind(&self) -> impl Iterator<Item = &'static Level> {
+        LEVELS.iter().take(self.won())
     }
     pub fn kills(&self, enemy: Enemy) -> u32 {
         self.kills.get(enemy.spec().id).copied().unwrap_or(0)

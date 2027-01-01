@@ -898,29 +898,32 @@ fn archive(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, talks: 
     }
     list(p, at, 0.0).with_children(|l| {
         let grid = fixed(Node { flex_wrap: FlexWrap::Wrap, row_gap: px(10), justify_content: JustifyContent::Center, ..row(10.0) });
-        // known is whoever came in a level that is open
-        let known = |e: Enemy| progress.met(e);
-        let met = ENEMIES.into_iter().filter(|e| known(*e)).count();
+        let met = ENEMIES.into_iter().filter(|e| progress.met(*e)).count();
         l.spawn((
             art.text(format!("{met} of {} met. Touch one to read about it.", ENEMIES.len()), 15.0, DIM),
             Node { margin: UiRect::bottom(px(8)), ..default() },
         ));
         l.spawn((grid, Pickable::IGNORE)).with_children(|g| {
             for e in ENEMIES {
-                let known = known(e);
                 let node = Node { width: px(116), height: px(134), ..column(2.0) };
+                if !progress.met(e) {
+                    // only an outline, and nothing to be had by touching it
+                    let node = Node { border: UiRect::all(px(1)), ..node };
+                    g.spawn((middle(node), BorderColor::all(EDGE.with_alpha(0.4)), Pickable::IGNORE)).with_children(|b| {
+                        b.spawn(art.portrait(e.spec().id, 88.0, Color::srgba(0.0, 0.0, 0.0, 0.95)));
+                        b.spawn((art.strong("Not met yet", 14.0, FAINT), TextLayout::justify(Justify::Center)));
+                    });
+                    continue;
+                }
                 g.spawn(button(Act::ShowEnemy(e), Kind::Plain, middle(node))).with_children(|b| {
-                    b.spawn(art.portrait(e.spec().id, 88.0, if known { Color::WHITE } else { Color::srgba(0.0, 0.0, 0.0, 0.95) }));
-                    b.spawn((
-                        art.strong(if known { e.spec().name } else { "Not met yet" }, 14.0, if known { INK } else { FAINT }),
-                        TextLayout::justify(Justify::Center),
-                    ));
+                    b.spawn(art.portrait(e.spec().id, 88.0, Color::WHITE));
+                    b.spawn((art.strong(e.spec().name, 14.0, INK), TextLayout::justify(Justify::Center)));
                 });
             }
         });
         l.spawn((art.strong("WHO LEADS THEM", 15.0, BAD), Node { margin: UiRect::vertical(px(8)), ..default() }));
         for b in BREEDS {
-            let known = LEVELS[..=progress.won().min(LEVELS.len() - 1)].iter().any(|l| l.breeds().contains(&b));
+            let known = progress.met_leader(b);
             let node = fixed(Node { padding: UiRect::all(px(10)), margin: UiRect::bottom(px(8)), ..row(12.0) });
             l.spawn((panel(node), Pickable::IGNORE)).with_children(|r| {
                 let kind = if b == Breed::Drifter { Enemy::Spore } else { Enemy::Crawler };

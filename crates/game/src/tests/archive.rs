@@ -1,9 +1,11 @@
 use bevy::prelude::KeyCode;
-use game3_sim::kinds::{ENEMIES, Enemy};
+use game3_sim::kinds::{ENEMIES, Enemy, Tower};
 use game3_sim::levels::LEVELS;
-use game3_sim::sim::BREEDS;
+use game3_sim::sim::{BREEDS, Breed};
 
+use super::field::{at_level, send};
 use super::game::*;
+use crate::battle::Battle;
 use crate::save::Progress;
 use crate::story::{NOTES, enough, lore};
 use crate::ui::{Act, Screen};
@@ -75,6 +77,42 @@ fn whoever_was_not_met_has_no_name() {
 }
 
 #[test]
+fn only_who_was_met_can_be_touched() {
+    let progress = veteran(4);
+    let mut g = archive(&progress);
+    g.tap(Act::Shelf(false));
+    let met = ENEMIES.map(|e| progress.met(e));
+    assert!(met.contains(&true) && met.contains(&false));
+    assert_eq!(ENEMIES.map(|e| g.place(Act::ShowEnemy(e)).is_some()), met);
+}
+
+#[test]
+fn a_level_that_is_open_is_not_one_that_was_played() {
+    for won in 0..LEVELS.len() {
+        let progress = veteran(won);
+        let before: Vec<Enemy> = LEVELS[..won].iter().flat_map(|l| l.enemies()).collect();
+        ENEMIES.iter().for_each(|e| assert_eq!(progress.met(*e), before.contains(e), "{e:?} after {won} levels"));
+    }
+}
+
+#[test]
+fn whoever_comes_out_of_the_hive_is_met_even_if_it_gets_away() {
+    let mut g = Game::new();
+    assert!(ENEMIES.iter().all(|e| !g.saved().met(*e)), "the fight behind the menu doesn't count");
+    at_level(&mut g, 0, &[Tower::Pulse]);
+    send(&mut g, &[(Enemy::Manta, 1)]);
+    g.seconds(2.0);
+    let saved = g.saved();
+    assert!(saved.met(Enemy::Manta) && saved.kills(Enemy::Manta) == 0);
+    assert!(!saved.met(Enemy::Crawler) && !saved.met_leader(Breed::Leader));
+    let sim = &mut g.change::<Battle>().sim;
+    (sim.creatures[0].alpha, sim.creatures[0].breed) = (4.0, Breed::Plated);
+    g.seconds(0.2);
+    let saved = g.saved();
+    assert!(saved.met_leader(Breed::Plated) && !saved.met_leader(Breed::Leader));
+}
+
+#[test]
 fn the_sorts_of_alphas_are_told_of_once_they_were_met() {
     let told = |won: usize| {
         let mut g = archive(&veteran(won));
@@ -82,7 +120,7 @@ fn the_sorts_of_alphas_are_told_of_once_they_were_met() {
         let words = g.words();
         BREEDS.map(|b| words.lines().any(|l| l == b.told().0) && words.contains(crate::story::leads(b)))
     };
-    assert_eq!(told(0), [true, false, false, false, false]);
+    assert_eq!(told(0), [false; 5]);
     assert_eq!(told(LEVELS.len()), [true; 5]);
 }
 

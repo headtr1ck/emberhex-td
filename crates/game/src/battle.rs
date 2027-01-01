@@ -255,6 +255,11 @@ fn count(mut commands: Commands, battle: Option<ResMut<Battle>>, mut progress: R
                 progress.killed(*enemy);
             }
         }
+        // (touched only when there is something new, since all that shows it is drawn again then)
+        if progress.bypass_change_detection().meet(&b.sim.creatures) {
+            progress.set_changed();
+            progress.save();
+        }
     }
     // these are written down at once, so that they count however the mission ends
     let found: Vec<Enemy> = b.events.iter().filter_map(|e| if let Event::Core { enemy, .. } = e { Some(*enemy) } else { None }).collect();

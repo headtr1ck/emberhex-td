@@ -409,6 +409,11 @@ fn research(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, chosen
             });
         }
     });
+    if !Bench::Research.there(chosen, progress) {
+        // (so it is before the first fight)
+        p.spawn(art.text("There is nothing to look at until you have met one of them.", 14.0, DIM));
+        return;
+    }
     let (name, about) = RESEARCH[chosen];
     head(p, art, name, progress.perks.ranks[chosen], RANKS, CORE);
     p.spawn(art.text(format!("Each step: {about}"), 14.0, DIM));
