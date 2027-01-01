@@ -14,3 +14,4 @@ pub mod perks;
 pub mod powers;
 pub mod sim;
 pub mod strengths;
+pub mod trial;

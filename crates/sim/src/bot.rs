@@ -5,7 +5,7 @@
 
 use crate::hex::{Hex, Pos};
 use crate::kinds::{Ending, Enemy, Harm, LAST, Reach, Stats, TOP, Tower, ending, path};
-use crate::map::{Cell, Field, hex_of};
+use crate::map::{Cell, Field, Map, hex_of};
 use crate::sim::{Phase, Setup, Sim, boosted, growth_of, relays};
 
 pub type Plan = (Tower, u8, u8, Hex);
@@ -19,6 +19,12 @@ pub struct Bot {
     pub few: usize,
     /// In which wave and with how many towers it began to save up, and for what price.
     pub saving: Option<(usize, usize, u32)>,
+    /// Of so many hexes in a hundred it thinks at all: those who place badly overlook most. And which those are.
+    pub sees: (u32, u32),
+    /// Where it means to build on open ground so that the way gets long: see `maze`. And in which part of the waves it
+    /// wants to be done with that; 0 is before it betters anything.
+    pub maze: Vec<Hex>,
+    pub built_by: f32,
 }
 
 enum Buy {
@@ -246,7 +252,22 @@ fn value(sim: &Sim, towers: &[Plan], ways: &Ways, threats: &[Threat]) -> f32 {
 
 impl Bot {
     pub fn new(allowed: &[Tower]) -> Self {
-        Self { allowed: allowed.to_vec(), spent: Default::default(), few: usize::MAX, saving: None }
+        Self {
+            allowed: allowed.to_vec(),
+            spent: Default::default(),
+            few: usize::MAX,
+            saving: None,
+            sees: (100, 0),
+            maze: vec![],
+            built_by: 0.0,
+        }
+    }
+
+    /// Whether it thinks of this hex at all.
+    fn notices(&self, cell: usize) -> bool {
+        let mut x = (cell as u32 + 1).wrapping_mul(0x9E37_79B9) ^ self.sees.1.wrapping_mul(0x85EB_CA6B);
+        x = (x ^ (x >> 15)).wrapping_mul(0x2C1B_3C6D);
+        (x ^ (x >> 12)) % 100 < self.sees.0
     }
 
     fn threats(sim: &Sim) -> Vec<Threat> {
@@ -328,7 +349,11 @@ impl Bot {
                 best = Some((score, price, buy));
             }
         };
-        for (i, t) in sim.towers.iter().enumerate() {
+        // (what can't be built now, as somebody stands there, has to wait)
+        let part = (sim.wave as f32 + 1.0) / (self.built_by * sim.setup.waves.len() as f32).max(1e-3);
+        let due = (self.maze.len() as f32 * part.min(1.0)).ceil() as usize;
+        let wall = self.maze.iter().take(due).copied().find(|h| sim.room(*h).is_ok());
+        for (i, t) in sim.towers.iter().enumerate().filter(|_| wall.is_none()) {
             if t.level < t.kind.last() {
                 let price = sim.price(t.kind, t.level + 1);
                 let ways = match t.level + 1 {
@@ -348,11 +373,11 @@ impl Bot {
         for i in 0..cells {
             let hex = hex_of(i);
             let cell = sim.setup.map.cells[i];
-            if !cell.buildable() || sim.tower_at(hex).is_some() {
+            if !cell.buildable() || sim.tower_at(hex).is_some() || wall.is_some_and(|w| w != hex) || !self.notices(i) {
                 continue;
             }
             let near = |p: &Pos| p.distance(hex.centre()) < 3.3;
-            if !here.ground.iter().chain(&here.air).flatten().any(near) || sim.room(hex).is_err() {
+            if wall.is_none() && !here.ground.iter().chain(&here.air).flatten().any(near) || sim.room(hex).is_err() {
                 continue;
             }
             // on open ground a tower may change the way
@@ -361,8 +386,10 @@ impl Bot {
             for kind in &self.allowed {
                 let mut then = now.clone();
                 then.push((*kind, 1, 0, hex));
+                let gain = value(sim, &then, changed.as_ref().unwrap_or(&here), &threats) - base;
                 consider(
-                    value(sim, &then, changed.as_ref().unwrap_or(&here), &threats) - base,
+                    // (a wall is worth it even if it changes nothing yet)
+                    if wall.is_some() { gain.max(0.0) + 0.01 } else { gain },
                     sim.price(*kind, 1),
                     Buy::Build(*kind, hex),
                 );
@@ -394,6 +421,69 @@ impl Bot {
         }
         false
     }
+}
+
+/// Where so many towers make the ways longest on open ground, in the order in which they help most. Somebody who
+/// plans does that in their head; the scripted player itself never looks further than the next tower.
+pub fn maze(map: &Map, towers: usize, seed: u32) -> Vec<Hex> {
+    let ground: Vec<Hex> = (0..map.cells.len()).filter(|i| map.cells[*i] == Cell::Ground).map(hex_of).collect();
+    if ground.len() <= towers {
+        return vec![];
+    }
+    let length = |walls: &[Hex]| {
+        let field = Field::new(map, |h| walls.contains(&h));
+        let steps: Option<Vec<u16>> = map.entrances.iter().map(|e| field.steps(*e)).collect();
+        // (the shortest counts most: that is where they would get through)
+        steps.map(|s| s.iter().map(|x| f32::from(*x)).sum::<f32>() / s.len() as f32 + f32::from(*s.iter().min().unwrap()))
+    };
+    let mut luck = seed.wrapping_mul(2_654_435_761) | 1;
+    let mut roll = |n: usize| {
+        luck ^= luck << 13;
+        luck ^= luck >> 17;
+        luck ^= luck << 5;
+        (luck >> 4) as usize % n
+    };
+    let mut walls: Vec<Hex> = vec![];
+    while walls.len() < towers {
+        let hex = ground[roll(ground.len())];
+        if !walls.contains(&hex) {
+            walls.push(hex);
+            if length(&walls).is_none() {
+                walls.pop();
+            }
+        }
+    }
+    let mut now = length(&walls).unwrap_or(0.0);
+    let mut best = (now, walls.clone());
+    const TRIES: usize = 12_000;
+    for n in 0..TRIES {
+        let hex = if roll(3) > 0 { walls[roll(towers)].neighbours()[roll(6)] } else { ground[roll(ground.len())] };
+        if walls.contains(&hex) || map.cell(hex) != Some(Cell::Ground) {
+            continue;
+        }
+        let which = roll(towers);
+        let old = std::mem::replace(&mut walls[which], hex);
+        // it takes steps back at first, and hardly any towards the end
+        let warm = 1.5 * (1.0 - n as f32 / TRIES as f32).powi(2) + 0.02;
+        match length(&walls) {
+            Some(then) if then >= now || ((then - now) / warm).exp() * 1000.0 > roll(1000) as f32 => now = then,
+            _ => walls[which] = old,
+        }
+        if now > best.0 {
+            best = (now, walls.clone());
+        }
+    }
+    let mut left = best.1;
+    let mut order = vec![];
+    while !left.is_empty() {
+        // what is missed least comes last
+        let without =
+            |i: usize| length(&left.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, h)| *h).collect::<Vec<_>>()).unwrap_or(0.0);
+        let least = (0..left.len()).max_by(|a, b| without(*a).total_cmp(&without(*b))).unwrap();
+        order.push(left.remove(least));
+    }
+    order.reverse();
+    order
 }
 
 /// How many towers it might make do with: few that are bettered to the end, or many.

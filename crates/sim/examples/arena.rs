@@ -4,6 +4,7 @@
 //!
 //!   arena < moves                 does what the moves say, one a line, and tells what came of it
 //!   arena towers [enemy …]        how much each tower holds for what it costs, at every step
+//!   arena mixed [tower …]         how much more a mixed defence holds of real waves with each tower
 //!   arena enemies                 how dangerous each creature is for what it is worth to a wave
 //!
 //! The moves:
@@ -28,6 +29,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 use game3_sim::bot::expect;
 use game3_sim::hex::Hex;
 use game3_sim::kinds::{ENEMIES, Enemy, HARMS, LAST, TOP, TOWERS, Tower, choice, end, ending, path};
+use game3_sim::levels::LEVELS;
 use game3_sim::map::{COLS, Cell, ROWS, hex_of};
 use game3_sim::maps;
 use game3_sim::perks::{Perks, THIRD};
@@ -383,6 +385,67 @@ fn enemies() {
     }
 }
 
+/// Waves as they really come: of these levels (counted from 1) the one after two thirds of them, without its leaders.
+const REAL: [usize; 8] = [9, 15, 23, 29, 38, 47, 56, 63];
+/// What already stands: all-round, but not strong.
+const STANDS: [&[&str]; 3] = [
+    &["pulse-3", "pulse-3", "flak-3", "mortar-3"],
+    &["rockets-3", "pulse-3", "flamer-3", "flak-3"],
+    &["tesla-3", "railgun-3", "minelayer-3", "pulse-3"],
+];
+
+fn real(level: usize) -> Vec<Sent> {
+    let waves = LEVELS[level - 1].waves(level - 1);
+    let mut all: Vec<Sent> = vec![];
+    for g in waves[waves.len() * 2 / 3].0.iter().filter(|g| g.alpha <= 1.0 && !g.enemy.spec().boss) {
+        match all.iter_mut().find(|s| s.0 == g.enemy) {
+            Some(s) => s.1 += g.count,
+            None => all.push((g.enemy, g.count, None)),
+        }
+    }
+    all
+}
+
+/// What is there before the tower that is asked about: for each wave, defence and field, and how much that holds.
+pub fn standing() -> Vec<(Arena, f32)> {
+    let work: Vec<(usize, usize, usize)> =
+        REAL.iter().flat_map(|l| (0..STANDS.len()).flat_map(move |d| FIELDS.map(move |m| (*l, d, m)))).collect();
+    spread(&work, |(level, d, map)| {
+        let mut a = Arena::new(*map);
+        a.sent = real(*level);
+        STANDS[*d].iter().for_each(|n| drop(a.best(Build::from_name(n).unwrap())));
+        let holds = a.hold().unwrap_or(0.0).max(0.05);
+        (a, holds)
+    })
+}
+
+/// How many times as much a defence holds with as many of these as `PURSE` pays for, brought to just that price.
+pub fn adds(b: Build, to: &(Arena, f32)) -> f32 {
+    let (mut a, before) = to.clone();
+    for _ in 0..(PURSE as f32 / b.price() as f32).round().clamp(1.0, 8.0) as u32 {
+        if a.best(b).is_err() {
+            break;
+        }
+    }
+    let own: u32 = a.towers.iter().skip(to.0.towers.len()).map(|t| t.0.price()).sum();
+    let more = (a.hold().unwrap_or(0.0) / before).max(1.0) - 1.0;
+    1.0 + more * PURSE as f32 / own.max(1) as f32
+}
+
+fn mixed(named: &[String]) {
+    println!("How many times as much a mixed defence holds of real waves when {PURSE} ember more are spent on this tower.");
+    println!("(mean of {} waves, {} defences and maps {FIELDS:?}; then wave by wave, of levels {REAL:?})\n", REAL.len(), STANDS.len());
+    let stands = standing();
+    let builds: Vec<Build> =
+        Build::all().into_iter().filter(|b| named.is_empty() || named.iter().any(|n| *n == b.name() || *n == b.kind.spec().id)).collect();
+    let work: Vec<(Build, usize)> = builds.iter().flat_map(|b| (0..stands.len()).map(move |s| (*b, s))).collect();
+    let found = spread(&work, |(b, s)| adds(*b, &stands[*s]));
+    for (b, row) in builds.iter().zip(found.chunks(stands.len())) {
+        let each: String = row.chunks(stands.len() / REAL.len()).map(|w| format!("{:7.2}", mean(w))).collect();
+        println!("{:16} {} {:5} {:6.2}  |{each}", b.name(), b.level, b.price(), mean(row));
+    }
+}
+
 /// Whom that sort of alpha is seen on.
 fn leads(b: Breed) -> Enemy {
     if b == Breed::Drifter { Enemy::Spore } else { Enemy::Crawler }
@@ -558,6 +621,7 @@ fn main() {
             });
         }
         Some("enemies") => enemies(),
+        Some("mixed") => mixed(&args[1..]),
         _ => {
             let mut a = Arena::new(0);
             for line in std::io::stdin().lines().map_while(Result::ok) {
