@@ -156,6 +156,7 @@ impl Talks {
             let threads: Vec<i32> = [game, me()].into_iter().chain(helpers()).collect();
             self.session = api().and_then(|api| Session::new(api, &threads));
             TAKEN.store(self.session.is_some(), Relaxed);
+            info!("the system takes hints for {} threads: {}", threads.len(), self.session.is_some());
         }
         self.session.iter().for_each(|s| s.report(took));
     }
