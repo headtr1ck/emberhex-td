@@ -962,8 +962,12 @@ fn what_works_on_after_a_tower_is_gone_is_still_its_own() {
 
 #[test]
 fn a_powder_keg_is_told_from_the_shots_and_the_fire_before_it() {
-    let (_, events, _) = against(Tower::Pulse, ending(1, 1), Enemy::Crawler, 20, 60);
-    let dead = deaths(&events);
+    let mut sim = field(0, vec![group(Enemy::Crawler, 20)]);
+    // (so strong that its shots don't kill them before the fire spreads)
+    sim.setup.strength = 10.0;
+    put(&mut sim, Tower::Pulse, Hex::new(4, 6), LAST, ending(1, 1));
+    sim.call_wave();
+    let dead = deaths(&run(&mut sim, 60));
     let ends = |d: &(Harm, Option<Weapon>)| d.1.and_then(|w| w.ending()) == Some(Ending::PowderKeg);
     assert!(dead.iter().all(ends));
     assert!(dead.iter().any(|d| d.0 == Harm::Blast), "nobody was blown up: {dead:?}");

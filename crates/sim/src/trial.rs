@@ -98,7 +98,11 @@ impl Player {
     pub fn best(level: usize, six: &[Tower]) -> Vec<Self> {
         let p = Self::good(level, six.to_vec());
         let again = |sees, number| Self { sees: (sees, number), ..p.clone() };
-        std::iter::once(p.clone()).chain((1..4).map(|n| again(60, n))).chain((4..9).map(|n| again(30, n))).collect()
+        std::iter::once(p.clone())
+            .chain((1..4).map(|n| again(60, n)))
+            .chain((4..9).map(|n| again(30, n)))
+            .chain((9..24).map(|n| again(20, n)))
+            .collect()
     }
 
     /// Whether any of its habits brings it through: won at all, or without losing anything.

@@ -161,27 +161,27 @@ fn hone(level: usize, f: &mut Found) {
     // the three best think about it again
     let best = clean.iter().take(3).map(|(_, t)| (Player::best(level, t).iter().map(|p| margin(p, true)).fold(0.0, f32::max), *t));
     let (most, six) = best.max_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
-    let won: Vec<(f32, f32, &Vec<Tower>)> = clean.iter().map(|(c, t)| (margin(&Player::good(level, t.to_vec()), false), *c, *t)).collect();
+    let won: Vec<(f32, f32, &Vec<Tower>)> =
+        clean.iter().map(|(c, t)| (margin(&Player::good(level, t.to_vec()), false).max(*c), *c, *t)).collect();
     let mut wins: Vec<f32> = won.iter().map(|w| w.0).collect();
     wins.sort_by(f32::total_cmp);
-    let half = wins[((1.0 - WINNING) * (wins.len() - 1) as f32) as usize];
+    // (where there are hardly any towers to choose from, what counts is who thinks about the places)
+    let half = if wins.len() < 4 { most } else { wins[((1.0 - WINNING) * (wins.len() - 1) as f32) as usize] };
     let mut times = (most / SPARE).min(half);
     // the advice is a team that surely wins but loses something: to find a better one is up to those who play
-    let sound = |times: f32| {
-        let sure = won.iter().filter(|w| w.0 >= times * 1.15).min_by(|a, b| {
-            let off = |w: &(f32, f32, &Vec<Tower>)| (w.1 / times - 0.85).abs();
-            off(a).total_cmp(&off(b))
-        });
-        sure.map_or(six, |w| w.2)
-    };
-    // and nobody needs more than half of the usual upgrades to win at all
+    // nobody needs more than half of the usual upgrades to win at all
     let poor = |times: f32, six: &[Tower]| {
         let set = Setup { bosses, ..setup_with(level, scarce(level, six), each.clone()) };
         play_best(&stronger(&set, times), six).0.phase == Phase::Won
     };
-    while !(poor(times, six) && poor(times, sound(times))) && times > 0.2 {
-        times *= 0.97;
-    }
+    let sound = |times: f32| {
+        let mut all: Vec<_> = won.iter().collect();
+        all.sort_by(|a, b| {
+            let off = |w: &(f32, f32, &Vec<Tower>)| (w.1 / times - 0.85).abs() + (times * 1.15 - w.0).max(0.0) * 3.0;
+            off(a).total_cmp(&off(b))
+        });
+        all.into_iter().map(|w| w.2).find(|t| poor(times, t)).unwrap_or(six)
+    };
     let part = |n: usize, of: usize| n * 100 / of.max(1);
     let bad: Vec<Player> = (100..100 + TEAMS).map(|n| Player::bad(level, some(level, n), n)).collect();
     let end = |p: &Player, times: f32| stronger(&set(p, &each, bosses), times);
@@ -189,11 +189,32 @@ fn hone(level: usize, f: &mut Found) {
     let best = Player::best(level, six);
     let least = if maps::load(LEVELS[level].map).is_open() { 7 } else { 4 };
     let can = |times: f32| fewest(level, &end(&best[0], times), six, least).is_some();
-    while part(many(times, true), bad.len()) > LUCKY && times * 1.03 <= half && can(times * 1.03) && poor(times * 1.03, six) {
-        times *= 1.03;
+    let mut chosen = times;
+    let mut luck = part(many(times, true), bad.len());
+    for n in 1..=12 {
+        let more = times * 1.02f32.powi(n);
+        if luck <= LUCKY || more > half {
+            break;
+        }
+        let then = part(many(more, true), bad.len());
+        if then < luck && can(more) && poor(more, six) {
+            (luck, chosen) = (then, more);
+        }
+    }
+    times = chosen;
+    if std::env::var_os("TELL").is_some() {
+        for n in 0..12 {
+            let x = times * 1.02f32.powi(n);
+            eprintln!(
+                "  {x:.2}: third star {:?}, poor {}, lucky {}",
+                fewest(level, &end(&best[0], x), six, least),
+                poor(x, six),
+                many(x, true)
+            );
+        }
     }
     // (who gets through against stronger ones may not do so against these)
-    while !(can(times) && poor(times, six) && poor(times, sound(times))) && times > 0.2 {
+    while !(can(times) && poor(times, six)) && times > 0.2 {
         times *= 0.985;
     }
     let (lucky, through) = (many(times, true), many(times, false));

@@ -253,7 +253,7 @@ It is measured, not guessed:
 - A careless player that builds anything anywhere should win the first three levels mostly, and the
   later ones hardly ever.
 - Tests play all seventy levels: the advised team has to win with half of the usual upgrades, the best one has to lose
-  nothing and get the third star, and of eight random teams in bad places no more than two may be that lucky.
+  nothing and get the third star, and of 24 random teams in bad places no more than eight may be that lucky.
 
 **Without a picture.** Two programs use the rules as they are, as fast as the processor can (a hundred
 thousand times real time). In `examples/play.rs` somebody plays a level in words, builds while they come, and
