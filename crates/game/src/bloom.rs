@@ -557,9 +557,10 @@ fn preview(battle: Option<Res<Battle>>, control: Res<Control>, mut canvas: ResMu
         for (i, w) in way.windows(2).enumerate() {
             canvas.strip(false, w[0], w[1], 0.12, rgb(0.75, 0.2, 0.03), rgb(0.75, 0.2, 0.03));
             canvas.strip(true, w[0], w[1], 0.10, EMBER * 0.35, EMBER * 0.35);
-            // sparks run along it
-            let t = (now * 1.6 - i as f32 * 0.25).rem_euclid(1.0);
-            canvas.pool(true, w[0].lerp(w[1], t), 0.15, EMBER * 2.4);
+            // sparks run along it: where one leaves a stretch the one behind it comes in, so each seems to go all the way
+            let t = (now * 1.6).rem_euclid(1.0);
+            let there = if i == 0 { t } else { 1.0 } * if i + 2 == way.len() { 1.0 - t } else { 1.0 };
+            canvas.pool(true, w[0].lerp(w[1], t), 0.15, EMBER * 2.4 * there);
         }
     }
 }
