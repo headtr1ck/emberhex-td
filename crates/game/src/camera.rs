@@ -268,7 +268,7 @@ fn place(
         let look = Quat::from_rotation_x(-near.2.to_radians());
         Transform::from_translation(near.0 - look * Vec3::NEG_Z * near.1).with_rotation(look)
     } else {
-        overview(size, scale.0, notch.0, &b.sim.setup.map, progress.equipped().powers.iter().any(|p| *p > 0))
+        overview(size, scale.0, notch.field, &b.sim.setup.map, progress.equipped().powers.iter().any(|p| *p > 0))
     };
     if fx.shake > 0.0 && progress.settings.shake {
         let s = fx.shake * fx.shake * 0.22;

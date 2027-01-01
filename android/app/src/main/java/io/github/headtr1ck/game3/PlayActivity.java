@@ -1,7 +1,14 @@
 package io.github.headtr1ck.game3;
 
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.Process;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.util.Log;
+import android.view.Display;
+import android.view.DisplayCutout;
+import android.view.RoundedCorner;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 
@@ -18,6 +25,7 @@ public class PlayActivity extends GameActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        tellOfHole();
         super.onCreate(savedInstanceState);
         hideSystemBars();
     }
@@ -42,6 +50,26 @@ public class PlayActivity extends GameActivity {
         // before the engine is asked to end, for which it would let us wait
         Process.killProcess(Process.myPid());
         super.onDestroy();
+    }
+
+    /**
+     * Where the hole of the camera is, and how round the corners of the screen are, for the game to read (see ui.rs).
+     * It has to be there before the game begins: later its threads might be reading the environment.
+     */
+    private void tellOfHole() {
+        Display display = getDisplay();
+        DisplayCutout cutout = display == null ? null : display.getCutout();
+        if (cutout == null || cutout.getBoundingRectTop().isEmpty()) {
+            return;
+        }
+        Rect hole = cutout.getBoundingRectTop();
+        RoundedCorner corner = display.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT);
+        int round = corner == null ? 0 : corner.getRadius();
+        try {
+            Os.setenv("GAME3_HOLE", hole.left + " " + hole.top + " " + hole.right + " " + hole.bottom + " " + round, true);
+        } catch (ErrnoException e) {
+            Log.w("game3", "the game doesn't know of the camera's hole", e);
+        }
     }
 
     private void hideSystemBars() {

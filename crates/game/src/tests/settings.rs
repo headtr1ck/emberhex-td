@@ -5,7 +5,7 @@ use super::field::*;
 use super::game::*;
 use crate::bloom::Control;
 use crate::save::{Progress, Settings};
-use crate::ui::{Act, Screen, Setting};
+use crate::ui::{Act, Blocks, Notch, Screen, Setting};
 
 fn settings(progress: &Progress) -> Game {
     let mut g = Game::with(progress);
@@ -170,14 +170,40 @@ fn from_the_advanced_page_one_gets_back_to_the_fight() {
     assert_eq!(g.screen(), Screen::Battle);
 }
 
-#[test]
-fn nothing_hides_behind_the_hole_of_the_camera() {
-    set("GAME3_NOTCH", "90");
+/// With a camera that looks through there, in the menu and in a fight.
+fn holed(hole: &str) -> (Game, f32) {
+    set("GAME3_HOLE", hole);
     let mut g = Game::with(&Progress { stars: vec![3; 6], ..Default::default() });
-    let down = 90.0;
     g.tap(Act::Go(Screen::Settings));
-    assert!(g.place(Act::Go(Screen::Menu)).unwrap().y > down, "{:?}", g.place(Act::Go(Screen::Menu)));
+    let back = g.place(Act::Go(Screen::Menu)).unwrap().y;
     at_level(&mut g, 2, &[Tower::Pulse]);
     g.frame();
-    assert!(g.place(Act::Pause).unwrap().y - 20.0 > down, "{:?}", g.place(Act::Pause));
+    (g, back)
+}
+
+#[test]
+fn nothing_hides_behind_a_wide_notch() {
+    let (mut g, back) = holed("60 0 340 90 0");
+    assert!(back - 20.0 > 90.0 && g.place(Act::Pause).unwrap().y - 20.0 > 90.0, "{back} {:?}", g.place(Act::Pause));
+    assert_eq!(g.get::<Notch>().gap, None);
+}
+
+#[test]
+fn beside_a_small_hole_there_are_two_boxes_on_each_side() {
+    let (mut g, back) = holed("190 15 222 50 48");
+    assert!(back - 20.0 > 50.0, "{back}");
+    let pause = g.place(Act::Pause).unwrap();
+    assert!(pause.y < 45.0 && pause.x > 300.0, "{pause}");
+    let one = g.get::<UiScale>().0;
+    let world = g.app.world_mut();
+    let mut all = world.query_filtered::<(&ComputedNode, &UiGlobalTransform), With<Blocks>>();
+    let hole = Rect::new(190.0, 15.0, 222.0, 50.0);
+    let boxes: Vec<Rect> = all
+        .iter(world)
+        .map(|(n, at)| Rect::from_center_size(at.translation * n.inverse_scale_factor() * one, n.size() * n.inverse_scale_factor() * one))
+        .filter(|b| b.max.y < 80.0)
+        .collect();
+    assert_eq!(boxes.len(), 3, "{boxes:?}");
+    assert!(boxes.iter().all(|b| b.intersect(hole).is_empty() && b.min.x >= 8.0 && b.max.x < 412.0), "{boxes:?}");
+    assert_eq!(boxes.iter().filter(|b| b.max.x < 190.0).count(), 2, "{boxes:?}");
 }

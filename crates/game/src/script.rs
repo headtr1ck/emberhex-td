@@ -16,7 +16,7 @@
 //! `fps` prints how fast it runs, and with `GAME3_FAST` how long the graphics chip needs for each step.
 //! `count` tells how much there is to draw, `better LEVEL FORM` makes all towers that good.
 //! `GAME3_SIZE=1280x2856` gives the window that size.
-//! `GAME3_NOTCH=150` pretends that the hole of a camera reaches so many pixels down from the top.
+//! `GAME3_HOLE="585 50 695 160 150"` pretends that the camera looks through there, and that the corners are so round.
 
 use std::collections::HashMap;
 

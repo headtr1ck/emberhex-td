@@ -2,6 +2,7 @@
 
 use bevy::prelude::*;
 
+use crate::menus::Nav;
 use crate::save::Progress;
 use crate::ui::*;
 
@@ -27,12 +28,20 @@ fn start(mut commands: Commands, art: Res<Art>) {
 fn count(
     time: Res<Time<Real>>,
     progress: Res<Progress>,
-    mut counter: Single<&mut Visibility, With<Counter>>,
+    (nav, notch): (Res<Nav>, Res<Notch>),
+    counter: Single<(&mut Visibility, &mut Node), With<Counter>>,
     mut text: Single<&mut Text, With<Count>>,
     mut so_far: Local<(u32, f32)>,
 ) {
-    let want = if progress.settings.fps { Visibility::Inherited } else { Visibility::Hidden };
-    counter.set_if_neq(want);
+    let (mut seen, mut node) = counter.into_inner();
+    // in a fight the boxes may be up there, and then it is below them, unless the overlay is there and tells the same
+    let taken = nav.screen == Screen::Battle && notch.gap.is_some();
+    let there = progress.settings.fps && !(taken && progress.settings.debug);
+    seen.set_if_neq(if there { Visibility::Inherited } else { Visibility::Hidden });
+    let (top, left) = if taken { (px(134.0 + notch.field), px(SIDE)) } else { (px(18), px(26)) };
+    if node.top != top {
+        (node.top, node.left) = (top, left);
+    }
     so_far.0 += 1;
     so_far.1 += time.delta_secs();
     if so_far.1 >= SPAN {

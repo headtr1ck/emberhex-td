@@ -239,47 +239,72 @@ fn scale(window: Single<&Window>, mut scale: ResMut<UiScale>) {
     }
 }
 
-/// How much lower than usual everything at the top is, so that the hole of the camera covers none of it.
-#[derive(Resource, Default)]
-pub struct Notch(pub f32);
+/// What the hole of the camera leaves of the top of the screen.
+#[derive(Resource, Default, Clone, Copy, PartialEq, Debug)]
+pub struct Notch {
+    /// So much lower than usual everything at the top of a menu is, so that the hole covers none of it.
+    pub menu: f32,
+    /// And in a fight: higher than usual (less than 0) where the hole is so narrow that the boxes fit beside it.
+    pub field: f32,
+    /// From where to where nothing is to be then, from the left.
+    pub gap: Option<(f32, f32)>,
+}
 
 /// What is at the top of the screen, so far from its edge: by its own place, or by the space it leaves.
 #[derive(Component, Clone, Copy)]
 pub enum Below {
     Top(f32),
-    Pad(f32),
+    /// The first thing in a fight, and in a menu.
+    Field(f32),
+    Menu(f32),
 }
 
-/// The highest of it begins here, and so far below the hole.
+/// The highest of it begins here, and so far it stays away from the hole.
 const HIGHEST: f32 = 44.0;
 const CLEAR: f32 = 5.0;
+/// The boxes of a fight: how high they are, how far from the side, and how much room two of them need beside the hole.
+pub const BOX: f32 = 46.0;
+pub const SIDE: f32 = 10.0;
+const PAIR: f32 = 158.0;
+/// How round the corners of a box are.
+const ROUND: f32 = 12.0;
 
-/// How far the hole of the camera reaches down, in pixels of the screen.
-fn hole() -> Option<f32> {
-    #[cfg(target_os = "android")]
-    {
-        use bevy::android::android_activity::InsetType;
-        let hole = bevy::android::ANDROID_APP.get()?.window_insets(InsetType::DisplayCutout)?;
-        Some(hole.top as f32)
-    }
-    #[cfg(not(target_os = "android"))]
-    std::env::var("GAME3_NOTCH").ok()?.parse().ok()
+/// The hole of the camera: its left, upper, right and lower edge, and how round the corners of the screen are, all in
+/// pixels of the screen. `PlayActivity.java` asks Android for it before the game begins.
+fn hole() -> Option<[f32; 5]> {
+    let told = std::env::var("GAME3_HOLE").ok()?;
+    told.split_whitespace().map(|n| n.parse().ok()).collect::<Option<Vec<f32>>>()?.try_into().ok()
 }
 
-fn notch(window: Single<&Window>, scale: Res<UiScale>, mut notch: ResMut<Notch>) {
-    let down = hole().unwrap_or(0.0) / window.scale_factor() / scale.0;
-    let want = if down > 0.0 { (down + CLEAR - HIGHEST).max(0.0) } else { 0.0 };
-    if (notch.0 - want).abs() > 0.1 {
-        notch.0 = want;
+impl Notch {
+    /// All in units of the interface, on a screen so wide.
+    fn of([left, top, right, bottom, corner]: [f32; 5], wide: f32) -> Self {
+        let below = (bottom + CLEAR - HIGHEST).max(0.0);
+        let (from, to) = (left - CLEAR, right + CLEAR);
+        if from - SIDE < PAIR || wide - to - SIDE < PAIR {
+            return Self { menu: below, field: below, gap: None };
+        }
+        // beside the hole, but so low that the round corner of the screen takes nothing off that of a box
+        let (r, aside) = (corner - ROUND, corner - ROUND - SIDE);
+        let round = if aside > 0.0 { r - (r * r - aside * aside).max(0.0).sqrt() + 2.0 } else { 0.0 };
+        let at = round.max((top + bottom - BOX) / 2.0).max(4.0);
+        Self { menu: below, field: at.min(HIGHEST + below) - HIGHEST, gap: Some((from, to)) }
     }
+}
+
+fn notch(window: Single<&Window>, scale: Res<UiScale>, mut notch: ResMut<Notch>, mut told: Local<Option<Option<[f32; 5]>>>) {
+    let Some(hole) = *told.get_or_insert_with(hole) else { return };
+    let one = window.scale_factor() * scale.0;
+    notch.set_if_neq(Notch::of(hole.map(|n| n / one), window.width() / scale.0));
 }
 
 fn hang(notch: Res<Notch>, mut all: Query<(Ref<Below>, &mut Node)>) {
     for (below, mut node) in &mut all {
         if notch.is_changed() || below.is_added() {
             match *below {
-                Below::Top(at) => node.top = px(at + notch.0),
-                Below::Pad(at) => node.padding.top = px(at + notch.0),
+                Below::Top(at) => node.top = px(at + notch.field),
+                Below::Field(at) => node.padding.top = px(at + notch.field),
+                Below::Menu(at) => node.padding.top = px(at + notch.menu),
             }
         }
     }

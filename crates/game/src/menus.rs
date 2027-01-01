@@ -488,7 +488,7 @@ fn draw(
     lists: Query<&ScrollPosition, With<Scrolls>>,
     art: Res<Art>,
     voice: Res<Voice>,
-    battle: Option<Res<Battle>>,
+    (battle, notch): (Option<Res<Battle>>, Res<Notch>),
 ) {
     if !nav.dirty {
         return;
@@ -502,7 +502,7 @@ fn draw(
     nav.drawn = Some(nav.screen);
     roots.iter().for_each(|e| commands.entity(e).try_despawn());
     if nav.screen == Screen::Battle {
-        hud::spawn(&mut commands, &art, &progress.equipped().powers);
+        hud::spawn(&mut commands, &art, &notch, &progress.equipped().powers);
         return;
     }
     let whole = Node {
@@ -533,7 +533,7 @@ fn draw(
             padding: UiRect { bottom: px(26), left: px(16), right: px(16), ..default() },
             ..column(12.0)
         };
-        root.spawn((Below::Pad(46.0), page, Pickable::IGNORE)).with_children(|p| match nav.screen {
+        root.spawn((Below::Menu(46.0), page, Pickable::IGNORE)).with_children(|p| match nav.screen {
             Screen::Loading => loading(p, &art),
             Screen::Menu => menu(p, &art, &progress),
             Screen::Levels => levels(p, &art, &progress, &nav),

@@ -214,7 +214,7 @@ fn flies(
         let hover = core.from + Vec3::Y * if core.kind.spec().flies { 0.5 } else { 1.0 };
         let far = eye.translation().distance(hover) * 0.6;
         let glass = |x: f32, y: f32| camera.viewport_to_world(eye, Vec2::new(x, y) * scale.0).ok().map(|ray| ray.get_point(far));
-        let (x, y) = (window.width() / scale.0 - LANDING, notch.0 + DOWN + core.slot as f32 * (TALL + 6.0) + TALL / 2.0);
+        let (x, y) = (window.width() / scale.0 - LANDING, notch.field + DOWN + core.slot as f32 * (TALL + 6.0) + TALL / 2.0);
         let goal = glass(x, y).unwrap_or(hover);
         let small = glass(x + 32.0, y).map_or(0.3, |p| p.distance(goal));
 
