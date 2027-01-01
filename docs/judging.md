@@ -557,6 +557,11 @@ finished."
 Best: the Siege Shell, the Prism, the Hydra. To repair before the release: the gap in the shot of pulse gun 3, flak
 and relay as a whole, flames that shoot past those close by, mines without an underside, trails of drones.
 
+After those repairs another judge saw the towers that had been found wanting. Earthshaker 10 for unique, Pulse gun 3
+"exemplary", flak from 4 to 6, and frost, drones, Salvo and Blue Flame without a fault that matters. "Is the request met? No, but it
+is close": Twin Walls poured fire over the tower itself. Since then a ring of nozzles round its foot feeds the second wall,
+on whichever side it stands. (Hellfire's rockets, named as well, do leave their own tubes, one after the other.)
+
 ## The rooms and those who are in them
 
 A judge who knew the player's wishes and the three pictures the player gave as a guide saw nine pictures of the running game.

@@ -106,7 +106,8 @@ pub fn burns(s: &mut Stage) {
                 mouths.iter().map(|m| m.0).collect()
             };
             // (they are open at the top, and the nozzles of the others in front)
-            keeps_wall(s, &from, (if twin { Vec3::Y } else { ahead }, ahead), wall, way, power, blue);
+            let ring = (twin && n == 1).then_some(foot);
+            keeps_wall(s, &from, (if twin { Vec3::Y } else { ahead }, ahead), ring, (wall, way), power, blue);
         }
         return;
     }
@@ -488,6 +489,8 @@ fn leaps(fx: &mut Effects, from: Vec3, to: Vec3) {
     });
 }
 
+/// How far from the middle of the Twin Walls the nozzles at its foot are.
+const RING: f32 = 0.56;
 /// So far to each side of its middle a wall goes: from one side of the way to the other.
 const HALF: f32 = 0.56;
 /// The rows of flames in it, as parts of how far it burns before and behind its middle: how far out each is, how many
@@ -497,7 +500,15 @@ const ROWS: [(f32, u32, f32); 5] = [(-0.80, 8, 0.58), (-0.42, 9, 0.74), (0.42, 9
 /// Each of the mouths feeds its own half of a wall that stands across their way. It burns as far to each side as it
 /// harms, but low. It opens from its middle. What feeds it leaves the mouths in the direction `out`; the tower looks to
 /// the `front`.
-fn keeps_wall(s: &mut Stage, mouths: &[Vec3], (out, front): (Vec3, Vec3), wall: Pos, way: Pos, power: f32, blue: bool) {
+fn keeps_wall(
+    s: &mut Stage,
+    mouths: &[Vec3],
+    (out, front): (Vec3, Vec3),
+    ring: Option<Vec3>,
+    (wall, way): (Pos, Pos),
+    power: f32,
+    blue: bool,
+) {
     let (t, now, dt) = (s.t, s.now, s.dt);
     let foot = world(wall, height(s.b.sim.setup.map.cell(Hex::at(wall))) + 0.03);
     let across = Vec3::new(way.across().x, 0.0, way.across().y);
@@ -521,11 +532,17 @@ fn keeps_wall(s: &mut Stage, mouths: &[Vec3], (out, front): (Vec3, Vec3), wall: 
             continue;
         }
         let goal = place(end + 0.5 * half) + Vec3::Y * 0.06;
-        if (goal - mouth).dot(front) < 0.0 && power > 0.3 {
-            // over the tower itself it throws a stream in a high arc, which comes down on the wall
-            let over = |part: f32| mouth.lerp(goal, part * there) + Vec3::Y * (part * there * PI).sin() * 0.85;
-            let stream = Burning { n: 15, wide: 0.05, big: 0.15, own: t.id * 7 + n as u32, tint: BURNS, power };
-            burns_along(s.canvas, over, &stream, now);
+        if let Some(tower) = ring {
+            // not over the tower itself: the ring round its foot throws it from the side where the wall is
+            if n == 0 {
+                let goal = place(end * 0.5) + Vec3::Y * 0.06;
+                let side = (goal - tower).with_y(0.0).normalize_or(front);
+                let from = tower + side * RING + Vec3::Y * 0.17;
+                let over = |part: f32| from.lerp(goal, part * there) + Vec3::Y * (part * there * PI).sin() * 0.55;
+                let stream = Burning { n: 14, wide: 0.07, big: 0.15, own: t.id * 7, tint: BURNS, power };
+                burns_along(s.canvas, over, &stream, now);
+                jet(s.canvas, from, (over(0.2) - from).normalize_or(Vec3::Y) * 0.22 * there, 0.09, flicker, false);
+            }
             continue;
         }
         // it goes where the mouth points, and bends down to its half of the wall

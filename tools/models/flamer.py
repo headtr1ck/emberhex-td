@@ -363,6 +363,14 @@ def twin_walls(head, barrels):
         hose(body, [(x * 0.29, -0.155, 0.275), (x * 0.37, -0.12, 0.285), (x * 0.37, -0.03, 0.27), (x * 0.32, 0.04, 0.25)], 0.028)
     pivot("end_1_0_muzzle_0", far @ Vector((0, 0, 0.05)), feeder)
     pivot("end_1_0_muzzle_1", near @ Vector((0, 0, 0.05)), feeder)
+    # the second wall may stand on any side, so a pipe with nozzles goes round the foot (see `RING` in fire/flamer.rs)
+    add(torus(0.505, 0.034, 48, 8), "pale", body, smooth=True, matrix=move(0, 0, -0.105))
+    for turn in around(18, 10):
+        at = turn @ move(0, 0.515, -0.095) @ tilt(-48)
+        add(rings([(0, 0.030), (0.075, 0.030), (0.085, 0.024)], 10), "dark", body, smooth="round", matrix=at)
+        add(rings([(0.084, 0.019), (0.088, 0.019)], 10), "amber", body, matrix=at)
+    for x in (-1, 1):
+        hose(body, [(x * 0.33, -0.365, 0.150), (x * 0.43, -0.37, 0.06), (x * 0.40, -0.31, -0.10)], 0.026)
 
 
 def blue_flame(head, barrels):
