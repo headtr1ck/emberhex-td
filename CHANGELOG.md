@@ -7,97 +7,43 @@ that of its release.
 
 ### New
 
-- **The workshop is a place now, with people in it.** Reyes works on your towers in the tech lab: the one you
-  choose turns on the bench, looks as good as you have made it, and Reyes has something to say about it. In the bio lab
-  Dr. Nwosu has one of the dead on her table for each subject of research, and from the command cockpit, high
-  over the canyons, Tally shows your powers as light. All of them tell what is new, and more when you touch them.
-- **You see who talks to you.** In the talks between the levels whoever speaks is there in person, in the
-  room they are in, and their lips move.
-- **Railgun, laser, tesla coil and drones fire each in a way of their own.** The railgun loads its rails from back
-  to front and then tears the air open. The laser's beam lives: ruby at first, white-gold once it is hot, and it
-  burns a trail into the ground. A charge climbs the coil before lightning strikes again and again. Drones shoot
-  pairs of mint green darts. And every path looks different: Twin Rails wind two strands round each other, Breaker
-  cracks the air like glass, Prism splits into three colours, Focus narrows to a needle, Overload holds its victims
-  in a cage of lightning.
-- **The bridge of the station**, with a window as large as a house: outside, the ringed giant and our own moon, where
-  turrets hold the reactor against what comes out of the nest. **Tally has a face now**, an abacus of light: two of
-  its beads are its eyes, five its voice, and with the others it counts.
-- **New music** for the menu, the deep, the ice and the bosses. After a boss the music of the place goes on
-  where it was, and the notes that call a wave are in tune with it.
-- **The lance from the sky never hits twice the same way:** its fireball rises as a mushroom, shoots up as a
-  column, runs over the ground, goes off blow by blow, or bursts into jets and burning lumps.
-- **Every pulse gun and every flak fires in its own way.** An arrow of light, two bolts on one string, or a
-  braided lance; the dashes of a gatling, coals that smoke, arrows from three sides, a jet that sways and
-  turns to gold, a saw blade that jumps on and on, molten drops, small kegs with a burning fuse, and serpents
-  that bite. The flak bursts in black puffs and glitter, throws splinters or a net, or walks up to those on
-  the ground. Who dies burning by a Powder Keg goes up like one.
-- **Fire, frost and poison come alive.** A small flame waits at every flamethrower. The fire builds up from
-  there and dies back again. The dragon breathes, the furnace rolls fire over the ground, wildfire is seen to leap,
-  and the blue flame really is one. Cryo emitters breathe slowly: frost grows over the ground, crystals stand up in
-  it and shatter, and a deep freeze covers everything with ice at once. Poison is wet, drips and boils, and acid,
-  plague and nerve gas each look like themselves. A relay sends calm sparks to its neighbours, which answer when
-  they fire.
-- **Bombs, rockets and mines go from the tube to the crater in one motion.** The mortar blows a ring of smoke
-  and its bomb trails fire, until the ground is thrown up; rockets are pushed out, catch fire and draw a
-  ribbon of smoke; mines tumble, dig themselves in, click and blink. Every path and every ending has a tail
-  and a blast of its own, from the corkscrews of the Hornets to the dome of light of the Cataclysm.
-- **Each weapon has a death of its own.** The laser cuts them in two along its beam, the railgun tears them along
-  its line, a mine flips them onto their back, flyers that flak has hit spiral down in smoke, drones shoot off a
-  leg at a time, a Bunker Buster leaves them stuck in the ground head first, and the blue flame peels them away
-  into embers. Of a Cataclysm only the shadow is left, burnt into the ground. What lies there afterwards still tells what it was.
-- **Bosses break piece by piece**: wings, tail and legs one after the other, a moment of silence, the last blast
-  and a fountain of ember. The Titan goes down on its knees first. What is left of them stays on the field for long.
-- **Lava flows.** What the Magma Shell and the Eruption throw is one glowing pool on the way: it runs together,
-  a dark crust closes over it, and it cools. Hellfire leaves a low carpet of small flames. Neither climbs onto
-  the raised hexes any more, and one sees who walks through.
-- **The first bombs have a character of their own, too.** A new mortar throws iron balls with a burning fuse,
-  later shells that wind two threads round each other, and heavy ones that leave rings in the air and a mushroom
-  of smoke. Clusters whirl and crack like fireworks, and Sleepers come down on small parachutes.
-- **The first pulse guns are no longer all alike.** Level 1 shoots an arrow with a wake. Level 2 fires its pods by
-  turns, and the two bolts of a pod whirl round each other on a string that wraps whoever it hits. At level 3 a charge
-  runs along all six barrels, meets in one point before them and leaves as a lance. What they hit splashes on in the
-  direction of the shot. Powder kegs come out of the middle of the bell, end first, and burst when they hit.
+- **The workshop is a place now, with people in it.** In the tech lab Reyes, the ship's engineer, works on the tower
+  you choose, which stands there as good as you have made it. In the bio lab Dr. Nwosu has one of the dead on her table
+  for each subject of research. On the bridge, high over the canyons, Tally shows your powers as light. All of them
+  have something to say about what you choose, tell what is new, and say more when you touch them.
+- **You see who talks to you.** In the talks between the levels Captain Varga, Reyes, Dr. Nwosu and Tally are there in
+  person, and their lips move. Tally has a face at last: an abacus of light.
+- **Every tower fires in its own way**, and so does every path and every ending. The laser starts ruby and turns
+  white-gold, the Prism splits into three colours, lightning jumps in high bounds or strikes out of the air, the Hydra's
+  serpents wind round to whoever they bite, the Dragon breathes, frost grows over the ground, mines are launched in a
+  high arc, and a Firestorm draws ribbons of gold.
+- **Each weapon has a death of its own.** The laser cuts them in two, frozen ones break like glass, flyers spiral down in
+  smoke, drones shoot off a leg at a time, and a Bunker Buster leaves them stuck in the ground head first. Of a
+  Cataclysm only the shadow is left.
+- **Bosses break piece by piece**, and what is left of them stays on the field for long.
+- **Lava flows.** It runs together, a dark crust closes over it, and it cools.
+- **The lance from the sky never hits twice the same way.**
+- **New music** for the menu, the deep, the ice and the bosses.
 
 ### Changed
 
-- Drones shoot from their guns, each level in its own way, and their bombs burst in a green ring. They keep some
-  distance and point their nose at whoever they shoot at, are thrown back a little, and a swarm stings by turns from
-  the left and the right.
-- **Mines are launched, not dropped.** The ramp kicks up, fire comes out at its sides, and the mine goes up in an arc
-  with its shadow below. Heavy ones go highest and come down hard: the ground jumps, and only then they are armed.
-- Rockets and bombs fly straight out of their tube before they turn, and flames stay behind what stands before them.
-  A Firestorm draws ribbons of gold; Hellfire comes in red with black smoke and raises a pillar and a ring of fire. The
-  Siege shell drags a long glowing tail, and the Earthshaker shakes the ground under itself, too.
-- Shock mines burst in violet lightning that runs round them, and the ground freezes where a cryo mine lands.
-- The rockets of a Salvo fan out, each along its tube to its own target.
-- **Shots hold together from the muzzle to whoever they hit.** Flames hang on their nozzle, leave it the way it points
-  and swing after it, and they are thin where somebody walks behind them. Level 3 throws two lances of fire, the Inferno
-  a rope that opens like a corkscrew, the Dragon rolling clouds, and the arms of a Wildfire wind round it. Walls of fire
-  are low and burn as far as they harm, both of the Twin Walls have a burner of their own, and the Blue Flame is a
-  curtain with white-hot feet. Poison pulls a thread that tears, and from level 2 on small globs whirl round the large
-  one; both bundles of the Bullet Storm fire along their barrels. Lightning jumps in high bounds at first and strikes out of
-  the air above them as a Storm, and sparks stay on those it struck, wherever they go. The railgun leaves a string of beads
-  at first, a bow wave at level 2, bores like a drill at level 3, and as a Lance throws a blade that parts the air into
-  feathers; the Ion Storm is no lightning any more, but arcs with beads of light that snap shut. Each crystal of the
-  Prism has a beam of its own colour, which swings over to the next one, and the Focus gathers its light in one point.
-  The serpents of a Hydra each leave their own neck and wind round to their victim.
-- **Towers take aim.** Their barrels follow the next target up and down too while they load, and every
-  shot, beam, bomb and mine leaves the right barrel along it. Guns side by side, the three of the Trident, the
-  five of the Hydra and the three rays of the Prism each turn to a target of their own, and drones look at theirs.
 - **The next wave waits for you.** It comes 15 seconds after hardly anybody is left of the last one, and never
   while an alpha or a boss is still there. Whoever wants it sooner can call it as soon as all are out.
-- Creatures really walk out of their caves and hives, onto the first hex and not over it. Nothing hits
-  them while they still are inside.
-- One sees more of the battle behind the menu.
-- The archive says that armour grows with the waves.
+- **Towers take aim.** Barrels follow their target up and down too, and each shot leaves the right barrel along it.
+  Towers with several barrels turn each of them to a target of its own.
+- Creatures walk out of their caves and hives onto the first hex, and nothing hits them while they are inside.
 - Choices between paths are closer: Gatling, Ricochet, Hornets, Ring of Fire, Storm, Far Sight, Long Winter and
   Plague are stronger, Hellfire, Eruption, Wall of Fire and Nerve Gas weaker.
 - Siphons, mantas, geodes and brood mothers are less harsh, plated alphas a little faster. All levels are tuned anew.
+- The archive says that armour grows with the waves.
+- One sees more of the battle behind the menu.
 
 ### Fixed
 
+- Shots, beams and flames no longer start beside the barrel or behind it.
+- Lava no longer climbs onto the raised hexes.
 - A boss that dies soon is no longer announced across its own death.
-- The first creature that a blast kills is seen at once, and not only when the graphics card is ready for it.
+- Towers that are not found yet can't be opened in the workshop any more.
 
 ## 0.2.0 - 2026-12-31
 
