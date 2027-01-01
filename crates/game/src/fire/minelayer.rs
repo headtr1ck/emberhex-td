@@ -53,6 +53,7 @@ fn body(make: &Make) -> (f32, f32) {
     match (make.kind, make.path) {
         (Tower::Minelayer, Some(0)) => (1.6, 1.0),
         (Tower::Minelayer, Some(1)) => (1.0, 3.0),
+        (Tower::Minelayer, Some(2)) => (1.2, 2.0),
         (Tower::Minelayer, None) => (0.90 + 0.07 * f32::from(make.level), 2.0),
         _ => (1.1, 2.0),
     }
@@ -65,6 +66,15 @@ fn heavy(make: &Make) -> bool {
 impl Laid {
     pub fn new(make: Make, from: Option<Vec3>, at: Vec3) -> Self {
         Self { make, at, from, stage: 0 }
+    }
+
+    /// It looks as it did on its slip.
+    pub fn model(&self) -> &'static str {
+        match (self.make.kind, self.make.path) {
+            (Tower::Minelayer, Some(1)) => "mine_shock",
+            (Tower::Minelayer, Some(2)) => "mine_cryo",
+            _ => "mine",
+        }
     }
 
     /// Which part of the time until it is armed has passed.

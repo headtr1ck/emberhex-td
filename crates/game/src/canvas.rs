@@ -74,6 +74,8 @@ pub struct Canvas {
     pub signs: Sheet,
     /// Where everybody is now, by their ids, for what clings to them.
     pub there: HashMap<u32, Vec3>,
+    /// And where the guns of each drone end now.
+    pub guns: HashMap<u32, Vec3>,
     /// See `lying`.
     lies: bool,
     eye: Vec3,

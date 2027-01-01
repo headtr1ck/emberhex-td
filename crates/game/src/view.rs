@@ -953,7 +953,7 @@ fn others(
         let arming = m.arming - ahead;
         laid.moves(&mut fx, arming);
         laid.draw(&mut canvas, arming);
-        seen.push((m.id, "mine", laid.place(arming)));
+        seen.push((m.id, laid.model(), laid.place(arming)));
     }
     mines.retain(|id, l| {
         let there = sim.mines.iter().any(|m| m.id == *id);
@@ -1468,9 +1468,10 @@ fn draw(
     }
 
     canvas.there.clear();
+    canvas.guns.clear();
     for d in &sim.drones {
         if let Some(m) = shown.others.get(&d.id).and_then(|e| views.get(*e).ok()) {
-            canvas.there.insert(d.id, m.ends);
+            canvas.guns.insert(d.id, m.ends);
         }
     }
     for c in sim.creatures.iter().filter(|c| !c.under && c.inside <= 0.0 && c.health > 0.0) {

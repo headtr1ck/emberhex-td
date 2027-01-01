@@ -70,7 +70,8 @@ which the game lets flicker.
 | `flak` | Four quick barrels pointing up; air only |
 | `relay` | Mast with dish or rings; boosts the towers next to it |
 
-Also: `drone` (the pad's drone, up to 1,500 triangles, about 0.3 wide), `mine` (500, 0.2 wide),
+Also: `drone` (the pad's drone, up to 1,500 triangles, about 0.3 wide), `mine`, `mine_shock` and `mine_cryo`
+(750, the frozen star 1,200, about 0.2 wide: each as it lies on its slip, and with an underside for when it tumbles),
 and `reactor` (what is defended: 25,000, up to 1.4 wide and 1.5 high).
 
 ## Creatures

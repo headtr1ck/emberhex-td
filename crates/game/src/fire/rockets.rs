@@ -106,9 +106,9 @@ pub fn leaves(fx: &mut Effects, make: &Make, tail: Vec3, out: Vec3, long: f32) {
     });
     let smoke = if make.path == Some(2) { BLACK } else { WHITE };
     let tip = tail + out * long;
-    // (those that lie round a drum have nothing behind them: their smoke comes out of the slot after them)
+    // (those of a fan have the hub behind them: their smoke rises from the tail)
     let fan = make.path == Some(0) && make.ending.is_none();
-    let (at, way) = if fan { (tip, out * 0.10 + Vec3::Y * 0.10) } else { (tail - out * 0.05, -out * blow) };
+    let (at, way) = if fan { (tail, Vec3::Y * 0.20) } else { (tail - out * 0.05, -out * blow) };
     smoke::blown(fx, at, way, if k > 1.5 { 4 } else { 2 }, 0.20 * k.sqrt(), smoke.with_alpha(0.42));
     match make.ending {
         // each of the row blows a ring as it comes out of the drum
@@ -119,6 +119,8 @@ pub fn leaves(fx: &mut Effects, make: &Make, tail: Vec3, out: Vec3, long: f32) {
             smoke::dust(fx, ground, 0.95, 9, WHITE.with_alpha(0.45));
             fx.flash(ground, 1.7, FIRE * 1.3, 0.5);
         }
+        // (those of a fan lie open: what stands at their tip would sit on the nose)
+        _ if fan => {}
         _ => fx.bit(Bit { at: tip, life: 0.10, size: (0.20 * k, 0.05), colour: FIRE * 2.4, look: Look::Star, ..default() }),
     }
 }
@@ -217,9 +219,9 @@ pub fn bursts(fx: &mut Effects, l: &Landed, at: Vec3, radius: f32) {
         }
         (Some(Ending::Hellfire), _) => {
             // the ground opens: a pillar of fire stands there, and a wall of it runs outward
-            smoke::blast(fx, at, radius * 0.45, 1, ground);
+            smoke::blast(fx, at, radius * 0.35, 1, ground);
             pillar(fx, at, radius, ground);
-            smoke::drops(fx, at, 5, on * 1.0 + Vec3::Y * 3.4, 1.4, 0.08, rgb(1.0, 0.10, 0.01));
+            smoke::drops(fx, at, 3, on * 0.6 + Vec3::Y * 3.4, 0.7, 0.07, rgb(1.0, 0.10, 0.01));
             fx.smoke(at + Vec3::Y * 0.6, 2, radius * 0.65, BLACK);
         }
         (_, Some(1)) => {
@@ -256,22 +258,25 @@ pub fn bursts(fx: &mut Effects, l: &Landed, at: Vec3, radius: f32) {
 
 /// Hellfire: fire goes straight up, one ball above the other, and on the ground it runs outward in a ring.
 fn pillar(fx: &mut Effects, at: Vec3, radius: f32, ground: bool) {
-    const LONG: f32 = 0.62;
-    const N: u32 = 14;
+    const LONG: f32 = 0.50;
+    const N: u32 = 9;
     let (turn, which) = (fx.chance() * TAU, (fx.chance() * 8.0) as u32);
     fx.show(LONG, move |canvas, t| {
         let there = ((1.0 - t) * 2.5).min(1.0);
-        for k in 0..4 {
+        for k in 0..2 {
             // (the upper ones come a little later, and are smaller)
             let own = t - 0.05 * k as f32;
             if own > 0.0 {
                 let up = 0.12 + k as f32 * 0.34 * eases(own * 2.4) + 0.25 * own;
-                let red = rgb(1.9, 1.05, 0.75).with_alpha(0.9 * there);
-                canvas.blaze(at + Vec3::Y * up, radius * (0.36 - 0.05 * k as f32), turn, Vec3::Y * 0.16, own * 0.95, which + k, red);
+                let (at, size) = (at + Vec3::Y * up, radius * (0.27 - 0.04 * k as f32));
+                // (one sees who stands in it)
+                let red = rgb(1.9, 1.05, 0.75).with_alpha(0.65 * there * canvas.clear(at, size));
+                canvas.blaze(at, size, turn, Vec3::Y * 0.16, own * 0.95, which + k, red);
             }
         }
         if ground {
-            let far = radius * (0.25 + 0.60 * eases(t * 1.4));
+            // (it stays on the way)
+            let far = radius * (0.20 + 0.28 * eases(t * 1.4));
             let strong = there * (t * 12.0).min(1.0);
             for i in 0..N {
                 let own = luck(which * 31 + i);
@@ -279,6 +284,7 @@ fn pillar(fx: &mut Effects, at: Vec3, radius: f32, ground: bool) {
                 let out = Vec3::new(x, 0.0, z);
                 // (high enough for raised ground, which would cut it off)
                 let foot = (at + out * far).with_y(at.y.max(0.26));
+                let strong = strong * canvas.clear(foot, 0.1);
                 let tip = foot + (Vec3::Y - out * 0.35) * (0.42 + 0.22 * own) * (1.0 - 0.5 * t);
                 canvas.tongue(foot, tip, 0.20, rgb(1.8, 0.22, 0.02) * strong, rgb(1.1, 0.05, 0.004) * strong);
                 canvas.tongue(foot, foot.lerp(tip, 0.6), 0.10, rgb(1.9, 0.75, 0.15) * strong, rgb(1.4, 0.25, 0.02) * strong);

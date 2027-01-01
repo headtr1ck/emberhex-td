@@ -124,10 +124,10 @@ impl Trail {
             let colour = s.hot.mix(&s.cold, (t * 4.0).min(1.0));
             let colour = colour.with_alpha(colour.alpha * (1.0 - t));
             let point = |i: u32| {
-                let (sin, cos) = (i as f32 / 14.0 * TAU).sin_cos();
+                let (sin, cos) = (i as f32 / 32.0 * TAU).sin_cos();
                 (a.at + (side * cos + up * sin) * wide, 0.05 + 0.04 * t, colour)
             };
-            canvas.ribbon(s.light, &(0..=14).map(point).collect::<Vec<_>>());
+            canvas.ribbon(s.light, &(0..=32).map(point).collect::<Vec<_>>());
         }
     }
 
@@ -184,13 +184,13 @@ pub fn ring(fx: &mut Effects, at: Vec3, way: Vec3, from: f32, to: f32, thick: f3
         let (middle, wide) = (at + way * eased, from + (to - from) * eased);
         let there = (t * 10.0).min(1.0) * (1.0 - t);
         let point = |i: u32| {
-            let a = i as f32 / 18.0 * TAU;
+            let a = i as f32 / 36.0 * TAU;
             // it isn't quite round, the less the older it is
             let wide = wide * (1.0 + 0.16 * t * (a * 3.0 + seed).sin());
             let thick = thick * (0.5 + 0.9 * eased) * (1.0 + 0.3 * (a * 2.0 + seed).sin());
             (middle + (side * a.cos() + up * a.sin()) * wide, thick, colour.with_alpha(colour.alpha * there))
         };
-        canvas.ribbon(false, &(0..=18).map(point).collect::<Vec<_>>());
+        canvas.ribbon(false, &(0..=36).map(point).collect::<Vec<_>>());
     });
 }
 

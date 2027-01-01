@@ -17,6 +17,7 @@ use crate::fire::ground::Floor;
 use crate::fire::minelayer::{self, Laid};
 use crate::fire::smoke::{self, Strand, Trail};
 use crate::fire::{Landed, Make, drones, lands, mortar, own_burst, rockets};
+use crate::models::Models;
 
 const OURS: [Tower; 3] = [Tower::Mortar, Tower::Rockets, Tower::Minelayer];
 
@@ -135,6 +136,10 @@ fn a_mine_tumbles_there_digs_itself_in_and_is_armed() {
         }
         assert!(seen[0] == 0 && seen[1] > 0 && seen[2] == seen[1] && seen[3] > seen[2] && seen[4] == seen[3], "{seen:?}");
     }
+    // each looks as it did on its slip, and all of them have a model
+    let looks = [0, 1, 2].map(|form| Laid::new(make(Tower::Minelayer, TOP, form), Some(from), to).model());
+    assert_eq!(looks, ["mine", "mine_shock", "mine_cryo"]);
+    assert!(looks.iter().all(|l| g.get::<Models>().get(l).is_some()));
     // a bomb that stays there is in its place at once
     let sleeper = Laid::new(make(Tower::Mortar, LAST, ending(1, 1)), None, to);
     assert!(sleeper.place(0.3).translation.distance(to) < 0.1);

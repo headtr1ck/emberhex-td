@@ -78,8 +78,9 @@ pub fn fires(s: &mut Fired) {
         _ if t.level < TOP => {
             // what ran along all its barrels comes together before them, and leaves from there
             let guns = if s.guns.is_empty() { vec![from] } else { std::mem::take(&mut s.guns) };
-            way = Way { from: gathers(&guns, s.out), time: quick + 0.02, ..way };
-            fx.show(way.time + 0.34, move |c, part| comet(c, &way, &guns, part * (way.time + 0.34)));
+            let out = s.out;
+            way = Way { from: gathers(&guns, out), time: quick + 0.02, ..way };
+            fx.show(way.time + 0.34, move |c, part| comet(c, &way, (&guns, out), part * (way.time + 0.34)));
         }
         (_, 0) => {
             fx.show(way.time + 0.22, move |c, part| stream(c, &way, part * (way.time + 0.22)));
@@ -123,8 +124,8 @@ fn sprays(c: &mut Canvas, w: &Way, age: f32, n: u32, wide: f32, far: f32, colour
         splinter(c, at + way * reach, at + way * reach * 0.25, 0.10 * there.sqrt(), lit(colour.mix(&WHITE, there * 0.6), 3.0 * there));
     }
     let low = at.with_y(at.y.max(0.06));
-    c.glow(8, |i| {
-        let x = i as f32 / 4.0 - 1.0;
+    c.glow(20, |i| {
+        let x = i as f32 / 10.0 - 1.0;
         let edge = Quat::from_rotation_y(x * wide * 0.6) * on * out * (1.15 - 0.2 * x * x);
         (low + edge, 0.075 * (1.0 - 0.9 * x * x) * there, lit(colour, 2.4 * there * (1.0 - x * x)))
     });
@@ -243,8 +244,9 @@ fn gathers(guns: &[Vec3], ahead: Vec3) -> Vec3 {
 /// Before level 3 fires, light runs along each of its barrels, over one coil after the other, and jumps from
 /// their muzzles to one point between them.
 pub fn charges(s: &mut Stage) {
+    // (when it is full it stands there until the shot goes, which takes up to one step of the rules)
     let full = 1.0 - s.waits() / LOADS;
-    if s.t.level != 3 || s.muzzles.is_empty() || full <= 0.0 || full >= 1.0 || !s.b.sim.sees(s.t) {
+    if s.t.level != 3 || s.muzzles.is_empty() || full <= 0.0 || !s.b.sim.sees(s.t) {
         return;
     }
     let (ahead, now, middle) = (s.ahead, s.now, gathers(&s.muzzles, s.ahead));
@@ -280,11 +282,14 @@ pub fn charges(s: &mut Stage) {
 }
 
 /// Level 3: a heavy lance of light. What came from the barrels is wound round it, and comes undone behind it.
-fn comet(c: &mut Canvas, w: &Way, guns: &[Vec3], t: f32) {
-    let flash = fades(t, 0.08);
+fn comet(c: &mut Canvas, w: &Way, (guns, out): (&[Vec3], Vec3), t: f32) {
+    let flash = fades(t, 0.11);
     if flash > 0.0 {
         let ahead = w.ahead(0.0);
-        c.lying(|c| guns.iter().for_each(|g| c.taper(*g, w.from, (0.03, 0.07), lit(TEAL, 1.6 * flash), lit(PALE, 3.0 * flash))));
+        // out of each mouth, which the kick has thrown back; what is still in the barrel is hidden
+        let strand =
+            |c: &mut Canvas, g: &Vec3| c.taper(*g - out * 0.14, w.from, (0.05, 0.06), lit(PALE, 2.4 * flash), lit(WHITE, 3.0 * flash));
+        c.lying(|c| guns.iter().for_each(|g| strand(c, g)));
         c.lying(|c| c.tongue(w.from, w.from + ahead * 0.50, 0.17, lit(TEAL.mix(&WHITE, 0.4), 3.4 * flash), lit(TEAL, 1.6 * flash)));
     }
     let (part, hit) = (t / w.time, t - w.time);
