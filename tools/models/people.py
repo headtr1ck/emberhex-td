@@ -1335,9 +1335,10 @@ def tongue_up(h):
     return d
 
 
-def settle(h, lids=0.17, warm=0.10, speech=1.0, shut=0.0):
+def settle(h, lids=0.17, warm=0.10, speech=1.0, shut=0.0, **rest):
     """`lids`: how far they hang over the eyes at rest; `warm`: how much of a smile there always is; `speech`: how much the mouth moves, less
-    than 1 for somebody who speaks calmly and shows few teeth; `shut`: how firmly the lips lie on each other. After shaping: where the corners really are once the surface is smooth, and what each shape key does to them."""
+    than 1 for somebody who speaks calmly and shows few teeth; `shut`: how firmly the lips lie on each other; `rest`: what else the face does
+    when it does nothing, by the names of the units. Two numbers are for her left and her right: no face is the same on both sides. After shaping: where the corners really are once the surface is smooth, and what each shape key does to them."""
     body = [a for a, _, g in h.faces if g == "body"]
     v0, f0, used = compact(h.v, body)
 
@@ -1347,7 +1348,14 @@ def settle(h, lids=0.17, warm=0.10, speech=1.0, shut=0.0):
         return out
 
     both = lambda n: h.unit(n + "Left") + h.unit(n + "Right")
-    h.v = h.v + both("eyeBlink") * lids + both("mouthSmile") * warm + both("eyeSquint") * lids * 1.2 + both("cheekSquint") * warm + both("mouthPress") * shut * 0.5
+    def each(n, k):
+        a, b = np.broadcast_to(k, 2)
+        return h.unit(n + "Left") * a + h.unit(n + "Right") * b
+
+    squint = np.mean(lids) * 1.2
+    h.v = h.v + each("eyeBlink", lids) + each("mouthSmile", warm) + both("eyeSquint") * squint + each("cheekSquint", warm) + both("mouthPress") * shut * 0.5
+    for n, k in rest.items():
+        h.v = h.v + (h.unit(n) * k if (UNITS / f"{n}.target").exists() else each(n, k))
     h.cage, h.shut = h.v, shut
     h.on = smooth(h.v)
     blink = both("eyeBlink")
@@ -1359,7 +1367,7 @@ def settle(h, lids=0.17, warm=0.10, speech=1.0, shut=0.0):
         "open": tongue_up(h) + h.unit("jawOpen") * 0.62 * speech + (both("mouthLowerDown") * 0.18 + both("mouthUpperUp") * 0.12) * speech**2,
         "wide": both("mouthStretch") * 0.42 * speech + (both("mouthSmile") * 0.30 + both("mouthLowerDown") * 0.40 + both("mouthUpperUp") * 0.25) * speech**2.5 + h.unit("jawOpen") * 0.10,
         "round": (h.unit("mouthFunnel") * 0.55 + h.unit("mouthPucker") * 0.55 + h.unit("jawOpen") * 0.14) * speech,
-        "smile": both("mouthSmile") * 0.78 + both("cheekSquint") * 0.75 + both("eyeSquint") * lids * 1.2 + both("mouthDimple") * 0.15,
+        "smile": both("mouthSmile") * 0.78 + both("cheekSquint") * 0.75 + both("eyeSquint") * squint + both("mouthDimple") * 0.15,
         "blink": blink,
         "brows": h.unit("browInnerUp") * 0.75 + both("browOuterUp") * 0.85 + both("eyeWide") * 0.22,
     }
@@ -1845,7 +1853,7 @@ def export(name):
             export_force_sampling=True, export_frame_step=2, export_morph=True, export_morph_normal=True, export_morph_animation=False, export_vertex_color="ACTIVE", export_extras=False,
             export_lights=False, export_cameras=False,
         )
-        smaller(out)
+        smaller(out, np.mean([bpy.data.objects[name].data.bones[f"eye_{s}"].head_local for s in SIDES], 0))
         if out.stat().st_size < 3_000_000:
             break
     data = out.read_bytes()
@@ -1857,8 +1865,9 @@ def export(name):
     print({m["name"]: m.get("extras", {}).get("targetNames") for m in about["meshes"]}, {i["name"]: about["bufferViews"][i["bufferView"]]["byteLength"] // 1024 for i in about["images"]})
 
 
-def smaller(path):
-    """Weights in bytes and turns in short numbers instead of floats: a fifth less, and nobody sees it. Also the last touch for the mouth."""
+def smaller(path, eyes):
+    """Weights in bytes and turns in short numbers instead of floats: a fifth less, and nobody sees it. Also the last touch for mouth and nose;
+    `eyes` is the middle between them."""
     data = path.read_bytes()
     n = int.from_bytes(data[12:16], "little")
     about, blob = json.loads(data[20 : 20 + n]), data[28 + n :]
@@ -1886,6 +1895,15 @@ def smaller(path):
                 # no lamp throws shadows in the game: one behind the head would shine on the teeth, so all in the mouth looks forward
                 i = about["accessors"][p["attributes"]["NORMAL"]]["bufferView"]
                 q = np.frombuffer(views[i], np.float32).reshape(-1, 3) * 0.25 + np.array([0, 0, -1], np.float32)
+                views[i] = (q / np.linalg.norm(q, axis=1, keepdims=True)).astype(np.float32).tobytes()
+            elif about["materials"][p["material"]]["name"].endswith("_skin"):
+                # and it would shine through the head on the wings of the nose and the corners of the lips, which therefore look forward too
+                i, j = (about["accessors"][p["attributes"][x]]["bufferView"] for x in ("NORMAL", "POSITION"))
+                q, at = (np.frombuffer(views[x], np.float32).reshape(-1, 3) for x in (i, j))
+                x, y, z = np.abs(at[:, 0]), -at[:, 2] - eyes[1], at[:, 1] - eyes[2]
+                nose, lips = step(0.030, 0.017, x) * step(-0.064, -0.054, z) * step(0.014, 0.0, z), step(0.040, 0.030, x) * step(-0.100, -0.090, z) * step(-0.058, -0.066, z)
+                k = np.maximum(nose, lips) * step(-0.005, 0.005, y)
+                q = np.column_stack([q[:, 0] * (1 - 0.6 * k), q[:, 1], q[:, 2] - 0.4 * k])
                 views[i] = (q / np.linalg.norm(q, axis=1, keepdims=True)).astype(np.float32).tobytes()
     for a in about["animations"]:
         for c in a["channels"]:
@@ -2151,10 +2169,10 @@ def under_hair(v, middle, line, colour):
     return 1 + (np.array(colour) - 1) * step(0.5, 7, up - line(turn))[:, None]
 
 
-def locks(name, skull, middle, roots, flow, long, wide, lift, chance, steps=5, colour=(1, 1, 1), dark=0.42, curl=0.0, hug=0.0012, ridge=0.35, bands=9, clear=None):
+def locks(name, skull, middle, roots, flow, long, wide, lift, chance, steps=5, colour=(1, 1, 1), dark=0.42, curl=0.0, hug=0.0012, ridge=0.35, bands=9, clear=None, flat=False):
     """Hair as many pointed strips that lie over one another. `roots` are ways from `middle` to where each begins, `flow(place, way out)` is
     where the hair goes there; `long`, `wide` and `lift` are functions of the root (its way). Returns the piece, its texture corners being on
-    the painted strands, and its colours: dark at the root and below, light at the end."""
+    the painted strands, and its colours: dark at the root and below, light at the end. `flat`: without a ridge, for half the triangles."""
     v, f, uv, shade = [], [], [], []
     for r in roots:
         r = np.array(r, float)
@@ -2189,14 +2207,14 @@ def locks(name, skull, middle, roots, flow, long, wide, lift, chance, steps=5, c
         for i in range(steps + 1):
             t = i / steps
             k = w / 2 * np.interp(t, [0, 0.25, 0.7, 1], [0.7, 1.0, 0.85, 0.12])
-            for c, h in ((-1, 0), (0, 1), (1, 0)):
+            for c, h in ((-1, 0), (1, 0)) if flat else ((-1, 0), (0, 1), (1, 0)):
                 v.append(spine[i] + sides[i] * c * k + outs[i] * (h * k * ridge))
                 shade.append(tone * (dark + (1 - dark) * min(1, t * 1.7)) * (1.0 if h else 0.82))
         for i in range(steps):
-            for c in (0, 1):
-                a = base + i * 3 + c
-                f.append((a, a + 1, a + 4, a + 3))
-                for q in ((i, c), (i, c + 1), (i + 1, c + 1), (i + 1, c)):
+            for c in (0,) if flat else (0, 1):
+                a = base + i * (2 if flat else 3) + c
+                f.append((a, a + 1, a + 3, a + 2) if flat else (a, a + 1, a + 4, a + 3))
+                for q in ((i, c), (i, c + 1 + flat), (i + 1, c + 1 + flat), (i + 1, c)):
                     uv.append(swatch("strands", (0.02 + 0.96 * q[0] / steps, band + (0.05 + 0.45 * q[1]) / bands)))
     o = mesh(name, v, f, np.array(uv))
     o.data.update()
@@ -2204,6 +2222,41 @@ def locks(name, skull, middle, roots, flow, long, wide, lift, chance, steps=5, c
     if k < len(o.data.polygons) / 2:
         o.data.flip_normals()
     return o, np.clip(np.array(shade), 0, 1)
+
+
+def mass(name, skull, middle, line, thick, chance, flow, strands, mat, tone=(0.3, 0.3, 0.3), long=0.034, wide=0.0019, columns=48, rows=13, back=0.25, edge=0.010):
+    """Combed hair as one body: it rises out of the skin along `line` to `thick(way)` above it. What is baked on it are `strands` fine
+    ones lying the way of `flow`. Returns the light and the detailed piece, and what other hair can lie on."""
+    def shell(n, m):
+        out = np.zeros((m, n, 3))
+        for k, a in enumerate(np.linspace(-180, 180, n + 1)[:-1]):
+            low = float(line(a))
+            for i, t in enumerate(np.linspace(0, 1, m)):
+                u, w = math.radians(low + (89.0 - low) * t**1.15), math.radians(a)
+                d = np.array([math.sin(w) * math.cos(u), math.cos(w) * math.cos(u), math.sin(u)])
+                d = d + np.array([0, -back, 0]) * t**2  # all comes together at the crown, not on top
+                d /= np.linalg.norm(d)
+                hit = skull.ray_cast(Vector(middle + d * 0.4), Vector(-d))
+                p = np.array(hit[0])
+                far = math.radians((89.0 - low) * t**1.15) * 0.1
+                out[i, k] = p + d * (thick(d) * (1 - math.exp(-far / edge)) - 0.0015 * math.exp(-far / 0.004))
+        o = grid(name, out, closed=True)
+        facing_out(o, middle)
+        return o
+
+    low, high = shell(columns, rows), shell(columns * 2, rows * 2)
+    even(high, 2)
+    top = BVHTree.FromPolygons([tuple(q) for q in points(high)], [tuple(q.vertices) for q in high.data.polygons])
+    tinted(high, np.tile(np.array(tone) * 0.35, (len(high.data.vertices), 1)))
+    high.data.materials.append(mat)
+    ways = chance.normal(0, 1, (strands * 3, 3))
+    ways /= np.linalg.norm(ways, axis=1, keepdims=True)
+    up, turn = np.degrees(np.arcsin(ways[:, 2])), np.degrees(np.arctan2(ways[:, 0], ways[:, 1]))
+    ways = ways[up > line(turn) + 0.5][:strands]
+    fine, shade = locks(name + "_strands", top, middle, ways, flow, lambda r: long, lambda r: wide, lambda r: 0.0011, chance, steps=4, dark=0.40, ridge=0.5, hug=0.0002)
+    shade = shade * np.array(tone) * np.repeat(chance.choice([0.55, 0.85, 1.1, 1.6], len(shade) // 15 + 1, p=[0.2, 0.35, 0.3, 0.15]), 15)[: len(shade), None]
+    fine.data.materials.append(mat)
+    return low, [high, tinted(fine, shade)], top
 
 
 def scattered(n, chance, keep):
