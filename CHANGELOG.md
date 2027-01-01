@@ -5,6 +5,8 @@ that of its release.
 
 ## Unreleased
 
+## 0.3.5 - 2027-01-01
+
 ### Changed
 
 - **Brood mothers have a fifth less health.** The team that is advised for level 39 has a relay instead of a tesla coil.
