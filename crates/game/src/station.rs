@@ -5,20 +5,22 @@
 //! camera of the game goes there, and the demonstration behind the menus stands still meanwhile.
 
 use std::collections::HashMap;
-use std::f32::consts::TAU;
+use std::f32::consts::{PI, TAU};
 use std::time::Duration;
 
 use bevy::animation::transition::AnimationTransitions;
 use bevy::asset::{LoadState, RenderAssetUsages};
+use bevy::camera::visibility::NoFrustumCulling;
 use bevy::gltf::{Gltf, GltfExtras, GltfLoaderSettings, GltfMaterialName, GltfMesh};
 use bevy::mesh::morph::MorphWeights;
 use bevy::prelude::*;
-use bevy::world_serialization::WorldInstanceReady;
+use bevy::world_serialization::{WorldAsset, WorldInstanceReady};
 use game3_sim::kinds::{Enemy, LAST, Tower};
 use game3_sim::powers::Power;
 
 use crate::battle::Battle;
 use crate::canvas::Look;
+use crate::device::Shaders;
 use crate::effects::{Bit, Effects, rgb};
 use crate::hologram::Hologram;
 use crate::lying;
@@ -72,9 +74,29 @@ pub struct Station {
     near: f32,
     /// Seconds since it was entered.
     time: f32,
+    /// So many frames in a row nothing was missing in it, and so many seconds it has been dark.
+    still: u32,
+    dark: f32,
+    /// So many of the rooms have been tried out.
+    tried: usize,
 }
 
+/// A room comes out of the dark once nothing was missing in it for so many frames, or after so many seconds anyway.
+const STILL: u32 = 6;
+const PATIENCE: f32 = 4.0;
+
 impl Station {
+    /// Whether somebody has come in and can't see anything yet.
+    pub fn waits(&self) -> bool {
+        self.show.is_some() && self.light <= 0.0 && self.dark < PATIENCE
+    }
+
+    /// Dark again, until all is there.
+    fn darken(&mut self) {
+        let near = self.show.is_some_and(|s| s.near);
+        (self.light, self.near, self.still, self.dark) = (0.0, if near { 1.0 } else { 0.0 }, 0, 0.0);
+    }
+
     /// Whether all that is needed for this is there.
     fn ready(&self, id: &str, gltfs: &Assets<Gltf>) -> bool {
         self.files.get(id).is_some_and(|h| gltfs.contains(h))
@@ -89,6 +111,8 @@ pub struct Set {
     points: HashMap<String, Entity>,
     thing: Option<(Thing, Entity)>,
     there: bool,
+    /// Nobody is to see it: see `rehearse`.
+    trial: bool,
 }
 
 /// What the person of a set is doing.
@@ -103,6 +127,8 @@ struct Person {
     /// Their faces, with the place of each expression among the weights.
     faces: Vec<(Entity, HashMap<String, usize>)>,
     mouth: Mouth,
+    /// The syllable they are at: how the mouth stands for it, how long it takes, and how much of it is over.
+    syllable: (Mouth, f32, f32),
     cheer: f32,
     /// What shines in the colour of whoever speaks through them, and that colour.
     voice: Option<Handle<Hologram>>,
@@ -134,12 +160,21 @@ impl Mouth {
         Self { open, wide, round }
     }
 
+    /// So far into the syllable: the lips open for it, and nearly meet before the next.
+    fn at(self, part: f32) -> Self {
+        let much = 0.2 + 0.8 * (part.clamp(0.0, 1.0) * PI).sin();
+        Self { open: self.open * much, wide: self.wide * much, round: self.round * much }
+    }
+
     fn towards(&mut self, to: Self, part: f32) {
         self.open += (to.open - self.open) * part;
         self.wide += (to.wide - self.wide) * part;
         self.round += (to.round - self.round) * part;
     }
 }
+
+/// So many seconds a syllable takes, at least and at most: about as fast as people speak, however fast it is typed.
+const SYLLABLE: (f32, f32) = (0.19, 0.28);
 
 /// How far the lids are down, so long after they began to close.
 fn lids(time: f32) -> f32 {
@@ -203,42 +238,88 @@ fn stage(
     mut commands: Commands,
     mut station: ResMut<Station>,
     gltfs: Res<Assets<Gltf>>,
-    mut sets: Query<(Entity, &mut Set, &mut Visibility)>,
+    mut sets: Query<(Entity, &Set, &mut Visibility)>,
     assets: Res<AssetServer>,
 ) {
     let Some(show) = station.show else {
-        if !sets.is_empty() {
-            sets.iter().for_each(|(e, ..)| commands.entity(e).despawn());
-            (station.light, station.near, station.time) = (0.0, 0.0, 0.0);
+        for (e, ..) in sets.iter().filter(|(_, s, _)| !s.trial) {
+            commands.entity(e).despawn();
+            station.darken();
+            station.time = 0.0;
         }
         return;
     };
     let who = show.who.seen();
-    for (_, set, mut seen) in &mut sets {
+    for (e, set, mut seen) in &mut sets {
+        if set.trial {
+            commands.entity(e).try_despawn();
+            continue;
+        }
         let want = if set.who == who { Visibility::Inherited } else { Visibility::Hidden };
         if *seen != want {
             *seen = want;
-            (station.light, station.near) = (0.0, if show.near { 1.0 } else { 0.0 });
+            station.darken();
         }
     }
     let (room, person) = who.at();
     let lost = |id| station.files.get(id).is_some_and(|h| matches!(assets.load_state(h), LoadState::Failed(_)));
     // nobody is to come into a room that is already seen
     let there = station.ready(room, &gltfs) && (station.ready(person, &gltfs) || lost(person));
-    if lost(room) || !there || sets.iter().any(|(_, s, _)| s.who == who) {
+    if lost(room) || !there || sets.iter().any(|(_, s, _)| s.who == who && !s.trial) {
         return;
     }
     let Some(scene) = station.files.get(room).and_then(|h| gltfs.get(h)).and_then(|g| g.default_scene.clone()) else { return };
+    station.darken();
+    put_up(&mut commands, who, scene, false);
+}
+
+fn put_up(commands: &mut Commands, who: Who, scene: Handle<WorldAsset>, trial: bool) {
     let at = Vec3::Y * (ABOVE + APART * who as usize as f32);
-    (station.light, station.near) = (0.0, if show.near { 1.0 } else { 0.0 });
-    commands
-        .spawn((
-            Set { who, points: default(), thing: None, there: false },
-            WorldAssetRoot(scene),
-            Transform::from_translation(at),
-            Visibility::Inherited,
-        ))
-        .observe(furnish);
+    let set = Set { who, points: default(), thing: None, there: false, trial };
+    commands.spawn((set, WorldAssetRoot(scene), Transform::from_translation(at), Visibility::Inherited)).observe(furnish);
+}
+
+/// Who is in the rooms, each once.
+const ALL: [Who; 4] = [Who::Reyes, Who::Nwosu, Who::Varga, Who::Tally];
+
+/// What is drawn for the first time isn't there at once: its shader has to be made, and then a room would appear piece by
+/// piece. So behind the menu each room is put up once and drawn, high above and where nobody looks.
+fn rehearse(
+    mut commands: Commands,
+    mut station: ResMut<Station>,
+    gltfs: Res<Assets<Gltf>>,
+    sets: Query<(Entity, &Set)>,
+    people: Query<&Person>,
+    children: Query<&Children>,
+    drawn: Query<(), (With<Mesh3d>, Without<NoFrustumCulling>)>,
+    shaders: Res<Shaders>,
+    time: Res<Time<Real>>,
+) {
+    let Some(&who) = ALL.get(station.tried) else { return };
+    // (all of it has to be there, or the next one would be unpacked meanwhile)
+    if station.show.is_some() || station.asked.is_some() || !FILES.iter().all(|id| station.ready(id, &gltfs)) {
+        sets.iter().filter(|(_, s)| s.trial).for_each(|(e, _)| commands.entity(e).try_despawn());
+        return;
+    }
+    let Some((e, set)) = sets.iter().find(|(_, s)| s.trial) else {
+        let scene = station.files.get(who.at().0).and_then(|h| gltfs.get(h)).and_then(|g| g.default_scene.clone());
+        (station.still, station.dark) = (0, 0.0);
+        if let Some(scene) = scene {
+            put_up(&mut commands, who, scene, true);
+        }
+        return;
+    };
+    for part in children.iter_descendants(e).filter(|e| drawn.contains(*e)) {
+        commands.entity(part).insert(NoFrustumCulling);
+    }
+    let there = set.there && people.iter().any(|p| p.player.is_some());
+    station.still = if there && shaders.waiting() == 0 { station.still + 1 } else { 0 };
+    station.dark += time.delta_secs();
+    if station.still > STILL || station.dark > PATIENCE {
+        commands.entity(e).despawn();
+        (station.still, station.dark) = (0, 0.0);
+        station.tried += 1;
+    }
 }
 
 /// When a room has come: its lamps, its movement, and who stands in it.
@@ -268,6 +349,8 @@ fn furnish(
         let name = name.as_str();
         if name.starts_with("lamp_") {
             commands.entity(e).insert(lamp(extras.map_or("", |x| &x.value)));
+        } else if set.trial {
+            // (here all is to be drawn)
         } else if name == "only_station" && set.who == Who::Varga
             || name == "only_ship" && set.who == Who::Tally
             || name.starts_with("holo_")
@@ -499,8 +582,12 @@ fn act(
             m.colour = if there { new } else { now };
             p.colour = if there { Some(new) } else { p.colour };
         }
-        let to = voice.letter().map_or(default(), Mouth::of);
-        p.mouth.towards(to, 1.0 - (-dt * 22.0).exp());
+        p.syllable.2 += dt;
+        if p.syllable.2 >= p.syllable.1 {
+            p.syllable = (voice.vowel().map_or(default(), Mouth::of), fx.between(SYLLABLE.0, SYLLABLE.1), 0.0);
+        }
+        let to = if speaks { p.syllable.0.at(p.syllable.2 / p.syllable.1) } else { default() };
+        p.mouth.towards(to, 1.0 - (-dt * 16.0).exp());
         if p.blink < -0.2 {
             p.blink = fx.between(1.6, 5.2);
         }
@@ -563,12 +650,18 @@ fn dim(
     mut station: ResMut<Station>,
     sets: Query<&Set>,
     mut dark: Query<(&mut BackgroundColor, &mut Visibility), With<Dark>>,
+    shaders: Res<Shaders>,
     time: Res<Time<Real>>,
 ) {
-    let there = station.show.is_some_and(|s| sets.iter().any(|set| set.there && set.who == s.who.seen()));
+    let there = station.show.is_some_and(|s| sets.iter().any(|set| set.there && !set.trial && set.who == s.who.seen()));
     let near = station.show.is_some_and(|s| s.near);
     let dt = time.delta_secs();
-    station.light = if there { (station.light + dt / RISE).min(1.0) } else { 0.0 };
+    if station.show.is_some() && station.light <= 0.0 {
+        station.dark += dt;
+        station.still = if there && shaders.waiting() == 0 { station.still + 1 } else { 0 };
+    }
+    let whole = station.still >= STILL || station.dark > PATIENCE;
+    station.light = if there && (whole || station.light > 0.0) { (station.light + dt / RISE).min(1.0) } else { 0.0 };
     station.near = (station.near + if near { dt } else { -dt } / GLIDE).clamp(0.0, 1.0);
     let Ok((mut colour, mut seen)) = dark.single_mut() else {
         let whole = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
@@ -603,11 +696,20 @@ pub fn eye(station: &Station, sets: &Query<&Set>, places: &Query<&GlobalTransfor
 }
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Station>().add_systems(Update, (load, stage, serve, turn, act, dim).chain().before(crate::battle::Advance));
+    app.init_resource::<Station>()
+        .add_systems(Update, (load, stage, rehearse, serve, turn, act, dim).chain().before(crate::battle::Advance));
+}
+
+#[cfg(test)]
+pub fn mouth(world: &mut World) -> Mouth {
+    world.query::<&Person>().single(world).unwrap().mouth
 }
 
 #[cfg(test)]
 impl Station {
+    pub fn rehearsed(&self) -> bool {
+        self.tried == ALL.len()
+    }
     pub fn lit(&self) -> bool {
         self.light >= 1.0
     }

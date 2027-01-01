@@ -2,7 +2,7 @@ use game3_sim::levels::LEVELS;
 
 use super::game::*;
 use crate::save::Progress;
-use crate::story::{self, NOTES};
+use crate::story::{self, NOTES, Voice};
 use crate::ui::{Act, Screen};
 
 #[test]
@@ -14,11 +14,13 @@ fn the_first_talk_comes_before_the_first_level() {
     let lines = NOTES[first].lines;
     assert!(g.words().contains("BEFORE LEVEL 1"), "{}", g.words());
     assert!(!g.words().contains(lines[0].1), "it isn't all typed at once");
-    g.seconds(4.0);
+    g.until("the end of it", |g| !g.get::<Voice>().speaks());
+    g.frame();
     assert!(g.words().contains(lines[0].1), "{}", g.words());
     for (_, text) in &lines[1..] {
         g.tap(Act::Hear);
-        g.seconds(4.0);
+        g.until("the end of it", |g| !g.get::<Voice>().speaks());
+        g.frame();
         assert!(g.words().contains(text), "{}", g.words());
     }
     assert!(g.place(Act::Skip).is_none(), "there is nothing left to skip");

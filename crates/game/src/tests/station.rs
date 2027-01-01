@@ -10,6 +10,7 @@ use game3_sim::powers::{POWER_RANKS, POWERS, Power};
 
 use super::game::*;
 use crate::battle::Battle;
+use crate::save::Progress;
 use crate::station::{self, Mouth, Station, Thing};
 use crate::story::{NOTES, Voice, Who};
 use crate::talk;
@@ -81,6 +82,38 @@ fn lips_move_while_somebody_speaks() {
         moved.push(faces(&mut g));
     }
     assert!(moved.len() > 30 && moved.iter().any(|m| m.iter().any(|w| *w > 0.35)), "{:?}", moved.last());
+}
+
+#[test]
+fn lips_are_no_faster_than_people_speak() {
+    let mut g = Game::with(&veteran(12));
+    g.tap(Act::Go(Screen::Workshop));
+    lit(&mut g);
+    g.until("the end of it", |g| !g.get::<Voice>().speaks());
+    g.app
+        .world_mut()
+        .resource_mut::<Voice>()
+        .say("a banana and a papaya and a banana and a papaya and a banana and a papaya and a banana and a papaya");
+    let (mut open, mut turns, mut up, mut frames) = (vec![], 0, false, 0);
+    while g.get::<Voice>().speaks() {
+        g.frame();
+        frames += 1;
+        open.push(station::mouth(g.app.world_mut()).open);
+        let n = open.len();
+        if n > 1 && (open[n - 1] > open[n - 2]) != up {
+            (up, turns) = (!up, turns + 1);
+        }
+    }
+    let seconds = frames as f32 / 60.0;
+    assert!(seconds > 1.5 && (2.0..14.0).contains(&(turns as f32 / seconds)), "{turns} turns in {seconds} s");
+}
+
+#[test]
+fn every_room_is_rehearsed_behind_the_menu() {
+    let mut g = Game::with(&Progress::default());
+    g.until("all of it", |g| g.get::<Station>().rehearsed());
+    let world = g.app.world_mut();
+    assert_eq!(world.query::<&station::Set>().iter(world).count(), 0, "nothing is left of it");
 }
 
 #[test]

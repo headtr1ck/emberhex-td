@@ -6,6 +6,7 @@ use game3_sim::sim::Breed;
 
 use crate::save::Progress;
 use crate::sound::Sounds;
+use crate::station::Station;
 use crate::ui::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -483,9 +484,11 @@ impl Voice {
     pub fn speaks(&self) -> bool {
         self.shown < self.text.chars().count() as f32
     }
-    /// The letter that is heard now.
-    pub fn letter(&self) -> Option<char> {
-        self.text.chars().nth(self.shown as usize)
+    /// The vowel that is heard now, or the next one; none where a pause comes first. Lips that made every letter would
+    /// be a blur: nobody speaks as fast as one reads.
+    pub fn vowel(&self) -> Option<char> {
+        let ahead = self.text.chars().skip(self.shown as usize);
+        ahead.take_while(|c| !".,?!:;".contains(*c)).find(|c| "aeiouyAEIOUY".contains(*c))
     }
 }
 
@@ -603,9 +606,10 @@ fn type_on(
     mut spans: Query<&mut TextSpan>,
     time: Res<Time<Real>>,
     mut sounds: ResMut<Sounds>,
+    station: Res<Station>,
 ) {
-    // (what nobody sees isn't said)
-    if !voice.speaks() || texts.is_empty() {
+    // (what nobody sees isn't said, and nobody speaks in the dark)
+    if !voice.speaks() || texts.is_empty() || station.waits() {
         return;
     }
     let whole = voice.text.chars().count() as f32;
