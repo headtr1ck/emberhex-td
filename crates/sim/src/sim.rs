@@ -282,6 +282,8 @@ pub enum Event {
     Leaked {
         enemy: Enemy,
         bite: u32,
+        /// Its core is lost with it.
+        core: bool,
     },
     Stamp {
         at: Pos,
@@ -2387,7 +2389,7 @@ impl Sim {
                     bite / 2
                 };
                 self.integrity = self.integrity.saturating_sub(bite);
-                self.events.push(Event::Leaked { enemy: c.kind, bite });
+                self.events.push(Event::Leaked { enemy: c.kind, bite, core: c.core });
             } else {
                 left.push(c);
             }

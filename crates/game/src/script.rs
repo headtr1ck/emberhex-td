@@ -174,9 +174,12 @@ fn play(
                     b.sim.events.push(Event::Shines(kind));
                 } else {
                     let group = Group { enemy: kind, count: 1, gap: 1.0, start: 0.0, entrance: 0, alpha: 1.0, breed: Breed::Leader };
-                    b.sim.setup.waves = vec![Wave(vec![group])];
-                    b.sim.setup.carriers = vec![(0, kind)];
-                    b.sim.call_wave();
+                    let now = b.sim.wave;
+                    b.sim.setup.waves.truncate(now);
+                    b.sim.setup.waves.push(Wave(vec![group]));
+                    b.sim.setup.carriers = vec![(now, kind)];
+                    // (as soon as all others are there)
+                    if b.sim.can_call() { b.sim.call_wave() } else { script.lines.push_front(line.clone()) }
                 }
             }
         }

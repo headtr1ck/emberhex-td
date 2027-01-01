@@ -1,6 +1,7 @@
 //! What is written round the field: ember, waves, what comes next, and how it ended.
 
 use bevy::prelude::*;
+use game3_sim::cores::SUBJECTS;
 use game3_sim::kinds::{EVERYWHERE, Ending, Enemy, HARMS, Reach, Stats, TOP, Tower, path};
 use game3_sim::levels::{LEVELS, Level, reward};
 use game3_sim::powers::POWERS;
@@ -164,6 +165,7 @@ fn numbers(
     battle: Option<Res<Battle>>,
     control: Res<Control>,
     progress: Res<Progress>,
+    word: Res<crate::cores::Word>,
     mut texts: Query<(&Shows, &mut Text, &mut TextColor)>,
 ) {
     let Some(b) = battle else { return };
@@ -198,6 +200,7 @@ fn numbers(
             Shows::Message => match control.message {
                 Some((m, _)) => (plated(m), BAD),
                 None if control.aiming.is_some() => (plated("Touch the spot to hit"), INK),
+                None if word.0.is_some() => (word.0.as_ref().map_or(String::new(), |w| plated(&w.0)), CORE),
                 None => (plated(hint(&b, &control, &progress)), OURS),
             },
             Shows::BossName => {
@@ -208,7 +211,12 @@ fn numbers(
                 (b.boss.map_or(String::new(), name), BAD)
             }
             Shows::BossAbout => {
-                (b.boss.map_or(String::new(), |(_, breed, _)| breed.map_or("is coming".into(), |b| format!("{}.", b.told().1))), INK)
+                let about = |(kind, breed, _): (Enemy, Option<Breed>, f32)| match breed {
+                    Some(breed) => format!("{}.", breed.told().1),
+                    None if sim.creatures.iter().any(|c| c.kind == kind && c.core) => "is coming, with a core in it".into(),
+                    None => "is coming".into(),
+                };
+                (b.boss.map_or(String::new(), about), INK)
             }
         };
         if text.0 != now {
@@ -585,6 +593,29 @@ fn end(
                     p.spawn((Node { justify_content: JustifyContent::Center, ..row(6.0) }, Pickable::IGNORE)).with_children(|r| {
                         r.spawn(art.picture("cinder", 22.0, CINDER));
                         r.spawn(art.strong(format!("+{} cinders", b.cinders), 19.0, CINDER));
+                    });
+                }
+                if !b.cores.is_empty() {
+                    // each kind once, and how many of it
+                    let wrap = Node { justify_content: JustifyContent::Center, flex_wrap: FlexWrap::Wrap, row_gap: px(6), ..row(8.0) };
+                    p.spawn((wrap, Pickable::IGNORE)).with_children(|r| {
+                        for who in SUBJECTS {
+                            let n = b.cores.iter().filter(|c| **c == who).count();
+                            if n == 0 {
+                                continue;
+                            }
+                            let node = Node {
+                                padding: UiRect { left: px(6), right: px(10), top: px(3), bottom: px(3) },
+                                border: UiRect::all(px(1)),
+                                border_radius: cut(9.0),
+                                ..row(5.0)
+                            };
+                            r.spawn((node, BackgroundColor(RAISED), BorderColor::all(CORE.with_alpha(0.6)))).with_children(|c| {
+                                c.spawn(art.portrait(who.spec().id, 36.0, Color::WHITE));
+                                c.spawn(Coin::core(who).picture(&art, 28.0, true));
+                                c.spawn(art.strong(if n == 1 { "+1 core".into() } else { format!("+{n} cores") }, 17.0, CORE));
+                            });
+                        }
                     });
                 }
                 if let Some(s) = POWERS.into_iter().find(|s| first && s.spec().after == b.level + 1) {

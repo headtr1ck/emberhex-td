@@ -233,6 +233,10 @@ fn advance(battle: Option<ResMut<Battle>>, station: Res<Station>, time: Res<Time
     if b.sim.phase == Phase::Won && b.events.iter().any(|e| matches!(e, Event::Died { enemy, .. } if enemy.spec().boss)) {
         b.over = -crate::deaths::BOSS_DIES;
     }
+    // and nobody is to miss the last core
+    if b.sim.phase == Phase::Won && b.events.iter().any(|e| matches!(e, Event::Core { .. })) {
+        b.over -= crate::cores::WAITS;
+    }
     // nobody is announced any more who is dead already
     if let Some((kind, ..)) = b.boss
         && b.events.iter().any(|e| matches!(e, Event::Died { enemy, .. } if *enemy == kind))

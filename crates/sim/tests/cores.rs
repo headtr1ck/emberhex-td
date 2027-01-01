@@ -91,7 +91,7 @@ fn past_the_reactor_it_is_gone() {
     let mut sim = field(vec![group(Enemy::Crawler, 1)], vec![(0, Enemy::Crawler)]);
     sim.call_wave();
     let events = run(&mut sim, 120);
-    assert!(events.iter().any(|e| matches!(e, Event::Leaked { .. })));
+    assert!(events.iter().any(|e| matches!(e, Event::Leaked { core: true, .. })));
     assert!(!events.iter().any(|e| matches!(e, Event::Core { .. })));
 }
 

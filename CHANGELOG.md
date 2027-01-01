@@ -11,6 +11,10 @@ that of its release.
   choose turns on the bench, looks as good as you have made it, and Reyes has something to say about it. In the bio lab
   Dr. Nwosu has one of the dead on her table for each subject of research, and from the command cockpit, high
   over the canyons, Tally shows your powers as light. All of them tell what is new, and more when you touch them.
+- **Now and then one of them shimmers.** In a shell like mother-of-pearl and twice as tough, it carries a core. Bring
+  it down, and the core rises, opens in light and flies to you, a jewel cut like its creature. If it gets away, there
+  will be others, and a kind that gave you none for long comes the sooner. Cores are what Dr. Nwosu needs for her research: of each
+  creature its own. One playthrough brings nearly half of them; endless missions and levels played again bring the rest.
 - **Each room of the workshop has a currency of its own.** Cinders are for towers alone now, and there are fewer
   of them, as they have less to pay for. Stars make your powers stronger, and can be taken back. Research takes the
   cores of the creature it is about. (Research bought with stars before is undone once, and its stars are yours again.)

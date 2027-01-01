@@ -294,6 +294,14 @@ throws up is earth more than fire, and soon over, so that creatures and health b
 one floor for all fires on it (`fire/ground.rs`): lava that crusts over as it cools, or a low carpet of flames, and only on
 the way.
 
+**Those that shimmer** have a core in them, and are to be seen at once among thirty others, also by people who can't
+tell red from green: a shell of mother-of-pearl over their own skin (`pearl.wesl`), the brightest body on the field, in
+which aqua, rose and white wander slowly; two soft lights that go round each other on the ground; three glints that
+swell and fade within seconds. Nothing flickers. So it is neither frozen (ice blue and still), poisoned, burning, nor an
+alpha (large, with a red ring). When one dies its core rises out of the body, opens in light, hangs there, and flies to
+a counter that slides in with the picture of the creature, counts up, and slides out (`cores.rs`). Nobody has to touch
+anything. A fight that is won waits until the last core is counted.
+
 **The dead** die as the weapon kills that hit them last: the last beat of its shot, in its colours. From the
 moment one lies still it is an empty shell, which fades within 45 seconds: it turns grey, then takes the colour
 of the ground, sinks in and breaks up. The next wave sweeps away what is left; after the last wave all
