@@ -11,6 +11,7 @@ use super::{Fired, aim};
 use crate::canvas::{Canvas, Look};
 
 const BRASS: LinearRgba = LinearRgba::rgb(1.0, 0.62, 0.12);
+const EMBER: LinearRgba = LinearRgba::rgb(1.0, 0.30, 0.05);
 const HOT: LinearRgba = LinearRgba::rgb(1.0, 0.90, 0.60);
 const SOOT: LinearRgba = LinearRgba::new(0.012, 0.010, 0.013, 0.95);
 const GREY: LinearRgba = LinearRgba::new(0.36, 0.31, 0.28, 0.95);
@@ -21,7 +22,7 @@ pub fn fires(s: &mut Fired) {
     let (to, t) = (aim(s.b, s.to), s.t);
     let way = Way { from: s.from, to, bend: Vec3::ZERO, time: 0.05 + 0.012 * s.from.distance(to), luck: s.fx.chance() };
     let radius = t.stats.radius;
-    let (level, life) = (t.level, way.time + 0.85);
+    let (level, life) = (t.level, way.time + 1.0);
     match (t.level >= TOP).then_some(path(t.form)) {
         None => s.fx.show(life, move |c, part| battery(c, &way, part * life, radius, level)),
         Some(0) => s.fx.show(life, move |c, part| shrapnel(c, &way, part * life, radius)),
@@ -89,23 +90,31 @@ fn cloud(c: &mut Canvas, w: &Way, at: Vec3, size: f32, t: f32, life: f32) {
     puff(c, at + c.facing(-0.16, 0.18) * size, size * 0.68, w.odd(4), (t - 0.02, life * 0.85), SOOT);
 }
 
-/// Levels 1 to 3: one shell, two, or three, one after the other, and as many puffs side by side.
+/// How many shells a level fires, how long after each other, and how large each of them is.
+fn volley(level: u8) -> (u32, f32, f32) {
+    match level {
+        1 => (1, 0.0, 2.2),
+        2 => (2, 0.15, 1.8),
+        _ => (5, 0.055, 1.4),
+    }
+}
+
+/// Levels 1 to 3: one large shell, two by turns, or a quick volley whose bursts walk across whoever it is for.
 fn battery(c: &mut Canvas, w: &Way, t: f32, radius: f32, level: u8) {
-    mouth(c, w, t, 0.8 + 0.12 * f32::from(level));
-    let many = u32::from(level.min(3));
-    let turn = w.luck * TAU;
+    let (many, apart, big) = volley(level);
+    let across = w.ahead(1.0).cross(Vec3::Y).normalize_or_zero() * if w.luck < 0.5 { 1.0 } else { -1.0 };
     for i in 0..many {
-        let late = 0.045 * i as f32;
-        // (one alone bursts right there, more of them round it)
-        let (sin, cos) = (turn + i as f32 / many as f32 * TAU).sin_cos();
-        let off = Vec3::new(cos, 0.0, sin) * if many > 1 { radius * 0.42 } else { 0.0 };
-        let one = Way { to: w.to + off, bend: off * 0.4, luck: w.luck + i as f32 * 0.13, ..*w };
-        tracer(c, &one, (t - late) / w.time, 1.0);
-        let burst = t - late - w.time;
-        let radius = radius * if many > 1 { 0.62 } else { 0.8 };
-        cloud(c, &one, one.to, radius * 0.62, burst, 0.72);
+        let t = t - apart * i as f32;
+        mouth(c, w, t, 0.5 + 0.3 * big);
+        let step = if many > 1 { i as f32 / (many - 1) as f32 * 2.0 - 1.0 } else { 0.0 };
+        let off = across * step * radius * if level == 2 { 0.45 } else { 0.85 };
+        let one = Way { to: w.to + off, bend: off * 0.3, luck: w.luck + i as f32 * 0.13, ..*w };
+        tracer(c, &one, t / w.time, big);
+        let burst = t - w.time;
+        let radius = radius * [1.0, 0.75, 0.55][usize::from(level.clamp(1, 3) - 1)];
+        cloud(c, &one, one.to, radius * 0.95, burst, 0.85);
         crack(c, &one, one.to, burst, radius, 20 * i);
-        glitter(c, &one, one.to, burst, radius, (4, 10));
+        glitter(c, &one, one.to, burst, radius, (if many > 2 { 4 } else { 8 }, 10));
     }
 }
 
@@ -174,30 +183,55 @@ fn net(c: &mut Canvas, w: &Way, t: f32, radius: f32) {
     }
 }
 
-/// Low Fuse: three shells quickly after each other, flat over the ground. Each bursts a step further on, before
-/// whoever it is for, and throws all it has forwards.
+/// Low Fuse: three heavy shells flat over the ground, each a step further on. They burst right above whoever it is
+/// for, without a cloud, and throw all they have down: a bell of splinters, and the ground spits dust where they hit.
 fn walks(c: &mut Canvas, w: &Way, t: f32, radius: f32) {
     let low = w.to.y < 0.5;
     for i in 0..3 {
-        let t = t - 0.05 * i as f32;
+        let t = t - 0.07 * i as f32;
         mouth(c, w, t, 0.9 + 0.2 * w.odd(i));
         // the last one goes off right there
         let short = (0.62 - 0.31 * i as f32) / w.long();
-        let one = Way { to: w.at(1.0 - short) + Vec3::Y * 0.12, luck: w.luck + i as f32 * 0.17, ..*w };
-        tracer(c, &one, t / w.time, 1.25);
+        let one = Way { to: w.at(1.0 - short) + Vec3::Y * 0.45, luck: w.luck + i as f32 * 0.17, ..*w };
+        if (0.0..1.0).contains(&(t / w.time)) {
+            // a glowing lump, no dash
+            let (at, tail) = (one.at(t / w.time), one.at((t / w.time - 0.5 / one.long()).max(0.0)));
+            c.taper(at, tail, (0.16, 0.02), lit(EMBER, 3.0), lit(EMBER, 0.6));
+            c.spot(true, at, 0.15, lit(HOT, 2.2));
+        }
         let burst = t - w.time;
-        let ahead = w.ahead(1.0);
-        cloud(c, &one, one.to, radius * 0.28, burst, 0.55);
-        if low {
-            let across = ahead.cross(Vec3::Y) * 0.22 * if i % 2 == 0 { 1.0 } else { -1.0 };
-            puff(c, one.to.with_y(0.10) + across + ahead * 0.2, radius * 0.24, one.odd(5), (burst - 0.02, 0.7), DUST);
-        }
-        let there = fades(burst, 0.16);
+        let wide = radius * 0.5;
+        let there = fades(burst, 0.26);
         if there > 0.0 {
-            c.stamp(true, Look::Star, one.to, radius * 0.36, one.odd(1) * PI, lit(BRASS, 2.8 * there));
-            let far = radius * 0.72 * bursts(burst / 0.12);
-            fan(c, one.to, ahead, 5, 1.0, (far * 0.35, far), 0.07, lit(HOT, 3.0 * there));
+            c.stamp(true, Look::Star, one.to, radius * 0.5, one.odd(1) * PI, lit(HOT, 2.6 * fades(burst, 0.10)));
+            for k in 0..11 {
+                let (sin, cos) = ((k as f32 + 0.5 * one.odd(k + 20)) / 11.0 * TAU).sin_cos();
+                let way = Vec3::new(cos, 0.0, sin) * wide * (0.8 + 0.3 * one.odd(k + 40)) - Vec3::Y * 0.50;
+                let far = bursts(burst / 0.14);
+                let tail = (far - 0.7 * there).max(0.0);
+                c.ray(one.to + way * far, one.to + way * tail, 0.06, lit(EMBER.mix(&HOT, there), 3.0 * there));
+            }
         }
-        glitter(c, &one, one.to + ahead * 0.3, burst, radius * 0.5, (2, 10));
+        if low {
+            let ground = one.to.with_y(w.to.y.min(0.10));
+            c.ring(true, ground, wide * (0.5 + 0.7 * bursts((burst - 0.06) / 0.3)), 0.12, lit(BRASS, 1.1 * fades(burst - 0.06, 0.3)));
+            for k in 0..3 {
+                let (sin, cos) = ((k as f32 / 3.0 + one.luck) * TAU).sin_cos();
+                puff(c, ground + Vec3::new(cos, 0.0, sin) * wide, radius * 0.20, one.odd(k + 5), (burst - 0.08, 0.6), DUST);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_higher_level_fires_more_and_smaller_shells() {
+        let all = [1, 2, 3].map(volley);
+        assert!(all.windows(2).all(|w| w[0].0 < w[1].0 && w[0].2 > w[1].2));
+        // the last one of them bursts long before all is over
+        assert!(all.iter().all(|(n, apart, _)| (n - 1) as f32 * apart < 0.3));
     }
 }
