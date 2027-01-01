@@ -12,21 +12,29 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use bevy::diagnostic::DiagnosticsStore;
+use bevy::camera::visibility::RenderLayers;
+use bevy::core_pipeline::upscaling::upscaling;
+use bevy::core_pipeline::{Core2d, Core2dSystems, Core3d, Core3dSystems};
+use bevy::diagnostic::{Diagnostic, DiagnosticsStore};
 use bevy::ecs::error::{BevyError, ErrorContext};
 use bevy::ecs::schedule::{FixedBitSet, SingleThreadedExecutor, SystemExecutor, SystemSchedule};
 use bevy::prelude::*;
-use bevy::render::diagnostic::RenderDiagnosticsPlugin;
+use bevy::render::diagnostic::{RecordDiagnostics, RenderDiagnosticsPlugin};
+use bevy::render::renderer::{RenderContext, RenderGraph, RenderGraphSystems};
 use bevy::render::{Render, RenderApp, RenderSystems};
 
 use crate::battle::Battle;
-use crate::save::Progress;
+use crate::camera::COARSE;
+use crate::hints;
+use crate::menus::Nav;
+use crate::save::{Progress, Settings};
 use crate::ui::*;
+use bevy::ui_render::ui_pass;
 
 /// Measured for so many seconds at a time, so that the numbers can be read.
 const SPAN: f32 = 1.0;
 /// So many parts of the game are told, those that take the longest.
-const MOST: usize = 18;
+const MOST: usize = 8;
 
 /// Whether anybody looks.
 static ON: AtomicBool = AtomicBool::new(false);
@@ -94,6 +102,22 @@ fn stage(name: &'static str) -> impl FnMut() {
     }
 }
 
+/// Around steps of the graphics chip that the engine measures from within. There a phone can't: it collects all of a step
+/// before it begins to draw.
+fn opens(name: &'static str) -> impl FnMut(RenderContext) {
+    move |mut ctx| {
+        if let Some(recorder) = ctx.diagnostic_recorder() {
+            recorder.begin_time_span(ctx.command_encoder(), name.into());
+        }
+    }
+}
+
+fn closes(mut ctx: RenderContext) {
+    if let Some(recorder) = ctx.diagnostic_recorder() {
+        recorder.end_time_span(ctx.command_encoder());
+    }
+}
+
 /// Takes what was measured since the last time: how long the thread was in each part for a frame, the longest first.
 fn taken(frames: u32) -> Vec<(f32, &'static str)> {
     let all = TIMES.with_borrow_mut(std::mem::take);
@@ -133,32 +157,172 @@ fn core() -> String {
     format!("core {core}, {} of {} GHz", now.unwrap_or_else(unknown), most.unwrap_or_else(unknown))
 }
 
-/// What the thread of the drawing tells of itself: how many microseconds it works for a frame, and the text.
-#[derive(Resource, Clone, Default)]
-struct Drawing(Arc<(AtomicU32, Mutex<String>)>);
+/// How many nanoseconds the driver of the graphics chip has kept the thread of the drawing so far: see `KEPT`.
+pub fn kept() -> [u64; 5] {
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    return wgpu_hal::vulkan::KEPT.each_ref().map(|k| k.load(Relaxed));
+    #[cfg(not(any(target_os = "android", target_os = "linux")))]
+    [0; 5]
+}
 
-fn draws(drawing: Res<Drawing>, mut worked: Local<Worked>, mut since: Local<Option<Instant>>) {
+const KEEPS: [&str; 5] = ["the picture before", "a free picture", "the screen", "taking orders", "showing it"];
+
+/// How long the threads have worked that aren't ours to name: helpers, and those of the driver.
+fn others(before: &mut BTreeMap<String, u64>, frames: u32) -> String {
+    let mut all: Vec<(f32, String)> = Vec::new();
+    let mut now = BTreeMap::new();
+    for thread in std::fs::read_dir("/proc/self/task").into_iter().flatten().flatten() {
+        let read = |what: &str| std::fs::read_to_string(thread.path().join(what)).unwrap_or_default();
+        let works = read("schedstat").split(' ').next().and_then(|n| n.parse().ok()).unwrap_or_default();
+        let id = thread.file_name().to_string_lossy().into_owned();
+        let took = before.get(&id).map_or(0, |b| works - b.min(&works));
+        now.insert(id, works);
+        all.push((took as f32 / 1e6 / frames.max(1) as f32, read("comm").trim().into()));
+    }
+    *before = now;
+    all.sort_by(|a, b| b.0.total_cmp(&a.0));
+    all.iter().filter(|a| a.0 >= 0.05).take(7).fold(String::new(), |mut t, (took, name)| {
+        let _ = writeln!(t, "{took:5.2}  {name}");
+        t
+    })
+}
+
+/// What the thread of the drawing tells of itself: how many microseconds it works for a frame and is
+/// kept by the driver, and the text.
+#[derive(Resource, Clone, Default)]
+struct Drawing(Arc<(AtomicU32, AtomicU32, Mutex<String>)>);
+
+fn draws(drawing: Res<Drawing>, mut worked: Local<Worked>, mut since: Local<Option<Instant>>, mut before: Local<[u64; 5]>) {
     worked.frames += 1;
     if since.get_or_insert_with(Instant::now).elapsed().as_secs_f32() < SPAN {
         return;
     }
     *since = Some(Instant::now());
     let parts = taken(worked.frames);
+    let (now, frames) = (kept(), worked.frames);
+    let keeps: [f32; 5] = std::array::from_fn(|k| (now[k] - before[k]) as f32 / 1e6 / frames as f32);
+    *before = now;
+    drawing.0.1.store((keeps.iter().sum::<f32>() * 1000.0) as u32, Relaxed);
     let works = worked.each();
     drawing.0.0.store((works * 1000.0) as u32, Relaxed);
-    if let Ok(mut told) = drawing.0.1.lock() {
+    if let Ok(mut told) = drawing.0.2.lock() {
         *told = format!("drawing: works {works:.1} ms, {}\n", core());
         for (took, name) in parts {
+            let _ = writeln!(told, "{took:5.2}  {name}");
+        }
+        let _ = writeln!(told, "the driver keeps it for:");
+        for (took, name) in keeps.iter().zip(KEEPS) {
             let _ = writeln!(told, "{took:5.2}  {name}");
         }
     }
 }
 
-/// How many milliseconds the two threads worked for each of the last frames.
-#[derive(Resource, Default)]
+/// How many milliseconds the two threads worked for each of the last frames, the driver kept the drawing, and the chip
+/// worked.
+#[derive(Resource, Default, Clone, Copy)]
 pub struct Pace {
     pub game: f32,
     pub drawing: f32,
+    kept: f32,
+    chip: f32,
+}
+
+/// What is different while the game compares. Otherwise nothing is.
+#[derive(Resource, PartialEq)]
+pub struct Trial {
+    /// So many pixels wide is a small picture.
+    pub width: u32,
+    /// Whether anything of the field is drawn.
+    field: bool,
+    hints: bool,
+}
+
+impl Default for Trial {
+    fn default() -> Self {
+        Self { width: COARSE, field: true, hints: true }
+    }
+}
+
+/// One after the other, in the same still picture: what does it cost?
+type Try = (&'static str, fn(&mut Settings, &mut Trial));
+const TRIES: [Try; 9] = [
+    ("as it is", |_, _| {}),
+    ("without hints to Android", |_, t| t.hints = false),
+    ("no glow", |s, _| s.glow = false),
+    ("no shadows", |s, _| s.shadows = false),
+    ("small picture", |s, _| s.fine = false),
+    ("tiny picture", |_, t| t.width = COARSE / 2),
+    ("tiny, no glow, no shadows", |s, t| (s.glow, s.shadows, t.width) = (false, false, COARSE / 2)),
+    ("nothing on the field", |_, t| t.field = false),
+    ("as it is, again", |_, _| {}),
+];
+/// So many seconds each of it gets to settle, and is measured.
+const SETTLE: f32 = 2.0;
+const MEASURE: f32 = 2.5;
+
+/// Goes through all of `TRIES` while the fight is paused.
+#[derive(Resource, Default)]
+pub struct Compare {
+    /// The settings of the player, as long as it runs.
+    before: Option<Settings>,
+    at: usize,
+    time: f32,
+    frames: u32,
+    told: String,
+}
+
+impl Compare {
+    pub fn start(&mut self, settings: &Settings) {
+        if self.before.is_none() {
+            *self = Self { before: Some(settings.clone()), ..default() };
+        }
+    }
+}
+
+fn compare(
+    (time, battle, nav): (Res<Time<Real>>, Option<Res<Battle>>, Res<Nav>),
+    (mut all, mut progress, mut trial): (ResMut<Compare>, ResMut<Progress>, ResMut<Trial>),
+    pace: Res<Pace>,
+) {
+    let still = nav.screen == Screen::Battle && battle.is_some_and(|b| b.paused);
+    let Some(before) = all.before.clone() else {
+        if !still && !all.told.is_empty() {
+            all.told.clear();
+        }
+        return;
+    };
+    let after = if all.time >= SETTLE + MEASURE {
+        let each = 1000.0 * (all.time - SETTLE) / all.frames.max(1) as f32;
+        let Pace { game, drawing, kept, chip } = *pace;
+        let line =
+            format!("{each:4.1} ms: {}\n      chip {chip:.1}, game {game:.1}, drawing {drawing:.1}, kept {kept:.1}\n", TRIES[all.at].0);
+        all.told += &line;
+        (all.at, all.time, all.frames) = (all.at + 1, 0.0, 0);
+        true
+    } else {
+        all.time == 0.0
+    };
+    if !still || all.at == TRIES.len() {
+        (progress.settings, *trial, all.before) = (before, Trial::default(), None);
+        return;
+    }
+    if after {
+        let (mut settings, mut other) = (before, Trial::default());
+        TRIES[all.at].1(&mut settings, &mut other);
+        (progress.settings, *trial) = (settings, other);
+    }
+    if all.time >= SETTLE {
+        all.frames += 1;
+    }
+    all.time += time.delta_secs();
+}
+
+/// What of it isn't a setting.
+fn tries(mut commands: Commands, trial: Res<Trial>, camera: Single<Entity, With<Camera3d>>) {
+    if trial.is_changed() {
+        hints::ON.store(trial.hints, Relaxed);
+        commands.entity(*camera).insert(if trial.field { RenderLayers::default() } else { RenderLayers::layer(7) });
+    }
 }
 
 #[derive(Component)]
@@ -182,16 +346,17 @@ struct Seen {
 fn tell(
     time: Res<Time<Real>>,
     progress: Res<Progress>,
-    overlay: Single<(&mut Visibility, &Children), With<Overlay>>,
+    overlay: Single<(&mut Visibility, &mut BackgroundColor, &Children), With<Overlay>>,
     mut texts: Query<&mut Text>,
     (drawing, mut pace): (Res<Drawing>, ResMut<Pace>),
     (mut worked, mut seen): (Local<Worked>, Local<Seen>),
     battle: Option<Res<Battle>>,
     (meshes, things): (Query<&ViewVisibility, With<Mesh3d>>, Query<(), With<GlobalTransform>>),
-    spans: Res<DiagnosticsStore>,
+    (spans, compared): (Res<DiagnosticsStore>, Res<Compare>),
+    mut before: Local<BTreeMap<String, u64>>,
 ) {
     ON.store(progress.settings.debug, Relaxed);
-    let (mut shown, children) = overlay.into_inner();
+    let (mut shown, mut ground, children) = overlay.into_inner();
     shown.set_if_neq(if progress.settings.debug { Visibility::Inherited } else { Visibility::Hidden });
     worked.frames += 1;
     let now = time.delta_secs();
@@ -200,7 +365,13 @@ fn tell(
         return;
     }
     let Seen { frames, time, longest } = std::mem::take(&mut *seen);
-    *pace = Pace { game: worked.each(), drawing: drawing.0.0.load(Relaxed) as f32 / 1000.0 };
+    // (the steps of its work are told as paths, and some are inside others; old ones are of what isn't drawn any more)
+    let fresh = |d: &&Diagnostic| d.measurement().is_some_and(|m| m.time.elapsed().as_secs_f32() < SPAN);
+    let chip = spans.iter().filter(fresh).filter_map(|d| Some((d.average()? as f32, d.path().as_str().strip_suffix("/elapsed_gpu")?)));
+    let mut chip: Vec<_> = chip.map(|(took, path)| (took, path.trim_start_matches("render/"))).filter(|p| !p.1.contains('/')).collect();
+    chip.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let tell = |k: &AtomicU32| k.load(Relaxed) as f32 / 1000.0;
+    *pace = Pace { game: worked.each(), drawing: tell(&drawing.0.0), kept: tell(&drawing.0.1), chip: chip.iter().map(|c| c.0).sum() };
     let parts = taken(frames);
     if !progress.settings.debug {
         return;
@@ -212,24 +383,33 @@ fn tell(
     }
     let drawn = meshes.iter().filter(|m| m.get()).count();
     let _ = writeln!(t, "{drawn} of {} meshes drawn, {} things", meshes.iter().len(), things.iter().len());
-    // (the steps of its work are told as paths, and some are inside others)
-    let chip = spans.iter().filter_map(|d| Some((d.smoothed()? as f32, d.path().as_str().strip_suffix("/elapsed_gpu")?)));
-    let mut chip: Vec<_> = chip.map(|(took, path)| (took, path.trim_start_matches("render/"))).filter(|p| !p.1.contains('/')).collect();
-    chip.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let Settings { glow, shadows, smooth, fine, .. } = progress.settings;
+    let on = [(glow, "glow"), (shadows, "shadows"), (smooth, "smooth edges"), (fine, "full resolution")];
+    let on: Vec<_> = on.iter().filter(|o| o.0).map(|o| o.1).collect();
+    let hints = if hints::TAKEN.load(Relaxed) { "Android takes hints" } else { "no hints to the system" };
+    let _ = writeln!(t, "{hints}; on: {}", on.join(", "));
     if chip.is_empty() {
         let _ = writeln!(t, "\n(the graphics chip: after a restart of the game)");
     } else {
-        let _ = writeln!(t, "\ngraphics chip: {:.1} ms", chip.iter().map(|c| c.0).sum::<f32>());
+        let _ = writeln!(t, "\ngraphics chip: {:.1} ms", pace.chip);
         for (took, name) in chip.iter().take(6) {
             let _ = writeln!(t, "{took:5.2}  {name}");
         }
     }
-    if let Ok(told) = drawing.0.1.lock() {
+    if let Ok(told) = drawing.0.2.lock() {
         let _ = write!(t, "\n{told}");
     }
     let _ = writeln!(t, "\ngame: works {:.1} ms, {}", pace.game, core());
     for (took, name) in parts.iter().take(MOST) {
         let _ = writeln!(t, "{took:5.2}  {name}");
+    }
+    let _ = write!(t, "\nall threads:\n{}", others(&mut before, frames));
+    let compares = compared.before.is_some() || !compared.told.is_empty();
+    // (the sheet of the pause is behind it then)
+    ground.0 = NIGHT.with_alpha(if compares { 0.95 } else { 0.75 });
+    if compares {
+        let goes = TRIES.get(compared.at).map_or("Done. Please take a picture of this.".into(), |next| format!("trying: {} ...", next.0));
+        t = format!("What a picture takes:\n\n{}\n{goes}", compared.told);
     }
     for child in children {
         if let Ok(mut text) = texts.get_mut(*child) {
@@ -240,7 +420,8 @@ fn tell(
 
 pub fn plugin(app: &mut App) {
     let drawing = Drawing::default();
-    app.insert_resource(drawing.clone()).init_resource::<Pace>().add_systems(Startup, start).add_systems(Update, tell);
+    app.insert_resource(drawing.clone()).init_resource::<Pace>().init_resource::<Trial>().init_resource::<Compare>();
+    app.add_systems(Startup, start).add_systems(Update, (compare, tries, tell).chain());
     if app.world().resource::<Progress>().settings.debug && !app.is_plugin_added::<RenderDiagnosticsPlugin>() {
         app.add_plugins(RenderDiagnosticsPlugin);
     }
@@ -255,8 +436,19 @@ pub fn plugin(app: &mut App) {
             stage("WAITS FOR CHIP OR SCREEN").after(PrepareViews).before(Queue),
             stage("sorts").after(PhaseSort).before(Prepare),
             stage("sends places and bones").after(Prepare).before(RenderSystems::Render),
-            stage("gives orders to the chip").after(RenderSystems::Render).before(Cleanup),
+            stage("shows the picture").after(RenderSystems::Render).before(Cleanup),
         );
+        // (and these are inside of `Render`)
+        let orders = (
+            stage("writes orders").after(RenderGraphSystems::Render).before(RenderGraphSystems::Submit),
+            stage("finishes and hands over orders").after(RenderGraphSystems::Submit).before(RenderGraphSystems::Finish),
+        );
+        render.add_systems(RenderGraph, orders);
+        let (begin, end) = (Core3dSystems::MainPass, Core3dSystems::EarlyPostProcess);
+        render.add_systems(Core3d, (opens("scene").after(Core3dSystems::Prepass).before(begin.clone()), closes.after(begin).before(end)));
+        let interface = || (opens("interface").before(ui_pass), closes.after(ui_pass).before(upscaling));
+        render.add_systems(Core3d, interface().after(Core3dSystems::PostProcess));
+        render.add_systems(Core2d, interface().after(Core2dSystems::PostProcess));
         render.insert_resource(drawing).add_systems(Render, stages).add_systems(Render, draws.in_set(Cleanup));
     }
 }

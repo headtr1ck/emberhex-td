@@ -457,6 +457,7 @@ impl Swapchain for NativeSwapchain {
         // thus waited for `locked_swapchain_semaphores.acquire`, wait for all
         // of them to finish, thus ensuring that it's okay to pass `acquire` to
         // `vkAcquireNextImageKHR` again.
+        let keeps = crate::vulkan::Keeps(0, std::time::Instant::now());
         let completed = self.device.wait_for_fence(
             fence,
             acquire_semaphore_guard.previously_used_submission_index,
@@ -466,6 +467,8 @@ impl Swapchain for NativeSwapchain {
             return Err(crate::SurfaceError::Timeout);
         }
 
+        drop(keeps);
+        let keeps = crate::vulkan::Keeps(1, std::time::Instant::now());
         let acquire_fence = self.fence.unwrap_or_else(vk::Fence::null);
 
         // will block if no image is available
@@ -498,6 +501,8 @@ impl Swapchain for NativeSwapchain {
             }
         };
 
+        drop(keeps);
+        let keeps = crate::vulkan::Keeps(2, std::time::Instant::now());
         if let Some(fence) = self.fence {
             unsafe {
                 // The `wait_all` argument must be `true` to avoid crash on some Android devices. See https://github.com/gfx-rs/wgpu/pull/8769
@@ -513,6 +518,7 @@ impl Swapchain for NativeSwapchain {
             }
         }
 
+        drop(keeps);
         drop(acquire_semaphore_guard);
         // We only advance the surface semaphores if we successfully acquired an image, otherwise
         // we should try to re-acquire using the same semaphores.
@@ -611,6 +617,7 @@ impl Swapchain for NativeSwapchain {
         };
 
         let suboptimal = {
+            let _keeps = crate::vulkan::Keeps(4, std::time::Instant::now());
             profiling::scope!("vkQueuePresentKHR");
             unsafe { self.functor.queue_present(queue.raw, &vk_info) }.map_err(|error| {
                 match error {

@@ -11,6 +11,7 @@ use game3_sim::strengths::{ADVISED, FEW};
 
 use crate::battle::{Battle, Begin, demo_level};
 use crate::board::BIOMES;
+use crate::debug::Compare;
 use crate::device::Shaders;
 use crate::dress;
 use crate::hud::{self, Hud, traits, wide};
@@ -357,6 +358,10 @@ fn act(
                     b.paused = !b.paused;
                 }
             }
+            Act::Compare => commands.queue(|world: &mut World| {
+                let settings = world.resource::<Progress>().settings.clone();
+                world.resource_mut::<Compare>().start(&settings);
+            }),
             Act::Again => {
                 if let Some(b) = &battle {
                     commands.insert_resource(Begin {

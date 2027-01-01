@@ -84,6 +84,8 @@ pub enum Act {
     Call,
     Speed,
     Pause,
+    /// Measures what each setting of the picture costs, in the fight that waits.
+    Compare,
     Again,
     Leave,
     Next,

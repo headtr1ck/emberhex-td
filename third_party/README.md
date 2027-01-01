@@ -9,7 +9,8 @@ wgpu 30 takes that for impossible and panics (`descriptor.rs:208`), some seconds
 ([#10263](https://github.com/gfx-rs/wgpu/issues/10263)).
 
 **What is changed:** `src/vulkan/descriptor.rs` is the file of commit `573944a971`, in which that was fixed
-([#10264](https://github.com/gfx-rs/wgpu/pull/10264)). Apart from that only the examples and files made by
+([#10264](https://github.com/gfx-rs/wgpu/pull/10264)). `KEPT` in `src/vulkan/mod.rs` is ours: it counts how long the driver
+keeps the thread of the drawing, for the debug overlay. Apart from that only the examples and files made by
 Cargo are left out.
 
 **When it can go:** with Bevy 0.21, which uses wgpu 31, or with a wgpu 30.0.3 that has the fix

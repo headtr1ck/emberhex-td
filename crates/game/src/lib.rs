@@ -19,6 +19,7 @@ mod dress;
 mod effects;
 mod fire;
 mod fps;
+mod hints;
 mod hologram;
 mod hud;
 mod lying;
@@ -135,7 +136,7 @@ fn app(engine: PluginGroupBuilder) -> App {
             powers::plugin,
         ))
         // (after the scripts, which may want the same of the engine)
-        .add_plugins(debug::plugin);
+        .add_plugins((debug::plugin, hints::plugin));
     device::one_after_the_other(&mut app);
     app
 }

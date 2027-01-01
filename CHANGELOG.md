@@ -5,6 +5,18 @@ that of its release.
 
 ## Unreleased
 
+### New
+
+- **Compare speed:** with the debug overlay on, the pause of a fight has a button that tries glow, shadows and smaller
+  pictures one after the other, for 40 seconds, and tells what each of them costs.
+
+### Changed
+
+- **The game tells Android when its pictures come too late,** so that it may run the processor faster. On a
+  Pixel 9 Pro that ran at less than half its speed in a fight. How much this helps isn't known yet.
+- The debug overlay measures what the graphics chip takes for the field (it used to say nothing), what the driver waits for,
+  and all threads.
+
 ## 0.3.2 - 2027-01-01
 
 ### New

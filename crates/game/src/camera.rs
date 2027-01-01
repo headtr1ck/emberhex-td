@@ -17,6 +17,8 @@ use game3_sim::sim::Sim;
 
 use crate::battle::Battle;
 use crate::board::{BIOMES, deep, middle_of_reactor, world};
+use crate::debug::Trial;
+
 use crate::effects::Effects;
 use crate::save::Progress;
 use crate::station::{self, Station};
@@ -34,7 +36,7 @@ const CAVE: f32 = 1.12;
 const REACTOR: f32 = 0.85;
 
 /// So many pixels wide is the picture of the field at most, if it needn't be fine.
-const COARSE: u32 = 880;
+pub const COARSE: u32 = 880;
 
 /// How bright the two lights of the field are.
 const KEY: f32 = 7_000.0;
@@ -105,7 +107,7 @@ fn settings(
 /// Has the field drawn as large as it should be.
 fn detail(
     mut commands: Commands,
-    progress: Res<Progress>,
+    (progress, trial): (Res<Progress>, Res<Trial>),
     window: Single<&Window>,
     camera: Single<(Entity, &RenderTarget, &mut Projection), With<Camera3d>>,
     shown: Query<Entity, With<Enlarged>>,
@@ -113,8 +115,9 @@ fn detail(
     mut last: Local<UVec2>,
 ) {
     let (have, (e, target, mut eye)) = (window.physical_size(), camera.into_inner());
-    let coarse = !progress.settings.fine && have.x > COARSE;
-    let want = if coarse { UVec2::new(COARSE, (COARSE * have.y).div_ceil(have.x)) } else { UVec2::ZERO };
+    let wide = trial.width;
+    let coarse = (!progress.settings.fine || wide < COARSE) && have.x > wide;
+    let want = if coarse { UVec2::new(wide, (wide * have.y).div_ceil(have.x)) } else { UVec2::ZERO };
     if *last == want || have.min_element() == 0 {
         return;
     }

@@ -104,7 +104,7 @@ fn the_overlay_tells_how_long_the_game_works() {
     g.seconds(1.5);
     let words = g.words();
     assert!(words.contains("game: works") && words.contains("meshes drawn"), "{words}");
-    assert!(words.contains("rules") && words.contains("engine: PostUpdate"), "{words}");
+    assert!(words.contains("engine: PostUpdate") && words.contains("all threads"), "{words}");
     // (nobody asks the graphics chip before the next start)
     assert!(words.contains("after a restart"), "{words}");
 }
@@ -115,4 +115,27 @@ fn the_overlay_has_to_prove_that_it_works() {
     assert!(g.saved().settings.trying, "no driver is sure to like it");
     g.seconds(5.0);
     assert!(!g.saved().settings.trying && g.saved().settings.debug);
+}
+
+#[test]
+fn the_comparison_tries_each_setting_and_puts_them_back() {
+    let mine = Settings { debug: true, proven: true, glow: true, shadows: true, fine: true, ..Default::default() };
+    let mut g = Game::with(&Progress { settings: mine, stars: vec![3; 6], ..Default::default() });
+    at_level(&mut g, 5, &[Tower::Pulse]);
+    g.find(Act::Pause);
+    g.seconds(1.0);
+    g.find(Act::Compare);
+    g.seconds(12.0);
+    assert!(!g.get::<Progress>().settings.glow, "the glow is the third, {}", g.words());
+    g.seconds(40.0);
+    let words = g.words();
+    assert!(words.contains("no shadows") && words.contains("as it is, again") && words.contains("Done"), "{words}");
+    let s = g.get::<Progress>().settings.clone();
+    assert!(s.glow && s.shadows && s.fine);
+    // it stops when one goes on
+    g.find(Act::Compare);
+    g.seconds(12.0);
+    g.find(Act::Pause);
+    g.seconds(1.5);
+    assert!(g.get::<Progress>().settings.glow && g.words().contains("game: works"), "{}", g.words());
 }

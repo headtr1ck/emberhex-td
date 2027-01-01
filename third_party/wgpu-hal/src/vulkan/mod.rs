@@ -1487,6 +1487,7 @@ impl crate::Queue for Queue {
         );
 
         profiling::scope!("vkQueueSubmit");
+        let _keeps = Keeps(3, std::time::Instant::now());
         unsafe {
             self.device
                 .raw
@@ -1513,6 +1514,19 @@ impl crate::Queue for Queue {
     unsafe fn wait_for_idle(&self) -> Result<(), crate::DeviceError> {
         unsafe { self.device.raw.queue_wait_idle(self.raw) }
             .map_err(map_host_device_oom_and_lost_err)
+    }
+}
+
+/// (Emberhex TD) How many nanoseconds the driver has kept the thread so far: until the picture before was finished,
+/// for the next picture, until that could be drawn on, to take orders, and to show a picture.
+pub static KEPT: [core::sync::atomic::AtomicU64; 5] = [const { core::sync::atomic::AtomicU64::new(0) }; 5];
+
+/// Adds the time until it is dropped.
+pub(crate) struct Keeps(pub usize, pub std::time::Instant);
+
+impl Drop for Keeps {
+    fn drop(&mut self) {
+        KEPT[self.0].fetch_add(self.1.elapsed().as_nanos() as u64, core::sync::atomic::Ordering::Relaxed);
     }
 }
 
