@@ -123,10 +123,21 @@ pub fn burns(s: &mut Stage) {
         (kept[2], kept[3]) = (at, kept[3] + (fast - kept[3]) * 0.2);
     }
     let turns = kept[3];
+    // who it is for, and how far it goes for them: when they are gone it dies back from there
+    let most = t.stats.range - 0.3;
+    let target = s.b.sim.creatures.iter().find(|c| t.on.first() == Some(&c.id)).map(|c| s.b.at(c.id, c.at));
+    if let Some(at) = target {
+        let goal = reaches(at.distance(t.at) - (first - foot).with_y(0.0).length(), most);
+        let floor = foot.y - height(s.b.sim.setup.map.cell(Hex::at(at)));
+        let fast = if was <= 0.0 { 1.0 } else { 1.0 - (-8.0 * dt).exp() };
+        kept[5] += (goal - kept[5]) * fast;
+        kept[4] += if around { 0.0 } else { (floor - kept[4]) * fast };
+    }
+    let (reach, drop) = (if kept[5] > 0.0 { kept[5] } else { most }, kept[4].max(0.0));
     let flicker = flickers(s.now, t.id);
     match t.stats.ending {
         Some(Ending::Furnace) => rolls_out(s, &mouths, power),
-        Some(Ending::Dragon) => breathes(s, first, (ahead, late), power),
+        Some(Ending::Dragon) => breathes(s, first, (ahead, late), (reach, drop), power),
         _ if around => {
             let wild = t.stats.ending == Some(Ending::Wildfire);
             // (three fat arms that wind round it, or eight slim ones)
@@ -155,16 +166,16 @@ pub fn burns(s: &mut Stage) {
             }
         }
         _ => {
-            let far = (t.stats.range - 0.3) * (0.25 + 0.75 * power);
+            let far = reach * (0.25 + 0.75 * power);
             let down = Vec3::Y * (first.y - foot.y - 0.12);
             let (way, late) = (ahead * far - down, late * far - down);
             if t.level >= TOP {
-                twists(s, Tongue { mouth: first, way, late }, power);
+                twists(s, Tongue { mouth: first, way, late, drop }, power);
             } else {
                 for (n, (mouth, _)) in mouths.iter().enumerate() {
                     // two guns throw two lances of fire beside each other, one a slim cone
                     let side = (*mouth - first) * 1.1;
-                    let tongue = Tongue { mouth: *mouth, way: way + side, late: late + side };
+                    let tongue = Tongue { mouth: *mouth, way: way + side, late: late + side, drop };
                     let (n, own) = (n as u32, t.id * 7 + n as u32);
                     let burning = match mouths.len() {
                         1 => Burning { n: 7 + 2 * u32::from(t.level), wide: 0.32, big: 0.27, own, tint: BURNS, power },
@@ -184,21 +195,24 @@ pub fn burns(s: &mut Stage) {
     if around {
         s.canvas.pool(true, foot + Vec3::Y * 0.03, t.stats.range * 1.2, glow);
     } else {
-        s.canvas.pool(true, foot + ahead * t.stats.range * 0.65 * power + Vec3::Y * 0.02, t.stats.range * 0.75, glow);
+        s.canvas.pool(true, foot + ahead * (reach + 0.3) * 0.65 * power + Vec3::Y * 0.02, t.stats.range * 0.75, glow);
     }
     // a little of it stays on the ground and burns on for a while (not so much that it seems to go on firing)
     if power > 0.8 && s.fx.chance() < s.dt * if dragon { 6.0 } else { 2.0 } {
         let side = if around { TAU * s.fx.chance() } else { (s.fx.chance() - 0.5) * t.stats.radius * 1.3 };
         let way = t.way.unit();
         let way = Pos::new(way.x * side.cos() - way.y * side.sin(), way.x * side.sin() + way.y * side.cos());
-        let spot = t.at + way * t.stats.range * (0.45 + 0.5 * s.fx.chance());
+        // (near whoever it burns, not far behind them)
+        let far = if around { t.stats.range * 0.95 } else { reach + (first - foot).with_y(0.0).length() };
+        let spot = t.at + way * far * (0.55 + 0.45 * s.fx.chance());
         kindles(&s.b.sim, s.fx, spot);
     }
 }
 
+/// Something on the way goes on burning there.
 fn kindles(sim: &Sim, fx: &mut Effects, spot: Pos) {
     let (hex, map) = (Hex::at(spot), &sim.setup.map);
-    if sim.tower_at(hex).is_none() && map.cell(hex).is_some_and(|c| c != Cell::Rock) {
+    if sim.tower_at(hex).is_none() && map.cell(hex).is_some_and(Cell::walkable) {
         fx.kindle(world(spot, height(map.cell(hex)) + 0.02));
     }
 }
@@ -243,6 +257,11 @@ fn jet(canvas: &mut Canvas, mouth: Vec3, way: Vec3, wide: f32, flicker: f32, blu
 /// The end of a flame gets so much of the way to where its mouth points now, in each second.
 const LAGS: f32 = 11.0;
 
+/// How far from its mouth a flame goes for whoever is that far from it: a little behind them, and not further than `most`.
+fn reaches(to: f32, most: f32) -> f32 {
+    (to + 0.35).clamp(0.45_f32.min(most), most)
+}
+
 /// A flame that hangs on its mouth: it goes where that turns to, its end a little later, like water from a hose.
 struct Tongue {
     mouth: Vec3,
@@ -250,6 +269,8 @@ struct Tongue {
     way: Vec3,
     /// And as it did a moment ago.
     late: Vec3,
+    /// So much lower it is at its end than that: it bends down to whoever it is for.
+    drop: f32,
 }
 
 impl Tongue {
@@ -257,7 +278,7 @@ impl Tongue {
     fn at(&self, part: f32) -> Vec3 {
         // (as long as ever where it bends)
         let way = self.way.lerp(self.late, part);
-        self.mouth + way.normalize_or_zero() * self.way.length() * part
+        self.mouth + way.normalize_or_zero() * self.way.length() * part - Vec3::Y * self.drop * part * part
     }
 }
 
@@ -311,7 +332,8 @@ fn twists(s: &mut Stage, rope: Tongue, power: f32) {
     let (way, now) = (rope.way, s.now);
     let (side, up) = round(way.normalize_or(Vec3::NEG_Z));
     let burning = Burning { n: 26, wide: 0.0, big: 0.17, own: s.t.id * 7, tint: BURNS.mix(&rgb(3.4, 3.0, 2.6), 0.35), power };
-    let open = |part: f32| 0.03 + 0.40 * part.powf(1.5);
+    // (it has less room to open when they are near)
+    let open = |part: f32| 0.03 + 0.40 * (way.length() / 1.6).min(1.0) * part.powf(1.5);
     for k in 0..burning.n {
         let (age, part, own) = burning.puff(k, now);
         // (it turns on while the strands run out)
@@ -337,12 +359,12 @@ fn twists(s: &mut Stage, rope: Tongue, power: f32) {
 }
 
 /// The dragon: a stream that lashes, with great balls of fire where it ends, black smoke, and embers over it all.
-fn breathes(s: &mut Stage, mouth: Vec3, (ahead, late): (Vec3, Vec3), power: f32) {
+fn breathes(s: &mut Stage, mouth: Vec3, (ahead, late): (Vec3, Vec3), (reach, drop): (f32, f32), power: f32) {
     let (t, now) = (s.t, s.now);
-    let far = (t.stats.range - 0.45) * power * (2.0 - power);
+    let far = reach * power * (2.0 - power);
     let side = ahead.cross(Vec3::Y);
     let down = Vec3::Y * (mouth.y - s.at.y - 0.12);
-    let tongue = Tongue { mouth, way: ahead * far - down, late: late * far - down };
+    let tongue = Tongue { mouth, way: ahead * far - down, late: late * far - down, drop };
     // where the stream is at so much of its way, that long after it came out
     let at = |part: f32| tongue.at(part) + side * (now * 6.5 - part * 4.6).sin() * 0.30 * far * 0.5 * part * part;
     // first it draws breath
@@ -499,18 +521,11 @@ fn keeps_wall(s: &mut Stage, mouths: &[Vec3], (out, front): (Vec3, Vec3), wall: 
             continue;
         }
         let goal = place(end + 0.5 * half) + Vec3::Y * 0.06;
-        if (goal - mouth).dot(front) < 0.0 {
-            // over the tower itself it only throws gouts of fire, high up
-            let (on, own) = (now * 1.5 + 0.5 * n as f32, t.id * 7 + n as u32);
-            for tail in 0..if power < 0.4 { 0 } else { 5 } {
-                let part = on.fract() * 1.25 - 0.055 * tail as f32;
-                if (0.0..1.0).contains(&part) {
-                    let at = mouth.lerp(goal, part) + Vec3::Y * (part * PI).sin() * 0.75;
-                    let size = (0.15 - 0.022 * tail as f32) * (part * 8.0).min(1.0) * there;
-                    s.canvas.blaze(at, size, part * 3.0, Vec3::ZERO, 0.2 + 0.12 * tail as f32, own + tail, BURNS.with_alpha(0.85));
-                    s.canvas.spot(true, at, size * 1.6, FIRE * 0.4);
-                }
-            }
+        if (goal - mouth).dot(front) < 0.0 && power > 0.3 {
+            // over the tower itself it throws a stream in a high arc, which comes down on the wall
+            let over = |part: f32| mouth.lerp(goal, part * there) + Vec3::Y * (part * there * PI).sin() * 0.85;
+            let stream = Burning { n: 15, wide: 0.05, big: 0.15, own: t.id * 7 + n as u32, tint: BURNS, power };
+            burns_along(s.canvas, over, &stream, now);
             continue;
         }
         // it goes where the mouth points, and bends down to its half of the wall
@@ -571,11 +586,11 @@ fn sears(canvas: &mut Canvas, foot: Vec3, tall: f32, part: f32, own: f32) {
     // up at once, and then it is torn off
     let up = (part * 5.0).min(1.0) * (1.0 - part * part * 0.6);
     let bright = (part * 8.0).min(1.0) * (1.0 - part).sqrt() * 1.5 * canvas.clear(foot, 0.1).max(0.7);
-    let lean = Vec3::new((own * 7.0).sin(), 0.0, (own * 5.0).cos()) * 0.07;
-    let tip = foot + (Vec3::Y * 0.52 + lean) * tall * (0.45 + 0.55 * up);
-    canvas.tongue(foot, tip, 0.15 * (0.6 + 0.4 * tall), rgb(0.12, 0.42, 2.6) * bright, rgb(0.42, 0.14, 1.7) * bright);
-    canvas.tongue(foot, foot.lerp(tip, 0.6), 0.075, rgb(0.75, 1.3, 2.4) * bright, rgb(0.08, 0.40, 2.2) * bright);
-    canvas.spot(true, foot, 0.045 + 0.03 * tall, PALE * (0.75 * bright));
+    // (it stands up in the picture, or it would be a dot for who looks down on it)
+    let tip = foot + (canvas.facing(0.16 * (own * 7.0).sin(), 0.50) + Vec3::Y * 0.10) * tall * (0.45 + 0.55 * up);
+    canvas.tongue(foot, tip, 0.13 * (0.6 + 0.4 * tall), rgb(0.12, 0.42, 2.6) * bright, rgb(0.42, 0.14, 1.7) * bright);
+    canvas.tongue(foot, foot.lerp(tip, 0.6), 0.065, rgb(0.75, 1.3, 2.4) * bright, rgb(0.08, 0.40, 2.2) * bright);
+    canvas.spot(true, foot, 0.045 + 0.03 * tall, PALE * (0.35 * bright));
 }
 
 /// A cutting torch: a thin blue flame with bright knots in it, closer together the further they are.
@@ -600,17 +615,24 @@ mod tests {
 
     #[test]
     fn a_flame_hangs_on_its_mouth_and_its_end_comes_after_it() {
-        let t = Tongue { mouth: Vec3::Y, way: Vec3::NEG_Z * 2.0, late: Vec3::X * 2.0 };
+        let t = Tongue { mouth: Vec3::Y, way: Vec3::NEG_Z * 2.0, late: Vec3::X * 2.0, drop: 0.0 };
         assert_eq!(t.at(0.0), Vec3::Y);
         // near the mouth it goes where that points, and at its end where it did
         assert!((t.at(0.05) - t.at(0.0)).normalize().dot(Vec3::NEG_Z) > 0.99);
         assert!(t.at(1.0).distance(Vec3::Y + Vec3::X * 2.0) < 0.001);
+        assert_eq!(Tongue { drop: 0.3, ..t }.at(1.0).y, t.at(1.0).y - 0.3);
         assert!((1..10).all(|i| (t.at(i as f32 / 10.0).distance(Vec3::Y) - i as f32 / 5.0).abs() < 0.001), "as long as ever");
         let b = Burning { n: 8, wide: 0.3, big: 0.3, own: 4, tint: BURNS, power: 1.0 };
         for k in 0..8 {
             let (age, part, _) = b.puff(k, 3.21);
             assert!((0.0..1.0).contains(&age) && part >= age && part <= 1.0);
         }
+    }
+
+    #[test]
+    fn a_flame_ends_a_little_behind_whoever_it_is_for() {
+        assert!(reaches(0.8, 1.6) > 0.8 && reaches(0.8, 1.6) < 1.3);
+        assert_eq!((reaches(5.0, 1.6), reaches(0.0, 1.6)), (1.6, 0.45));
     }
 
     #[test]
