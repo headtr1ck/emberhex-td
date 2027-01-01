@@ -22,7 +22,13 @@ pub const BREAKS: f32 = 0.6;
 /// So long a boss takes to die.
 pub const BOSS_DIES: f32 = 2.9;
 /// When its limbs come off, one after the other and ever faster, and when all is still before the end.
-pub const LOSES: [f32; 6] = [0.30, 0.76, 1.16, 1.50, 1.78, 2.00];
+pub const LOSES: [f32; 6] = [0.30, 0.74, 0.98, 1.18, 1.36, 1.74];
+/// When the Titan goes down on its knees, and how long it takes to.
+const KNEELS: (f32, f32) = (1.50, 0.20);
+/// When the shots of the drones take something off.
+pub const STINGS: [f32; 3] = [0.10, 0.19, 0.28];
+/// And when the last volley comes, from all sides at once.
+const VOLLEY: f32 = 0.42;
 pub const SILENT: f32 = 2.25;
 /// If so many are falling already, the next ones die in a simpler way.
 pub const MANY: usize = if cfg!(target_os = "android") { 10 } else { 18 };
@@ -55,7 +61,7 @@ pub enum End {
     // ── and each weapon ──
     /// Pulse gun: a last burst shakes it and knocks it off its feet, and the holes glow.
     Punched,
-    /// Ricochet: a disc holds it for a blink and takes it along, spinning as flat as the disc.
+    /// Ricochet: light goes in and comes out behind it, and for a blink it hangs there. Then it spins away.
     Spun,
     /// Railgun: run through it hangs there for a blink, then it is torn along the line of the shot.
     Pierced,
@@ -63,7 +69,7 @@ pub enum End {
     Cut,
     /// Mortar: thrown high, with dirt.
     Tossed,
-    /// Earthshaker: the ground jumps from under it, and it comes down flat.
+    /// Earthshaker: the ground throws it up, and it comes down flat.
     Quaked,
     /// Bunker buster: driven into the ground head first, and there it sticks.
     Crushed,
@@ -75,9 +81,9 @@ pub enum End {
     Shadow,
     /// Mines: flipped onto its back.
     Flipped,
-    /// Flak: with a torn wing it spirals down.
+    /// Flak: with a torn wing it spirals down, away from the gun, and its wreck lies there and smokes.
     Downed,
-    /// Drones: it jerks at one small sting after the other, from all sides, and falls onto its back.
+    /// Drones: each shot takes a leg or a plate, and the last volley throws it onto its back.
     Stung,
     /// Fire: a few hasty steps, and a puff.
     Runs,
@@ -172,14 +178,14 @@ impl End {
             End::Punched => 0.12,
             End::Pierced => 0.17,
             End::Cut => 0.20,
-            End::Stung => 0.50,
+            End::Stung => VOLLEY + 0.06,
             End::Spun => 0.62,
-            End::Quaked => 0.78,
+            End::Quaked => 1.02,
             End::Crushed => 0.24,
             End::Peels => 0.20,
             End::Carried => 0.30,
             End::Shadow => 0.20,
-            End::Downed => 0.80,
+            End::Downed => 1.15,
             End::Runs => 0.36,
             End::Slumps => 0.18,
             End::Swells => 0.50,
@@ -242,7 +248,6 @@ const AMBER: LinearRgba = LinearRgba::rgb(1.0, 0.50, 0.06);
 const ACID: LinearRgba = LinearRgba::rgb(0.62, 1.0, 0.08);
 const DIRT: LinearRgba = LinearRgba::new(0.085, 0.060, 0.042, 1.0);
 const PUFF: LinearRgba = LinearRgba::new(0.30, 0.29, 0.32, 0.55);
-const BLACK: LinearRgba = LinearRgba::new(0.022, 0.019, 0.022, 0.6);
 
 /// The colour of a weapon, as it is in its shots.
 pub fn tone(by: Option<Weapon>, id: u32) -> LinearRgba {
@@ -371,11 +376,32 @@ pub fn starts(fx: &mut Effects, end: End, by: Option<Weapon>, colour: LinearRgba
     let ground = at.with_y(at.y.min(0.15) - 0.13);
     let ahead = way.normalize_or_zero();
     let ending = by.and_then(|b| b.ending());
+    if matches!(end, End::Tossed | End::Quaked | End::Blown | End::Thrown | End::Crushed) {
+        // what burns there burns round it, wherever the shot came down
+        fx.flames(at, 1, 0.12 + size * 0.75, FIRE);
+    }
     match end {
         End::Spun => {
-            cross(fx, at, size * 1.3, colour * 2.4, 0.14);
-            // the disc bites into it, and hums there for a blink
-            fx.show(0.16, move |canvas, t| canvas.ring(true, at, size * (0.95 - 0.35 * t), 0.05, colour * (2.6 * (1.0 - t * t))));
+            // a spike of light right through it: short where it goes in, long where it comes out
+            let (far, wide) = (0.35 + size * 1.5, 0.07 + size * 0.16);
+            fx.show(0.24, move |canvas, t| {
+                let light = colour * (3.4 * (1.0 - t * t));
+                canvas.ray(at, at + ahead * far * (0.4 + 0.6 * (t * 4.0).min(1.0)), wide * (1.0 - 0.6 * t), light);
+                canvas.ray(at, at - ahead * far * 0.35, wide * 0.7 * (1.0 - t), light);
+            });
+            for _ in 0..6 {
+                let speed = ahead * fx.between(2.5, 6.0) + fx.any() * 0.7 + Vec3::Y * 0.5;
+                fx.bit(Bit {
+                    at: at + ahead * size * 0.4,
+                    speed,
+                    fall: 4.0,
+                    life: 0.32,
+                    size: (0.06, 0.02),
+                    colour: colour * 3.2,
+                    streak: 0.05,
+                    ..default()
+                });
+            }
         }
         End::Pierced => {
             // the lance is still in it
@@ -392,8 +418,6 @@ pub fn starts(fx: &mut Effects, end: End, by: Option<Weapon>, colour: LinearRgba
             dirt(fx, ground, 9 + (size * 10.0) as u32, 5.2 * strong, 0.07 + size * 0.10);
             fx.mark(Look::Soot, ground, size * 1.2, LinearRgba::new(0.012, 0.009, 0.008, 0.8), 6.0);
         }
-        // (each time it comes down again there is more of it)
-        End::Quaked => dust(fx, ground, size * 1.7, 8),
         End::Crushed => {
             dirt(fx, ground, 10, 4.4, 0.09 + size * 0.06);
             dust(fx, ground, size * 1.5, 7);
@@ -442,8 +466,9 @@ pub fn starts(fx: &mut Effects, end: End, by: Option<Weapon>, colour: LinearRgba
         End::Downed => {
             cross(fx, at, size * 1.7, BRASS * 2.4, 0.13);
             // shreds of its wing, and glitter
-            fx.shards(at, 5 + (size * 8.0) as u32, 2.6, 0.09 + size * 0.10, LinearRgba::new(0.20, 0.09, 0.08, 1.0));
-            glitter(fx, at, 7, size);
+            fx.shards(at, 5 + (size * 8.0) as u32, 2.6, 0.09 + size * 0.10, LinearRgba::new(0.30, 0.24, 0.28, 1.0));
+            fx.flames(at, 1, size * 0.7, FIRE);
+            glitter(fx, at, 5, size);
         }
         End::Runs => {
             fx.flames(at, 1 + (size * 3.0) as u32, size * 0.6, FIRE);
@@ -547,8 +572,12 @@ pub fn held(fx: &mut Effects, c: &mut Corpse, place: &mut Transform, land: &Land
             let calm = ((SILENT - c.age) * 5.0).clamp(0.0, 1.0);
             let shake = (now * 60.0).sin() * 0.022 * (1.0 + t) * calm;
             c.lean *= 1.0 - (1.6 * step).min(1.0);
-            place.translation = c.from.translation + Vec3::new(shake, 0.0, -shake) + c.lean.with_y(0.0) * 0.22;
-            place.rotation = Quat::from_scaled_axis(Vec3::Y.cross(c.lean) * 0.34) * c.from.rotation;
+            place.translation = c.from.translation + Vec3::new(shake, 0.0, -shake) + c.lean.with_y(0.0) * 0.26;
+            place.translation.y -= 0.10 * c.lean.length().min(1.0);
+            place.rotation = Quat::from_scaled_axis(Vec3::Y.cross(c.lean) * 0.40) * c.from.rotation;
+            if c.kind == Enemy::Titan {
+                kneels(fx, c, place, middle, was, step);
+            }
             place.scale = c.from.scale * (1.0 - 0.05 * (1.0 - calm));
             if calm > 0.0 && fx.chance() < (5.0 + 16.0 * t) * step {
                 // light breaks out of it, the last of it in the colour of what killed it
@@ -556,7 +585,7 @@ pub fn held(fx: &mut Effects, c: &mut Corpse, place: &mut Transform, land: &Land
                 let colour = if fx.chance() < t { c.tone } else { ichor(c.kind) };
                 fx.ray(middle, middle + to, 0.10 + 0.14 * t, colour * 1.4, 0.2);
             }
-            if at(SILENT) {
+            if at(SILENT) && c.kind != Enemy::Titan {
                 // it draws in all light
                 let (foot, colour, time) = (middle.with_y(0.06), ichor(c.kind), BOSS_DIES - SILENT);
                 fx.show(time, move |canvas, t| {
@@ -596,29 +625,24 @@ pub fn held(fx: &mut Effects, c: &mut Corpse, place: &mut Transform, land: &Land
         }
         End::Stung => {
             // small darts in pairs, each time from another side, and each time it jumps
-            for (n, when) in [0.0, 0.11, 0.21, 0.30, 0.38].into_iter().enumerate() {
+            for (n, when) in std::iter::once(0.0).chain(STINGS).enumerate() {
                 if at(when) {
-                    let a = c.luck * TAU + n as f32 * 2.5;
-                    let side = Vec3::new(a.cos(), 0.0, a.sin());
-                    let spot = middle + (place.rotation * ((place.rotation.inverse() * side) * c.reach * 0.7)) * c.from.scale.x;
-                    let hole = place.rotation.inverse() * (spot + Vec3::Y * c.reach.y * 0.4 - place.translation) / place.scale;
-                    c.holes.push(Hole { at: hole, size: 0.10 * (0.6 + c.size), colour: MINT, age: 0.0, life: 1.0 });
-                    let from = spot + side * 0.55 + Vec3::Y * 0.4;
-                    let off = Vec3::new(-a.sin(), 0.0, a.cos()) * 0.05;
-                    for side in [off, -off] {
-                        fx.show(0.12, move |canvas, t| {
-                            let tip = (from + side).lerp(spot + side * 0.4, (t * 1.6).min(1.0));
-                            let light = MINT * (3.6 * (1.0 - t * t));
-                            canvas.line(true, tip + (from - spot) * 0.45 * (1.0 - t), tip, 0.055, light * 0.1, light);
-                        });
-                    }
-                    cross(fx, spot, 0.22 + c.size * 0.3, MINT * 2.4, 0.10);
-                    fx.sparks(spot, 2, 1.1, MINT);
+                    let side = dart(fx, c, place, middle, c.luck * TAU + n as f32 * 2.5);
                     c.lean = -side;
                     if let Some(body) = &mut c.body {
                         body.jerk(|| Vec3::Y * 2.5 + fx.any() * 3.0);
                     }
                 }
+            }
+            if at(VOLLEY) {
+                // and then all at once
+                for n in 0..3 {
+                    dart(fx, c, place, middle, c.luck * TAU + 1.2 + n as f32 * TAU / 3.0);
+                }
+                fx.bit(Bit { at: middle, life: 0.16, size: (0.3 + c.size * 1.3, 0.1), colour: MINT * 2.2, look: Look::Star, ..default() });
+                fx.flash(middle.with_y(0.05), 0.6 + c.size * 2.0, MINT * 1.2, 0.25);
+                fx.sparks(middle, 9, 3.0, MINT);
+                fx.shards(middle, 4 + (c.size * 8.0) as u32, 2.4, 0.07 + c.size * 0.12, LinearRgba::new(0.22, 0.20, 0.24, 1.0));
             }
             // it is thrown to the other side and comes back, ever less on its feet
             c.lean *= 1.0 - (9.0 * step).min(1.0);
@@ -645,33 +669,40 @@ pub fn held(fx: &mut Effects, c: &mut Corpse, place: &mut Transform, land: &Land
                 let (at, out) = (body.at, 30.0 * step * (1.0 - go));
                 body.limbs.iter_mut().for_each(|l| l.pull((l.ends().1 - at).with_y(0.03).normalize_or_zero() * out));
             }
-            if go > 0.0 && go < 0.8 {
-                // two arcs that turn with it
-                let (middle, size, out) = (c.middle(place), c.size, 1.0 - go);
-                let (tone, turn) = (c.tone, on * 2.5 * TAU * if c.luck < 0.5 { -1.0 } else { 1.0 });
-                fx.show(0.05, move |canvas, _| {
-                    for k in 0..8 {
-                        let a = |k: i32| turn + (k / 4) as f32 * PI - (k % 4) as f32 * 0.36;
-                        let p = |a: f32| middle + Vec3::new(a.cos(), 0.0, a.sin()) * size * 0.95;
-                        let light = tone * (1.9 * out * (1.0 - (k % 4) as f32 / 4.0));
-                        canvas.line(true, p(a(k)), p(a(k) - 0.36), 0.05, light, light * 0.7);
-                    }
+            // the hole is seen, and what runs out of it is flung off all round
+            if at(0.0) {
+                let out = Vec3::new(0.0, c.reach.y * 0.5, c.reach.z * 0.45);
+                c.holes.push(Hole { at: c.heart + out, size: 0.10 + c.size * 0.22, colour: c.tone, age: 0.0, life: 1.2 });
+            }
+            if go > 0.0 && go < 0.85 && fx.chance() < 45.0 * step {
+                let Some(from) = c.holes.first().map(|h| place.transform_point(h.at)) else { return };
+                let out = (from - c.middle(place)).with_y(0.0).normalize_or(ahead);
+                let round = Vec3::Y.cross(out) * if c.luck < 0.5 { 1.0 } else { -1.0 };
+                fx.bit(Bit {
+                    at: from,
+                    speed: (round * 1.8 + out * 0.8) * (1.2 - go) + Vec3::Y * 0.6,
+                    fall: 5.0,
+                    life: 0.30,
+                    size: (0.055, 0.02),
+                    colour: c.tone * 2.8,
+                    streak: 0.05,
+                    ..default()
                 });
             }
         }
         End::Quaked => {
-            // as on a drum: it hops three times, each time lower, with all its legs in the air
-            let hops = [(0.0, 0.42, 0.50), (0.42, 0.24, 0.17), (0.66, 0.12, 0.05)];
+            // high up at first, with all its legs in the air, and then once more as on a drum
+            let hops = [(0.0, 0.76, 1.30), (0.76, 0.26, 0.16)];
             for (from, long, high) in hops {
                 let k = (c.age - from) / long;
                 if (0.0..1.0).contains(&k) {
                     place.translation = c.from.translation + Vec3::Y * high * 4.0 * k * (1.0 - k);
-                    let rock = (c.luck - 0.5) * 0.7 * (k * PI).sin();
-                    place.rotation = Quat::from_rotation_y(rock) * c.from.rotation * Quat::from_rotation_z(rock * 0.5);
+                    let rock = if c.luck < 0.5 { -1.0 } else { 1.0 } * high.min(0.8) * (k * PI).sin();
+                    place.rotation = Quat::from_rotation_y(rock * 0.8) * c.from.rotation * Quat::from_rotation_z(rock);
                 }
                 if at(from + long) {
                     let foot = middle.with_y(land.height(middle.xz()));
-                    dust(fx, foot, c.size * (1.0 + 2.0 * high), 7);
+                    dust(fx, foot, c.size * (1.0 + high), if high > 0.5 { 6 } else { 3 });
                 }
             }
             if let Some(body) = &mut c.body {
@@ -758,19 +789,43 @@ pub fn held(fx: &mut Effects, c: &mut Corpse, place: &mut Transform, land: &Land
             if at(0.0) {
                 c.tears = true;
             }
-            let ground = land.height(c.from.translation.xz()) + 0.10;
+            // (away from the gun, which it would else fall behind)
             let from = c.from.translation + c.from.rotation * (c.heart * c.from.scale);
-            let wide = 0.24 * (t * 3.0).min(1.0);
-            let a = c.luck * TAU + t * t * 9.5 + t * 3.0;
-            let round = Vec3::new(a.cos(), 0.0, a.sin()) * wide;
-            let mid = (from + c.own * 0.75 * c.age + round).with_y(from.y + (ground - from.y) * t.powf(1.7));
+            let wide = 0.36 * (t * 3.0).min(1.0) * (1.0 - 0.3 * t);
+            let turned = TAU * (0.8 * t + 1.5 * t * t);
+            let a = c.luck * TAU + turned;
+            let on = from + (ahead * 0.62 + c.own * 0.2) * t + Vec3::new(a.cos(), 0.0, a.sin()) * wide;
+            let ground = land.height(on.xz()) + 0.10;
+            let mid = on.with_y(from.y + (ground - from.y) * t.powf(1.6));
             let bank = Quat::from_rotation_z(0.75 * (t * 3.0).min(1.0));
-            place.rotation = Quat::from_rotation_y(-(t * t * 9.5 + t * 3.0)) * c.from.rotation * bank;
+            place.rotation = Quat::from_rotation_y(-turned) * c.from.rotation * bank;
             place.translation = mid - place.rotation * (c.heart * place.scale);
-            if fx.chance() < 46.0 * step {
-                fx.smoke(mid, 1, 0.20 + c.size * 0.35, BLACK);
+            // what it draws after it stays in the air for as long as a turn takes: that is how the spiral is seen
+            for _ in 0..(fx.chance() + 60.0 * step) as u32 {
+                let (turn, big) = (fx.chance() * TAU, 0.10 + c.size * 0.22);
+                let puff = LinearRgba::new(0.34, 0.32, 0.36, 0.55);
+                fx.bit(Bit {
+                    at: mid,
+                    life: 0.60,
+                    size: (big, big * 1.7),
+                    colour: puff,
+                    light: false,
+                    look: Look::Smoke,
+                    turn,
+                    ..default()
+                });
+                fx.bit(Bit {
+                    at: mid,
+                    life: 0.34,
+                    size: (0.08 + c.size * 0.24, 0.03),
+                    colour: BRASS * 1.7,
+                    to: Some(FIRE * 0.7),
+                    look: Look::Fire,
+                    turn,
+                    ..default()
+                });
             }
-            if fx.chance() < 16.0 * step {
+            if fx.chance() < 10.0 * step {
                 glitter(fx, mid, 1, c.size * 0.5);
             }
         }
@@ -838,20 +893,83 @@ fn free(land: &Land, from: Vec3, to: Vec3) -> bool {
     (land.height(to.xz()) - land.height(from.xz())).abs() < 0.05 && !land.pillars().iter().any(blocked)
 }
 
-/// A limb of a boss comes off at `at`: a crack, light out of the joint, and plates that spring off with it.
+/// A drone hits it from this side: two darts, and a spark where they go in. Says which way that side is.
+fn dart(fx: &mut Effects, c: &mut Corpse, place: &Transform, middle: Vec3, a: f32) -> Vec3 {
+    let side = Vec3::new(a.cos(), 0.0, a.sin());
+    let spot = middle + (place.rotation * ((place.rotation.inverse() * side) * c.reach * 0.7)) * c.from.scale.x;
+    let hole = place.rotation.inverse() * (spot + Vec3::Y * c.reach.y * 0.4 - place.translation) / place.scale;
+    c.holes.push(Hole { at: hole, size: 0.10 * (0.6 + c.size), colour: MINT, age: 0.0, life: 1.0 });
+    let from = spot + side * 0.55 + Vec3::Y * 0.4;
+    let off = Vec3::new(-a.sin(), 0.0, a.cos()) * 0.05;
+    for off in [off, -off] {
+        fx.show(0.12, move |canvas, t| {
+            let tip = (from + off).lerp(spot + off * 0.4, (t * 1.6).min(1.0));
+            let light = MINT * (3.6 * (1.0 - t * t));
+            canvas.line(true, tip + (from - spot) * 0.45 * (1.0 - t), tip, 0.055, light * 0.1, light);
+        });
+    }
+    cross(fx, spot, 0.22 + c.size * 0.3, MINT * 2.4, 0.10);
+    fx.sparks(spot, 2, 1.1, MINT);
+    side
+}
+
+/// The Titan goes down on its knees with a thud, and then its back begins to glow.
+fn kneels(fx: &mut Effects, c: &Corpse, place: &mut Transform, middle: Vec3, was: f32, step: f32) {
+    let down = ((c.age - KNEELS.0) / KNEELS.1).clamp(0.0, 1.0);
+    place.translation.y -= 0.36 * c.from.scale.y * down * down;
+    place.rotation *= Quat::from_rotation_x(-0.20 * down * down);
+    let lands = KNEELS.0 + KNEELS.1;
+    let ground = middle.with_y(0.02);
+    if was < lands && c.age >= lands {
+        dust(fx, ground, 1.5, 12);
+        dirt(fx, ground, 10, 3.0, 0.14);
+        fx.shake = fx.shake.max(0.7);
+    }
+    if c.age > lands {
+        // brighter and brighter, and sparks rise from it
+        let t = (c.age - lands) / (BOSS_DIES - lands);
+        let (back, colour) = (middle + Vec3::Y * 0.25, ichor(c.kind));
+        fx.bit(Bit { at: back, life: 0.09, size: (0.25 + 0.75 * t * t, 0.2), colour: colour * (0.35 + 0.9 * t * t), ..default() });
+        if fx.chance() < (10.0 + 50.0 * t) * step {
+            let (off, up) = (fx.any() * Vec3::new(0.35, 0.0, 0.35), fx.between(1.0, 3.5) * (0.5 + t));
+            fx.bit(Bit {
+                at: back + off,
+                speed: Vec3::Y * up,
+                life: 0.5,
+                size: (0.07, 0.0),
+                colour: EMBER * 3.0,
+                streak: 0.05,
+                ..default()
+            });
+        }
+    }
+}
+
+/// A limb comes off at `at`: a crack, light out of the joint, and plates that spring off with it.
 pub fn comes_off(fx: &mut Effects, c: &mut Corpse, at: Vec3, middle: Vec3) {
     let out = (at - middle).with_y(0.0).normalize_or(Vec3::X);
+    if c.end != End::Huge {
+        fx.shards(at, 2, 1.8, 0.05 + c.size * 0.10, LinearRgba::new(0.22, 0.20, 0.24, 1.0));
+        fx.smoke(at, 1, 0.08 + c.size * 0.25, PUFF);
+        return;
+    }
     let colour = ichor(c.kind);
-    cross(fx, at, 0.55, colour * 2.4, 0.13);
+    cross(fx, at, 0.75, colour * 2.6, 0.15);
     fx.sparks(at, 9, 2.6, colour);
-    fx.shards(at, 5, 2.4, 0.15, LinearRgba::new(0.20, 0.18, 0.22, 1.0));
-    fx.smoke(at, 1, 0.5, LinearRgba::new(0.16, 0.15, 0.18, 0.4));
-    fx.shake = fx.shake.max(0.28);
+    fx.shards(at, 6, 2.6, 0.16, LinearRgba::new(0.20, 0.18, 0.22, 1.0));
+    // a puff that is pushed out with it, and one that stays
+    for n in 0..5 {
+        let (turn, way) = (fx.chance() * TAU, out * (0.5 + 0.5 * n as f32) + fx.any() * 0.5 + Vec3::Y * 0.4);
+        let colour = LinearRgba::new(0.42, 0.39, 0.44, 0.70);
+        let look = if n % 2 == 0 { Look::Smoke } else { Look::Smoke2 };
+        fx.bit(Bit { at, speed: way, life: 0.65, size: (0.16, 0.52), colour, light: false, look, turn, drag: 2.0, ..default() });
+    }
+    fx.shake = fx.shake.max(0.42);
     for _ in 0..4 {
         let speed = out * fx.between(1.0, 2.6) + Vec3::Y * fx.between(1.0, 2.4) + fx.any() * 0.5;
         fx.bit(Bit { at, speed, fall: 7.0, life: 0.55, size: (0.09, 0.03), colour: EMBER * 2.6, streak: 0.05, ..default() });
     }
-    c.lean = (c.lean + out).clamp_length_max(1.4);
+    c.lean = (c.lean + out * 1.2).clamp_length_max(1.5);
 }
 
 /// A ring round the line of a shot, at `off` from its middle, that widens.
@@ -968,7 +1086,17 @@ pub fn let_go(fx: &mut Effects, c: &mut Corpse, place: &mut Transform) -> bool {
             }
             true
         }
-        End::Downed => true,
+        End::Downed => {
+            // it strikes
+            let foot = middle.with_y(ground.y.max(middle.y - 0.08));
+            cross(fx, foot, 0.35 + c.size * 1.5, BRASS * 2.4, 0.15);
+            fx.flames(foot, 2, 0.12 + c.size * 0.8, FIRE);
+            dirt(fx, foot, 7 + (c.size * 7.0) as u32, 3.8, 0.06 + c.size * 0.10);
+            dust(fx, foot, 0.2 + c.size * 1.5, 7);
+            fx.mark(Look::Soot, foot, 0.1 + c.size * 1.4, LinearRgba::new(0.008, 0.007, 0.007, 0.8), 9.0);
+            fx.shake = fx.shake.max(0.18);
+            true
+        }
         End::Swells => {
             let at = middle;
             fx.bit(Bit { at, life: 0.14, size: (c.size * 1.7, c.size * 2.3), colour: ACID * 0.9, ..default() });
@@ -1061,6 +1189,10 @@ pub fn goes_on(fx: &mut Effects, c: &Corpse, middle: Vec3, step: f32) {
                     ..default()
                 });
             }
+        }
+        End::Downed if after > 0.0 && often(fx, 7.0) => {
+            // the wreck smokes
+            fx.smoke(middle, 1, 0.12 + c.size * 0.45, LinearRgba::new(0.20, 0.19, 0.21, 0.45));
         }
         End::Cut if often(fx, 5.0 * (1.0 - after / 1.4)) => {
             fx.smoke(middle, 1, c.size * 0.35, LinearRgba::new(0.09, 0.08, 0.09, 0.30));

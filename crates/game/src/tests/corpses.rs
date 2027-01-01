@@ -9,7 +9,7 @@ use crate::battle::Battle;
 use crate::board::world;
 use crate::corpses::{Corpse, FALLING, MOST, SPARE, Stains};
 use crate::deaths::BOSS_DIES;
-use crate::shells::{FADES, GOES, Heap, Seen, WAITS};
+use crate::shells::{FADES, GOES, HEAPED, Heap, Seen, WAITS};
 
 /// How many still fall.
 fn falling(g: &mut Game) -> usize {
@@ -158,7 +158,8 @@ fn there_are_never_too_many() {
     // (three times as fast, and the next wave comes after 8)
     g.seconds(2.4);
     let left = shells(&mut g);
-    assert!(left.len() <= MOST && left.len() > MOST / 2, "{} of {most}", left.len());
+    // (of those that lie in one place only so many stay)
+    assert!(left.len() <= MOST && left.len() > HEAPED, "{} of {most}", left.len());
     assert!(left.iter().any(|s| s.kind == Enemy::Titan), "the largest is still there");
 }
 

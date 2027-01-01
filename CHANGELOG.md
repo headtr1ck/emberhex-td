@@ -42,11 +42,11 @@ that of its release.
   ribbon of smoke; mines tumble, dig themselves in, click and blink. Every path and every ending has a tail
   and a blast of its own, from the corkscrews of the Hornets to the dome of light of the Cataclysm.
 - **Each weapon has a death of its own.** The laser cuts them in two along its beam, the railgun tears them along
-  its line, a mine flips them onto their back, flyers that flak has hit spiral down, a Bunker Buster leaves them
-  stuck in the ground head first, and the blue flame peels them away into embers. Of a Cataclysm only the
-  shadow is left, burnt into the ground. What lies there afterwards still tells what it was.
+  its line, a mine flips them onto their back, flyers that flak has hit spiral down in smoke, drones shoot off a
+  leg at a time, a Bunker Buster leaves them stuck in the ground head first, and the blue flame peels them away
+  into embers. Of a Cataclysm only the shadow is left, burnt into the ground. What lies there afterwards still tells what it was.
 - **Bosses break piece by piece**: wings, tail and legs one after the other, a moment of silence, the last blast
-  and a fountain of ember. What is left of them stays on the field for long.
+  and a fountain of ember. The Titan goes down on its knees first. What is left of them stays on the field for long.
 - **Lava flows.** What the Magma Shell and the Eruption throw is one glowing pool on the way: it runs together,
   a dark crust closes over it, and it cools. Hellfire leaves a low carpet of small flames. Neither climbs onto
   the raised hexes any more, and one sees who walks through.
@@ -97,6 +97,7 @@ that of its release.
 ### Fixed
 
 - A boss that dies soon is no longer announced across its own death.
+- The first creature that a blast kills is seen at once, and not only when the graphics card is ready for it.
 
 ## 0.2.0 - 2026-12-31
 

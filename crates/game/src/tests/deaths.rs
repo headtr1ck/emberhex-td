@@ -10,10 +10,11 @@ use game3_sim::sim::Weapon;
 use super::field::*;
 use super::game::*;
 use crate::battle::Battle;
+use crate::board::world;
 use crate::corpses::{Corpse, Rim};
 use crate::deaths::{End, HALVES, LOSES, MANY, tone};
 use crate::effects::Effects;
-use crate::shells::{Heap, Part, Seen};
+use crate::shells::{HEAPED, Heap, PLACE, Part, Rehearsal, Seen};
 
 fn weapon(kind: Tower, level: u8, form: u8) -> Weapon {
     Weapon { id: 0, kind, level, form }
@@ -327,6 +328,10 @@ fn mines_and_drones_leave_most_of_them_on_their_backs() {
             g.frame();
             let world = g.app.world_mut();
             for (e, c, t) in world.query::<(Entity, &Corpse, &Transform)>().iter(world) {
+                if c.part.is_some() {
+                    // (a leg)
+                    continue;
+                }
                 assert_eq!(c.end, end);
                 up.insert(e, (t.rotation * Vec3::Y).y);
             }
@@ -467,19 +472,21 @@ fn a_boss_breaks_piece_by_piece_and_what_is_left_of_it_stays() {
         g.change::<Battle>().boss = Some((kind, None, 3.0));
         kill_by(&mut g, |_| (Some(weapon(Tower::Railgun, 1, 0)), Harm::Shot));
         assert!(g.get::<Battle>().boss.is_none(), "it is still said to be coming");
-        // one after the other
+        // one after the other (and one of them stays on its knees, on two of its legs)
+        let kneels = kind == Enemy::Titan;
+        let limbs = if kneels { 4 } else { LOSES.len() };
         let mut parts = vec![];
         for _ in 0..5 {
             g.seconds(0.5);
-            let limbs = |g: &mut Game| {
+            let off = |g: &mut Game| {
                 corpses(g).iter().filter(|c| matches!(c.1, Some(Part::Limb(_)))).count()
                     + shells(g).iter().filter(|s| matches!(s.part, Some(Part::Limb(_)))).count()
             };
-            parts.push(limbs(&mut g));
+            parts.push(off(&mut g));
         }
-        assert!(parts[0] == 1 && parts.is_sorted() && parts[4] == LOSES.len(), "{kind:?}: {parts:?}");
+        assert!(parts[0] == 1 && parts.is_sorted() && parts[4] == limbs, "{kind:?}: {parts:?}");
         g.seconds(7.0);
-        let all = LOSES.len() + 2;
+        let all = limbs + if kneels { 1 } else { 2 };
         assert_eq!((corpses(&mut g).len(), shells(&mut g).len()), (0, all), "{kind:?}");
         // the next wave doesn't sweep it away
         send(&mut g, &[(Enemy::Crawler, 1)]);
@@ -502,4 +509,91 @@ fn the_more_die_the_less_is_made_of_each() {
     };
     let (few, many) = (bright(2), bright(30));
     assert!(many < few * 0.6, "{few} and {many}");
+}
+
+#[test]
+fn the_shots_of_drones_take_legs_off() {
+    let legs = |g: &mut Game| corpses(g).iter().filter(|c| matches!(c.1, Some(Part::Limb(_)))).count();
+    let mut g = dead(&[(Enemy::Crawler, 1)], 4.0, weapon(Tower::Dronepad, 1, 0), Harm::Shot);
+    assert_eq!(legs(&mut g), 0);
+    g.seconds(0.4);
+    assert_eq!(legs(&mut g), 3);
+    g.seconds(6.0);
+    assert_eq!((corpses(&mut g).len(), shells(&mut g).len()), (0, 4));
+    // where many die there is no time for that
+    let mut g = dead(&[(Enemy::Crawler, 30)], 9.0, weapon(Tower::Dronepad, 1, 0), Harm::Shot);
+    g.seconds(0.4);
+    assert!(legs(&mut g) <= HALVES, "{}", legs(&mut g));
+}
+
+#[test]
+fn a_flyer_comes_down_away_from_the_gun_and_its_wreck_stays() {
+    for kind in [Enemy::Spore, Enemy::Manta] {
+        let mut g = Game::with(&veteran(30));
+        at_level(&mut g, 0, &[Tower::Pulse]);
+        send(&mut g, &[(kind, 1)]);
+        g.seconds(5.0);
+        let c = &g.get::<Battle>().sim.creatures[0];
+        let at = c.at;
+        build_along(&mut g, &[Tower::Flak], 1, 0);
+        let sim = &mut g.change::<Battle>().sim;
+        let (gun, id) = (&mut sim.towers[0], 0);
+        gun.at = at + game3_sim::hex::Pos::new(1.2, 0.0);
+        let by = Weapon { id: gun.id, ..weapon(Tower::Flak, 1, id) };
+        kill_by(&mut g, |_| (Some(by), Harm::Blast));
+        g.seconds(8.0);
+        let left = shells(&mut g);
+        assert!(left.len() == 1 && corpses(&mut g).is_empty(), "{kind:?}: {left:?}");
+        let off = left[0].at - world(at, 0.0);
+        assert!(off.x < 0.0 && off.xz().length() < 1.7 && left[0].gone < 0.3, "{kind:?}: {off}");
+    }
+}
+
+#[test]
+fn in_one_place_only_so_many_lie() {
+    let mut g = Game::with(&veteran(5));
+    at_level(&mut g, 0, &[Tower::Pulse]);
+    for _ in 0..3 {
+        send(&mut g, &[(Enemy::Crawler, 8)]);
+        g.seconds(4.0);
+        let sim = &mut g.change::<Battle>().sim;
+        let Some(at) = sim.creatures.first().map(|c| c.at) else { continue };
+        sim.creatures.iter_mut().for_each(|c| c.at = at);
+        kill_by(&mut g, |_| (Some(weapon(Tower::Tesla, 1, 0)), Harm::Energy));
+        g.seconds(7.0);
+    }
+    let all = shells(&mut g);
+    assert!(all.len() > 3, "{all:?}");
+    for s in &all {
+        let n = all.iter().filter(|o| !o.hurries && o.at.xz().distance(s.at.xz()) < PLACE / 2.0).count();
+        assert!(n <= HEAPED, "{n} in one place");
+    }
+}
+
+#[test]
+fn a_ball_of_fire_turns_into_smoke() {
+    let mut g = Game::with(&veteran(5));
+    at_level(&mut g, 0, &[Tower::Pulse]);
+    g.seconds(1.0);
+    g.change::<Effects>().clear();
+    g.change::<Effects>().flames(Vec3::Y * 0.3, 1, 0.5, crate::effects::FIRE);
+    let n = g.get::<Effects>().bits();
+    g.seconds(0.62);
+    assert!(g.get::<Effects>().bits() > n, "it is gone without smoke");
+    g.seconds(1.5);
+    assert_eq!(g.get::<Effects>().bits(), 0);
+}
+
+#[test]
+fn what_the_dead_wear_is_drawn_once_before_and_then_gone() {
+    let mut g = Game::with(&veteran(5));
+    let count = |g: &mut Game| {
+        let world = g.app.world_mut();
+        world.query::<&Rehearsal>().iter(world).count()
+    };
+    at_level(&mut g, 0, &[Tower::Pulse]);
+    g.seconds(1.0);
+    assert_eq!(count(&mut g), 7);
+    g.seconds(6.0);
+    assert_eq!(count(&mut g), 0);
 }
