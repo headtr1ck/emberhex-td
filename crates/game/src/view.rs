@@ -953,7 +953,7 @@ fn others(
         let arming = m.arming - ahead;
         laid.moves(&mut fx, arming);
         laid.draw(&mut canvas, arming);
-        seen.push((m.id, "mine", laid.place(arming)));
+        seen.push((m.id, laid.model(), laid.place(arming)));
     }
     mines.retain(|id, l| {
         let there = sim.mines.iter().any(|m| m.id == *id);

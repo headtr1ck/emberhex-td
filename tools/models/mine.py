@@ -20,5 +20,21 @@ def mine(parent, at, k=1.0):
         add(rings([(0.024, 0.0170), (0.046, 0.004)], 6), "red", parent, smooth="round", matrix=horn)
 
 
+def belly(parent, at, r, lamp):
+    """What one sees from below while it tumbles: a rim of steel, ribs, and a lamp in the middle."""
+    down = at @ roll(180)
+    add(rings([(-0.004, r * 0.97), (0.006, r * 0.90)], 12), "steel", parent, smooth="round", matrix=down)
+    add(rings([(0.004, r * 0.80), (0.010, r * 0.74)], 12), "hull", parent, smooth="round", matrix=down)
+    for turn in around(6):
+        add(box((r * 0.10, r * 0.44, 0.008), (0, r * 0.56, 0.012)), "pale", parent, matrix=down @ turn)
+    add(rings([(0.006, r * 0.42), (0.016, r * 0.36)], 12), "dark", parent, smooth="round", matrix=down)
+    add(rings([(0.012, r * 0.26), (0.020, r * 0.20)], 10), lamp, parent, smooth="round", matrix=down)
+
+
+def build():
+    mine(None, move())
+    belly(None, move(), 0.082, "cyan")
+
+
 if __name__ == "__main__":
-    make("mine", lambda: mine(None, move()), height=0.03, distance=0.55, small=True)
+    make("mine", build, height=0.03, distance=0.55, small=True)
