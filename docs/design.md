@@ -407,7 +407,7 @@ Otherwise only the look is concerned.
   shadows would hardly save anything and look jagged. On the phone (0.3.4, everything on, a fight in its pause) a
   picture then takes 13.3 ms of the chip and comes 60 times a second. Without glow it is 2.7 ms less, without shadows 2.9,
   in the small picture 1.2, without smooth edges 1.0. (The chip changes its speed, so these are no exact numbers.) How
-  many frames a moving fight makes has still to be read off. The debug overlay (`debug.rs`) tells how long each part takes, and
+  many frames a moving fight makes has still to be read off. The debug overlay (`debug.rs`, in the settings under "Advanced") tells how long each part takes, and
   "compare speed" in the pause what each setting costs. (The engine measures its passes from within, which reads
   zero on a phone, so the overlay has spans of its own around them.)
 - Parts of a tower's model that it doesn't wear sleep (`wear` in `view.rs`): of 2,500 things in a full field 1,100 are

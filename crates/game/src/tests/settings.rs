@@ -16,10 +16,10 @@ fn settings(progress: &Progress) -> Game {
 #[test]
 fn every_switch_goes_over_and_back() {
     let mut g = settings(&Progress::default());
-    let all = [Setting::Glow, Setting::Shadows, Setting::Smooth, Setting::Fine, Setting::Shake, Setting::Fps, Setting::Debug];
+    let all = [Setting::Glow, Setting::Shadows, Setting::Smooth, Setting::Fine, Setting::Shake, Setting::Fps];
     let now = |g: &Game| {
         let s = g.saved().settings;
-        [s.glow, s.shadows, s.smooth, s.fine, s.shake, s.fps, s.debug]
+        [s.glow, s.shadows, s.smooth, s.fine, s.shake, s.fps]
     };
     let was = now(&g);
     for what in all {
@@ -100,6 +100,8 @@ fn a_large_screen_is_drawn_smaller_unless_it_should_be_fine() {
 fn the_overlay_tells_how_long_the_game_works() {
     let mut g = settings(&Progress::default());
     assert!(!g.words().contains("game: works"));
+    assert!(!g.words().contains("Debug overlay"), "only who looks for it finds it");
+    g.find(Act::Go(Screen::Advanced));
     g.find(Act::Set(Setting::Debug, 0));
     g.seconds(1.5);
     let words = g.words();
@@ -144,4 +146,21 @@ fn the_comparison_tries_each_setting_and_puts_them_back() {
     g.find(Act::Pause);
     g.seconds(1.5);
     assert!(g.get::<Progress>().settings.glow && g.words().contains("game: works"), "{}", g.words());
+}
+
+#[test]
+fn from_the_advanced_page_one_gets_back_to_the_fight() {
+    let mut g = Game::with(&Progress { stars: vec![3; 6], ..Default::default() });
+    at_level(&mut g, 2, &[Tower::Pulse]);
+    g.find(Act::Pause);
+    g.tap(Act::Go(Screen::Settings));
+    g.find(Act::Go(Screen::Advanced));
+    g.find(Act::Set(Setting::Debug, 0));
+    assert!(g.saved().settings.debug);
+    g.find(Act::Set(Setting::Debug, 0));
+    assert!(!g.saved().settings.debug);
+    g.key(KeyCode::Escape);
+    assert_eq!(g.screen(), Screen::Settings);
+    g.key(KeyCode::Escape);
+    assert_eq!(g.screen(), Screen::Battle);
 }

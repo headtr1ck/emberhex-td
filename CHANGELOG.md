@@ -9,6 +9,7 @@ that of its release.
 
 ### Changed
 
+- The debug overlay has moved to a page of its own, "Advanced", at the very bottom of the settings.
 - The settings say what costs speed as it was measured on a phone: glow and shadows the most, smooth edges and full
   resolution only a little.
 

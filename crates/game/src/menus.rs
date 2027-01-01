@@ -208,6 +208,7 @@ fn act(
                 None
             }
             Screen::Settings => Some(Act::Go(behind_settings(battle.as_deref()))),
+            Screen::Advanced => Some(Act::Go(Screen::Settings)),
             Screen::Levels | Screen::Workshop | Screen::Archive => Some(Act::Go(Screen::Menu)),
             Screen::Story => Some(Act::Skip),
             Screen::Briefing => Some(Act::Go(Screen::Levels)),
@@ -460,7 +461,7 @@ fn tune(nav: Res<Nav>, battle: Option<Res<Battle>>, mut sounds: ResMut<Sounds>, 
     let before = sounds.music;
     sounds.music = match (nav.screen, battle) {
         (Screen::Loading, _) => "",
-        (Screen::Battle | Screen::Settings, Some(b)) if b.demo.is_none() => {
+        (Screen::Battle | Screen::Settings | Screen::Advanced, Some(b)) if b.demo.is_none() => {
             let boss = b.sim.creatures.iter().find(|c| c.boss());
             if let Some(boss) = boss {
                 *since = 0.0;
@@ -540,6 +541,7 @@ fn draw(
             Screen::Workshop => workshop::draw(p, &art, &progress, nav.bench, nav.chosen[nav.bench as usize], &voice),
             Screen::Archive => archive(p, &art, &progress, nav.talks, at),
             Screen::Story => story::draw(p, &art, &voice, nav.note, nav.line),
+            Screen::Advanced => advanced(p, &art, &progress, at),
             Screen::Settings => settings(p, &art, &progress, at, behind_settings(battle.as_deref())),
             Screen::Battle => {}
         });
@@ -1034,6 +1036,33 @@ fn behind_settings(battle: Option<&Battle>) -> Screen {
     if battle.is_some_and(|b| b.demo.is_none()) { Screen::Battle } else { Screen::Menu }
 }
 
+/// One setting that is on or off.
+fn switch(l: &mut ChildSpawnerCommands, art: &Art, what: Setting, (name, about): (&str, &str), on: bool) {
+    l.spawn(button(Act::Set(what, 0), Kind::Plain, fixed(Node { height: px(66), padding: UiRect::horizontal(px(14)), ..row(8.0) })))
+        .with_children(|r| {
+            r.spawn((Node { flex_grow: 1.0, ..column(0.0) }, Pickable::IGNORE)).with_children(|c| {
+                c.spawn(art.strong(name, 18.0, INK));
+                c.spawn(art.text(about, 13.0, DIM));
+            });
+            // a switch, its knob to the right when it is on
+            let side = if on { JustifyContent::FlexEnd } else { JustifyContent::FlexStart };
+            let rail = Node {
+                width: px(54),
+                height: px(30),
+                padding: UiRect::all(px(3)),
+                border: UiRect::all(px(1)),
+                border_radius: cut(9.0),
+                justify_content: side,
+                ..default()
+            };
+            let (back, edge) = if on { (Color::srgba(0.05, 0.36, 0.50, 0.96), OURS) } else { (NIGHT, FAINT) };
+            r.spawn((rail, BackgroundColor(back), BorderColor::all(edge), Pickable::IGNORE)).with_children(|r| {
+                let knob = Node { width: px(22), height: px(22), border_radius: cut(7.0), ..default() };
+                r.spawn((knob, BackgroundColor(if on { INK } else { FAINT }), Pickable::IGNORE));
+            });
+        });
+}
+
 fn settings(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Vec2, back: Screen) {
     title(p, art, back, "SETTINGS", None);
     let s = &progress.settings;
@@ -1063,38 +1092,11 @@ fn settings(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Ve
             (Setting::Glow, "Glow", "Light around bright things, costs some speed", s.glow),
             (Setting::Shadows, "Shadows", "Costs some speed", s.shadows),
             (Setting::Smooth, "Smooth edges", "Costs a little speed", s.smooth),
-            (Setting::Fine, "Full resolution", "Draws every pixel of the screen, costs a little speed", s.fine),
+            (Setting::Fine, "Full resolution", "Sharper picture, costs a little speed", s.fine),
             (Setting::Shake, "Shaking", "The view shakes with heavy blows", s.shake),
             (Setting::Fps, "FPS counter", "Shows how fast the game runs, in the corner", s.fps),
-            (Setting::Debug, "Debug overlay", "How long each part of a picture takes", s.debug),
         ] {
-            l.spawn(button(
-                Act::Set(what, 0),
-                Kind::Plain,
-                fixed(Node { height: px(66), padding: UiRect::horizontal(px(14)), ..row(8.0) }),
-            ))
-            .with_children(|r| {
-                r.spawn((Node { flex_grow: 1.0, ..column(0.0) }, Pickable::IGNORE)).with_children(|c| {
-                    c.spawn(art.strong(name, 18.0, INK));
-                    c.spawn(art.text(about, 13.0, DIM));
-                });
-                // a switch, its knob to the right when it is on
-                let side = if on { JustifyContent::FlexEnd } else { JustifyContent::FlexStart };
-                let rail = Node {
-                    width: px(54),
-                    height: px(30),
-                    padding: UiRect::all(px(3)),
-                    border: UiRect::all(px(1)),
-                    border_radius: cut(9.0),
-                    justify_content: side,
-                    ..default()
-                };
-                let (back, edge) = if on { (Color::srgba(0.05, 0.36, 0.50, 0.96), OURS) } else { (NIGHT, FAINT) };
-                r.spawn((rail, BackgroundColor(back), BorderColor::all(edge), Pickable::IGNORE)).with_children(|r| {
-                    let knob = Node { width: px(22), height: px(22), border_radius: cut(7.0), ..default() };
-                    r.spawn((knob, BackgroundColor(if on { INK } else { FAINT }), Pickable::IGNORE));
-                });
-            });
+            switch(l, art, what, (name, about), on);
         }
         let build = option_env!("GAME3_BUILD").unwrap_or("local");
         l.spawn(art.text(
@@ -1104,6 +1106,17 @@ fn settings(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Ve
         ));
         l.spawn(art.text(
             "Made with Bevy and Blender. Letters: Chakra Petch by Cadson Demak, SIL Open Font License. Sounds made with recordings by Kenney, rubberduck and qubodup.", 13.0, DIM));
+        wide(l, art, Act::Go(Screen::Advanced), Kind::Plain, "ADVANCED");
+    });
+}
+
+fn advanced(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Vec2) {
+    title(p, art, Screen::Settings, "ADVANCED", None);
+    list(p, at, 10.0).with_children(|l| {
+        switch(l, art, Setting::Debug, ("Debug overlay", "How long each part of a picture takes"), progress.settings.debug);
+        let about = "It helps to find out why the game is slow, and costs a little speed itself. The times of the graphics chip come after a \
+                     restart of the game. While it is on, the pause of a fight has a button that measures what each setting costs.";
+        l.spawn(art.text(about, 13.0, DIM));
     });
 }
 
