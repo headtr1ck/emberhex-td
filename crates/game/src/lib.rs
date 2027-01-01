@@ -13,6 +13,7 @@ mod canvas;
 mod cores;
 mod corpses;
 mod deaths;
+mod debug;
 mod device;
 mod dress;
 mod effects;
@@ -81,7 +82,13 @@ fn app(engine: PluginGroupBuilder) -> App {
         ..default()
     };
     let mut app = App::new();
-    app.insert_resource(save::Progress::load())
+    let mut progress = save::Progress::load();
+    if progress.settings.debug {
+        // it asks the graphics chip for times, which no driver is sure to survive
+        progress.settings.trying = true;
+        progress.save();
+    }
+    app.insert_resource(progress.clone())
         .add_plugins(
             engine
                 .set(WindowPlugin { primary_window: Some(window), ..default() })
@@ -112,6 +119,7 @@ fn app(engine: PluginGroupBuilder) -> App {
         ))
         .add_plugins((
             ui::plugin,
+            fps::plugin,
             menus::plugin,
             hologram::plugin,
             pearl::plugin,
@@ -125,8 +133,9 @@ fn app(engine: PluginGroupBuilder) -> App {
             bloom::plugin,
             hud::plugin,
             powers::plugin,
-            fps::plugin,
-        ));
+        ))
+        // (after the scripts, which may want the same of the engine)
+        .add_plugins(debug::plugin);
     device::one_after_the_other(&mut app);
     app
 }

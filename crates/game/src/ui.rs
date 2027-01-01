@@ -47,6 +47,7 @@ pub enum Setting {
     Fine,
     Shake,
     Fps,
+    Debug,
 }
 
 /// What touching something does.

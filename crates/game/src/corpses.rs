@@ -816,6 +816,7 @@ fn lie(
     mut fx: ResMut<Effects>,
     time: Res<Time>,
 ) {
+    let _part = crate::debug::part("corpses");
     let Some(b) = battle else { return };
     let playing = !b.paused && b.sim.phase == Phase::Fighting;
     let step = if b.paused { 0.0 } else { time.delta_secs().min(0.1) * if playing { f32::from(b.speed) } else { 1.0 } };

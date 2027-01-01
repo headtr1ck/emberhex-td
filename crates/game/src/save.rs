@@ -27,6 +27,8 @@ pub struct Settings {
     pub shake: bool,
     /// Show how many frames a second the game makes.
     pub fps: bool,
+    /// Show how long each part of the game takes.
+    pub debug: bool,
     /// Set while a change to the picture is being tried out: if the game dies, it starts plain.
     pub trying: bool,
     /// These settings have run for a while on this device.
@@ -44,6 +46,7 @@ impl Default for Settings {
             fine: cfg!(not(target_os = "android")),
             shake: true,
             fps: false,
+            debug: false,
             trying: false,
             proven: false,
         }
@@ -101,7 +104,7 @@ impl Progress {
         if found.settings.trying {
             // the last change to the picture made the game fall over
             let s = &mut found.settings;
-            (s.glow, s.shadows, s.smooth, s.fine, s.trying) = (false, false, false, false, false);
+            (s.glow, s.shadows, s.smooth, s.fine, s.debug, s.trying) = (false, false, false, false, false, false);
             found.save();
         }
         found

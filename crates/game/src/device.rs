@@ -19,6 +19,8 @@ use bevy::render::batching::gpu_preprocessing::{GpuPreprocessingMode, GpuPreproc
 use bevy::render::render_resource::PipelineCache;
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems, init_gpu_resource};
 
+use crate::debug::Timed;
+
 /// Keeps the engine from preparing its meshes with compute shaders.
 ///
 /// On every start Bevy compiles shaders for culling what is hidden, used or not. They hand a texture
@@ -94,14 +96,25 @@ pub fn threads() -> TaskPoolPlugin {
 ///
 /// It is for the schedules that are there, so it comes after all plugins.
 pub fn one_after_the_other(app: &mut App) {
-    let single = |app: &mut SubApp| {
-        for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
-            schedule.set_executor(SingleThreadedExecutor::new());
+    let single = |app: &mut SubApp, draws: bool| {
+        for (label, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
+            let name = match format!("{label:?}").as_str() {
+                "Update" => "the rest of the game".into(),
+                "ExtractSchedule" => "hands over to the drawing".into(),
+                // (its stages are measured one by one)
+                _ if draws => {
+                    schedule.set_executor(SingleThreadedExecutor::new());
+                    continue;
+                }
+                other => format!("engine: {other}"),
+            };
+            // (there are a few dozen of them, once)
+            schedule.set_executor(Timed(name.leak(), SingleThreadedExecutor::new()));
         }
     };
-    single(app.main_mut());
+    single(app.main_mut(), false);
     if let Some(drawing) = app.get_sub_app_mut(RenderApp) {
-        single(drawing);
+        single(drawing, true);
     }
 }
 

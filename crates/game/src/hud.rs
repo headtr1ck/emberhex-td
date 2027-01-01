@@ -168,6 +168,7 @@ fn numbers(
     word: Res<crate::cores::Word>,
     mut texts: Query<(&Shows, &mut Text, &mut TextColor)>,
 ) {
+    let _part = crate::debug::part("interface");
     let Some(b) = battle else { return };
     let sim = &b.sim;
     for (what, mut text, mut colour) in &mut texts {

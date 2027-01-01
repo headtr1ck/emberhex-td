@@ -200,6 +200,7 @@ pub(crate) fn entertain(sim: &mut Sim, bot: &mut Bot) {
 }
 
 fn advance(battle: Option<ResMut<Battle>>, station: Res<Station>, time: Res<Time>) {
+    let _part = crate::debug::part("rules");
     let Some(mut battle) = battle else { return };
     let b = &mut *battle;
     b.events.clear();

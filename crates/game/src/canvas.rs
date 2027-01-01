@@ -368,6 +368,7 @@ fn look(mut canvas: ResMut<Canvas>, camera: Single<&Transform, With<Camera3d>>) 
 }
 
 pub fn show(mut canvas: ResMut<Canvas>, shown: Query<(&Shown, &Mesh3d)>, mut meshes: ResMut<Assets<Mesh>>) {
+    let _part = crate::debug::part("effects are drawn");
     let canvas = &mut *canvas;
     for (which, mesh) in &shown {
         if let Some(mut mesh) = meshes.get_mut(&mesh.0) {

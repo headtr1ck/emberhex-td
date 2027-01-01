@@ -14,10 +14,15 @@
 //! of that kind (its name) shimmer, the nearest to where one looks or the first, or sends one if there is none,
 //! and `bursts` for a blast, `nearly N` until one has only N seconds left to its next shot, `hold N` lets nobody move for so long,
 //! `fps` prints how fast it runs, and with `GAME3_FAST` how long the graphics chip needs for each step.
+//! `count` tells how much there is to draw, `better LEVEL FORM` makes all towers that good.
 //! `GAME3_SIZE=1280x2856` gives the window that size.
 
+use std::collections::HashMap;
+
+use bevy::animation::AnimationTargetId;
 use bevy::diagnostic::DiagnosticsStore;
 use bevy::input::touch::{TouchInput, TouchPhase};
+use bevy::mesh::skinning::SkinnedMesh;
 use bevy::prelude::*;
 use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
@@ -34,6 +39,7 @@ use game3_sim::strengths::ADVISED;
 use crate::battle::{Battle, Begin};
 use crate::board::{height, on_map, world};
 use crate::camera::{Near, PITCH};
+use crate::debug::Pace;
 use crate::effects::Effects;
 use crate::menus::Nav;
 use crate::save::Progress;
@@ -46,6 +52,32 @@ struct Script {
     wait: f32,
     frames: u32,
     time: f32,
+}
+
+/// Tells how many things the engine has to go through for each picture.
+fn count(world: &mut World) {
+    let mut drawn: HashMap<AssetId<Mesh>, usize> = HashMap::new();
+    let (mut meshes, mut skinned, mut skins) = (0, 0, 0);
+    for (mesh, seen, skin) in world.query::<(&Mesh3d, &ViewVisibility, Has<SkinnedMesh>)>().iter(world) {
+        meshes += 1;
+        skins += usize::from(skin);
+        if seen.get() {
+            *drawn.entry(mesh.id()).or_default() += 1;
+            skinned += usize::from(skin);
+        }
+    }
+    let places = world.query::<&GlobalTransform>().iter(world).count();
+    let moved = world.query_filtered::<(), Changed<GlobalTransform>>().iter(world).count();
+    let bones = world.query::<&AnimationTargetId>().iter(world).count();
+    let nodes = world.query::<&Node>().iter(world).count();
+    let all = world.resource::<Assets<Mesh>>();
+    let corners = |id: &AssetId<Mesh>| all.get(*id).and_then(|m| m.try_indices().ok().map(|i| (i.len() / 3, m.count_vertices())));
+    let mut each: Vec<_> = drawn.iter().map(|(id, n)| (corners(id).unwrap_or_default(), *n)).collect();
+    each.sort_by_key(|((t, _), n)| std::cmp::Reverse(t * n));
+    let sum = |f: fn(&((usize, usize), usize)) -> usize| each.iter().map(f).sum::<usize>();
+    info!("{places} places, {moved} of them new, {bones} bones, {nodes} nodes of the interface");
+    info!("{meshes} meshes ({skins} with bones), drawn {} ({skinned}) of {} sorts", sum(|e| e.1), each.len());
+    info!("{} triangles and {} corners; the most: {:?}", sum(|e| e.0.0 * e.1), sum(|e| e.0.1 * e.1), &each[..each.len().min(12)]);
 }
 
 /// A creature dies as if a tower had done it, or by a harm that has a number, or by the lance.
@@ -375,7 +407,18 @@ fn play(
             for part in spans.iter().filter(|d| d.path().as_str().ends_with("elapsed_gpu")) {
                 info!("{:7.3} ms {}", part.average().unwrap_or_default(), part.path());
             }
+            commands.queue(|world: &mut World| {
+                let p = world.resource::<Pace>();
+                info!("{:.2} ms of the processor for the game and {:.2} for the drawing", p.game, p.drawing);
+            });
             (script.frames, script.time) = (0, 0.0);
+        }
+        "count" => commands.queue(count),
+        "better" => {
+            // all towers, as if they had been upgraded
+            if let Some(mut b) = battle {
+                b.sim.towers.iter_mut().for_each(|t| (t.level, t.form) = (number(1) as u8, number(2) as u8));
+            }
         }
         "quit" => {
             exit.write(AppExit::Success);

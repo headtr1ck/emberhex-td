@@ -16,10 +16,10 @@ fn settings(progress: &Progress) -> Game {
 #[test]
 fn every_switch_goes_over_and_back() {
     let mut g = settings(&Progress::default());
-    let all = [Setting::Glow, Setting::Shadows, Setting::Smooth, Setting::Fine, Setting::Shake, Setting::Fps];
+    let all = [Setting::Glow, Setting::Shadows, Setting::Smooth, Setting::Fine, Setting::Shake, Setting::Fps, Setting::Debug];
     let now = |g: &Game| {
         let s = g.saved().settings;
-        [s.glow, s.shadows, s.smooth, s.fine, s.shake, s.fps]
+        [s.glow, s.shadows, s.smooth, s.fine, s.shake, s.fps, s.debug]
     };
     let was = now(&g);
     for what in all {
@@ -94,4 +94,25 @@ fn a_large_screen_is_drawn_smaller_unless_it_should_be_fine() {
     g.change::<Progress>().settings.fine = true;
     g.frames(3);
     assert_eq!(drawn(&mut g), (UVec2::new(1280, 2856), Vec2::new(1280.0, 2856.0)));
+}
+
+#[test]
+fn the_overlay_tells_how_long_the_game_works() {
+    let mut g = settings(&Progress::default());
+    assert!(!g.words().contains("game: works"));
+    g.find(Act::Set(Setting::Debug, 0));
+    g.seconds(1.5);
+    let words = g.words();
+    assert!(words.contains("game: works") && words.contains("meshes drawn"), "{words}");
+    assert!(words.contains("rules") && words.contains("engine: PostUpdate"), "{words}");
+    // (nobody asks the graphics chip before the next start)
+    assert!(words.contains("after a restart"), "{words}");
+}
+
+#[test]
+fn the_overlay_has_to_prove_that_it_works() {
+    let mut g = Game::with(&Progress { settings: Settings { debug: true, proven: true, ..Default::default() }, ..Default::default() });
+    assert!(g.saved().settings.trying, "no driver is sure to like it");
+    g.seconds(5.0);
+    assert!(!g.saved().settings.trying && g.saved().settings.debug);
 }

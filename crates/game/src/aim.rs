@@ -293,6 +293,7 @@ pub(crate) fn turns(
     mut nodes: Query<&mut Transform, Without<Mount>>,
     time: Res<Time>,
 ) {
+    let _part = crate::debug::part("barrels turn");
     let Some(b) = battle else { return };
     let run = b.passes(time.delta_secs());
     for t in &b.sim.towers {
@@ -438,6 +439,7 @@ pub(crate) fn turns(
 
 /// Where the muzzles are, now that all has turned. (What the engine knows of that is from the last picture.)
 pub(crate) fn finds(battle: Option<Res<Battle>>, shown: Res<Shown>, mut views: Query<(&mut Mount, &mut Parts)>, places: TransformHelper) {
+    let _part = crate::debug::part("barrels turn");
     let Some(b) = battle else { return };
     for t in &b.sim.towers {
         let Some((mut mount, mut parts)) = shown.towers.get(&t.id).and_then(|e| views.get_mut(*e).ok()) else { continue };

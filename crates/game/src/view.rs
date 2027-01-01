@@ -416,6 +416,7 @@ fn towers(
     mut fx: ResMut<Effects>,
     time: Res<Time>,
 ) {
+    let _part = crate::debug::part("towers");
     let Some(b) = battle else { return };
     let dt = time.delta_secs();
     let map = &b.sim.setup.map;
@@ -601,6 +602,7 @@ fn creatures(
     mut fx: ResMut<Effects>,
     time: Res<Time>,
 ) {
+    let _part = crate::debug::part("creatures");
     let Some(b) = battle else { return };
     let dt = time.delta_secs();
     let playing = !b.paused && b.sim.phase == Phase::Fighting;
@@ -840,6 +842,7 @@ fn others(
     time: Res<Time>,
     mut step: Local<u32>,
 ) {
+    let _part = crate::debug::part("rockets, mines, drones");
     let Some(b) = battle else { return };
     let (dt, now) = (time.delta_secs(), time.elapsed_secs());
     let sim = &b.sim;
@@ -1387,6 +1390,7 @@ fn draw(
     time: Res<Time>,
     mut beams: Local<fire::laser::Beams>,
 ) {
+    let _part = crate::debug::part("shots and bars");
     let Some(b) = battle else { return };
     let (sim, now, dt) = (&b.sim, time.elapsed_secs(), time.delta_secs());
     let going = !b.paused && sim.phase == Phase::Fighting;

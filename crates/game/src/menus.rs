@@ -144,7 +144,7 @@ fn loaded(
     if *still >= STILL || *waited > PATIENCE {
         nav.screen = Screen::Menu;
         nav.dirty = true;
-        if !progress.settings.proven {
+        if progress.settings.trying {
             nav.trial = 4.0;
         }
     }
@@ -302,6 +302,7 @@ fn act(
                     Setting::Fine => s.fine = !s.fine,
                     Setting::Shake => s.shake = !s.shake,
                     Setting::Fps => s.fps = !s.fps,
+                    Setting::Debug => s.debug = !s.debug,
                 }
                 if matches!(what, Setting::Glow | Setting::Shadows | Setting::Smooth | Setting::Fine) {
                     progress.settings.trying = true;
@@ -1060,6 +1061,7 @@ fn settings(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, at: Ve
             (Setting::Fine, "Full resolution", "Draws every pixel of the screen, costs speed", s.fine),
             (Setting::Shake, "Shaking", "The view shakes with heavy blows", s.shake),
             (Setting::Fps, "FPS counter", "Shows how fast the game runs, in the corner", s.fps),
+            (Setting::Debug, "Debug overlay", "How long each part of a picture takes", s.debug),
         ] {
             l.spawn(button(
                 Act::Set(what, 0),

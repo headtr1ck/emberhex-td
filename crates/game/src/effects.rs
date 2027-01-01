@@ -578,6 +578,7 @@ impl Effects {
 }
 
 fn run(mut fx: ResMut<Effects>, mut canvas: ResMut<Canvas>, time: Res<Time>) {
+    let _part = crate::debug::part("effects");
     let dt = time.delta_secs();
     let fx = &mut *fx;
     fx.shake = (fx.shake - dt * 2.4).max(0.0);
