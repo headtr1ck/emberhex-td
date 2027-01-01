@@ -5,6 +5,8 @@ that of its release.
 
 ## Unreleased
 
+## 0.3.2 - 2027-01-01
+
 ### New
 
 - The settings can be opened from the pause of a fight.
