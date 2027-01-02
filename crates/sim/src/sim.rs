@@ -7,6 +7,8 @@ use crate::map::{Cell, Field, Map, bend};
 use crate::perks::Perks;
 use crate::powers::{POWERS, Power};
 
+mod range;
+
 pub const TICKS: u32 = 30;
 pub const DT: f32 = 1.0 / TICKS as f32;
 /// Seconds from the last creature of a wave to the next wave.
@@ -939,6 +941,8 @@ pub struct Sim {
     lances: Vec<(f32, Pos)>,
     /// Parts of steps the towers have to catch up on.
     behind: f32,
+    /// On a shooting range: where its creatures are, which don't walk there.
+    marks: Option<range::Marks>,
 }
 
 impl Sim {
@@ -977,6 +981,7 @@ impl Sim {
             aegis: 0.0,
             lances: vec![],
             behind: 0.0,
+            marks: None,
             setup,
         }
     }
@@ -1509,7 +1514,9 @@ impl Sim {
     }
 
     fn creatures_step(&mut self) {
-        self.steer();
+        if self.marks.is_none() {
+            self.steer();
+        }
         let map = &self.setup.map;
         let mut healers = vec![];
         let mut stamps = vec![];
@@ -1551,6 +1558,9 @@ impl Sim {
             if c.inside > 0.0 {
                 c.pace = c.speed();
                 c.inside = (c.inside - c.pace * DT).max(0.0);
+                continue;
+            }
+            if self.marks.is_some() {
                 continue;
             }
             c.clock += DT;
@@ -1644,6 +1654,9 @@ impl Sim {
                     c.gone = true;
                 }
             }
+        }
+        if let Some(marks) = self.marks {
+            self.swing(marks);
         }
         for (id, at) in healers {
             for c in self.creatures.iter_mut().filter(|c| c.kind != Enemy::Mender && c.id != id && c.at.distance(at) < 1.7) {
@@ -1753,6 +1766,9 @@ impl Sim {
 
     /// Where it will be so many hexes on.
     fn further(&self, c: &Creature, way: f32) -> Pos {
+        if self.marks.is_some() {
+            return c.at;
+        }
         if c.spec().flies {
             return c.at + c.way * way;
         }
@@ -2141,6 +2157,9 @@ impl Sim {
     }
 
     fn place_for_mine(&mut self, t: &Built) -> Option<Pos> {
+        if let Some(marks) = self.marks {
+            return Some(marks.before(self.chance()));
+        }
         let mut spots: Vec<(usize, u16, Hex)> = vec![];
         for e in &self.setup.map.entrances {
             for hex in self.field.way(*e) {

@@ -8,7 +8,9 @@ use game3_sim::map::{Cell, hex_of};
 use game3_sim::maps::{self, MAPS, spots};
 use game3_sim::perks::{MASTERY, Perks, THIRD};
 use game3_sim::powers::{POWERS, Power};
-use game3_sim::sim::{BREEDS, Breed, Creature, Event, Group, LEFT_OVER, PAUSE, Phase, Refusal, Setup, Sim, Wave, Weapon, boosted, holds};
+use game3_sim::sim::{
+    BREEDS, Breed, Creature, DT, Event, Group, LEFT_OVER, PAUSE, Phase, Refusal, Setup, Sim, Wave, Weapon, boosted, holds,
+};
 use game3_sim::strengths::ADVISED;
 
 fn field(which: usize, waves: Vec<Wave>) -> Sim {
@@ -1034,4 +1036,31 @@ fn the_lance_has_no_tower() {
     assert!(sim.power(Power::Lance, at));
     let dead = deaths(&run(&mut sim, 3));
     assert!(!dead.is_empty() && dead.iter().all(|d| *d == (Harm::Blast, None)), "{dead:?}");
+}
+
+/// On the range every tower does what it does in all its forms, over and over, and nobody dies of it.
+#[test]
+fn every_tower_works_on_the_range() {
+    let far = Hex::new(240, 0);
+    for t in TOWERS {
+        let mut sim = Sim::range(setup(0, Perks::default()), t, far);
+        let forms = (1..TOP).map(|l| (l, 0)).chain((0..3).map(|p| (TOP, p)));
+        let ends = (0..3u8).flat_map(|p| (0..t.spec().ends[p as usize].len() as u8).map(move |e| (LAST, ending(p, e))));
+        for (level, form) in forms.chain(ends) {
+            sim.becomes(level, form);
+            // (the slowest takes six seconds for each of its rockets)
+            for part in 0..3 {
+                let mut works = false;
+                for _ in 0..(8.5 / DT) as u32 {
+                    sim.events.clear();
+                    sim.step();
+                    works |= !sim.towers[0].on.is_empty() || sim.drones.iter().any(|d| d.shot);
+                    works |= sim.events.iter().any(|e| matches!(e, Event::Fired { .. } | Event::Ray { .. } | Event::Arc { .. }));
+                    assert!(!sim.events.iter().any(|e| matches!(e, Event::Died { .. } | Event::Won | Event::Lost)));
+                }
+                assert!(works || t == Tower::Relay, "{t:?} {level} {form} does nothing in part {part}");
+            }
+            assert!(sim.creatures.len() == 3 && sim.creatures.iter().all(|c| c.health > 0.0), "{t:?} {level} {form}");
+        }
+    }
 }

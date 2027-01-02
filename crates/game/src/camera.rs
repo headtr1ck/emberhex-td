@@ -42,6 +42,9 @@ pub const COARSE: u32 = 880;
 /// How bright the two lights of the field are.
 const KEY: f32 = 7_000.0;
 const FILL: f32 = 2_600.0;
+/// And where they shine from.
+const KEY_FROM: Vec3 = Vec3::new(-5.0, 10.0, 3.5);
+const FILL_FROM: Vec3 = Vec3::new(6.0, 5.0, -7.0);
 
 /// Shows the small picture on the whole screen, and the camera that sees this and the interface.
 #[derive(Component)]
@@ -55,6 +58,25 @@ pub struct Near(pub Vec3, pub f32, pub f32);
 struct Key;
 #[derive(Component)]
 struct Fill;
+
+/// A light from there, turned so far to the right with the camera.
+fn sun(from: Vec3, round: f32) -> Transform {
+    Transform::from_translation(Quat::from_rotation_y(-round) * from).looking_at(Vec3::ZERO, Vec3::Y)
+}
+
+/// When the camera goes round a tower the light goes with it, as if it was the tower that turns.
+fn suns(
+    table: Res<Turntable>,
+    mut key: Single<&mut Transform, With<Key>>,
+    mut fill: Single<&mut Transform, (With<Fill>, Without<Key>)>,
+    mut last: Local<f32>,
+) {
+    let round = table.round();
+    if *last != round {
+        *last = round;
+        (**key, **fill) = (sun(KEY_FROM, round), sun(FILL_FROM, round));
+    }
+}
 
 fn start(mut commands: Commands) {
     commands.spawn((
@@ -71,13 +93,9 @@ fn start(mut commands: Commands) {
         Key,
         DirectionalLight { illuminance: KEY, shadow_maps_enabled: false, ..default() },
         CascadeShadowConfigBuilder { num_cascades: 1, minimum_distance: 1.0, maximum_distance: 60.0, ..default() }.build(),
-        Transform::from_xyz(-5.0, 10.0, 3.5).looking_at(Vec3::ZERO, Vec3::Y),
+        sun(KEY_FROM, 0.0),
     ));
-    commands.spawn((
-        Fill,
-        DirectionalLight { illuminance: FILL, shadow_maps_enabled: false, ..default() },
-        Transform::from_xyz(6.0, 5.0, -7.0).looking_at(Vec3::ZERO, Vec3::Y),
-    ));
+    commands.spawn((Fill, DirectionalLight { illuminance: FILL, shadow_maps_enabled: false, ..default() }, sun(FILL_FROM, 0.0)));
 }
 
 fn settings(
@@ -295,5 +313,5 @@ fn place(
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, start).add_systems(Update, (settings, detail, mood, place.after(crate::battle::Advance)));
+    app.add_systems(Startup, start).add_systems(Update, (settings, detail, mood, (suns, place).after(crate::battle::Advance)));
 }

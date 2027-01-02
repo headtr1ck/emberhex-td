@@ -13,7 +13,7 @@ that of its release.
   with Reyes' notes: what was said at each step of mastery can be read again there. Leaf through its levels, forms and
   endings with the arrows, or touch one in its family tree.
 - Whatever you look at in the archive, creature or tower, turns in front of you. Draw it with your finger to see it from
-  another side.
+  another side. Creatures walk or fly, and towers are at work: they aim, fire and load just as they do on the field.
 
 ### Changed
 

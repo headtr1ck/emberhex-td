@@ -48,9 +48,25 @@ pub(crate) struct Shown {
     battle: u32,
 }
 
+impl Shown {
+    /// All that stands, walks and flies there, to be taken away.
+    pub(crate) fn all(&self) -> Vec<Entity> {
+        [&self.towers, &self.creatures, &self.others].into_iter().flat_map(|m| m.values().copied()).collect()
+    }
+
+    /// Which parts of a tower are seen that not all of its kind have.
+    #[cfg(test)]
+    pub(crate) fn worn(&self, world: &World, tower: u32) -> Vec<Entity> {
+        let parts = self.towers.get(&tower).and_then(|e| world.get::<Parts>(*e));
+        let steps = parts.into_iter().flat_map(|p| p.steps.iter().map(|s| s.0));
+        steps.filter(|e| world.get::<Visibility>(*e) == Some(&Visibility::Inherited)).collect()
+    }
+}
+
 #[derive(Component)]
 pub(crate) struct TowerView {
     level: u8,
+    form: u8,
     pub(crate) kick: f32,
     age: f32,
     turn: f32,
@@ -377,6 +393,9 @@ fn furnish(mut commands: Commands, battle: Option<Res<Battle>>, mut shown: ResMu
     let Some(b) = battle else { return };
     if b.number != shown.battle {
         *shown = Shown { battle: b.number, ..default() };
+        if b.range {
+            return;
+        }
         let map = &b.sim.setup.map;
         if let Some(m) = models.get("reactor") {
             commands
@@ -429,7 +448,7 @@ fn towers(
         let at = world(t.at, height(map.cell(t.hex)));
         let Some(e) = shown.towers.get(&t.id) else {
             let Some(m) = models.get(t.kind.spec().id) else { continue };
-            let view = TowerView { level: 0, kick: 0.0, age: 0.0, turn: 0.0 };
+            let view = TowerView { level: 0, form: 0, kick: 0.0, age: 0.0, turn: 0.0 };
             let e = commands
                 .spawn((
                     OnField,
@@ -450,14 +469,14 @@ fn towers(
         let s = (view.age / 0.32).min(1.0);
         let spring = 1.0 + 2.2 * (s - 1.0).powi(3) + 1.2 * (s - 1.0).powi(2);
         place.scale = Vec3::splat(spring.max(0.01));
-        if view.level != t.level && !parts.steps.is_empty() {
+        if (view.level, view.form) != (t.level, t.form) && !parts.steps.is_empty() {
             let worn: Vec<(Entity, bool)> = parts.steps.iter().map(|(e, step)| (*e, step.there(t.level, t.form))).collect();
             commands.queue(move |world: &mut World| wear(world, &worn));
             if view.level > 0 {
                 fx.wave(at, 0.2, 0.9, CYAN * 3.0, 0.5);
                 fx.sparks(at + Vec3::Y * 0.4, 14, 1.6, CYAN);
             }
-            view.level = t.level;
+            (view.level, view.form) = (t.level, t.form);
             // a new launcher comes with all its rockets
             (parts.given, parts.next) = (0, 0);
             for tube in &mut parts.tubes {
@@ -610,6 +629,10 @@ fn creatures(
     let _part = crate::debug::part("creatures");
     let Some(b) = battle else { return };
     let dt = time.delta_secs();
+    // (one doesn't see what is fired at on the range)
+    if b.range {
+        return;
+    }
     let playing = !b.paused && b.sim.phase == Phase::Fighting;
     let speed = if playing { f32::from(b.speed) } else { 0.0 };
     let nest = den(b.sector()) == "nest";
@@ -1073,7 +1096,9 @@ fn others(
         }
         if fires && let Some(to) = goal {
             fire::drones::fires(&mut fx, sim, d, from, to);
-            sounds.play("drone");
+            if b.demo.is_none() {
+                sounds.play("drone");
+            }
         }
     }
     for (id, name, place) in &seen {
@@ -1445,7 +1470,7 @@ fn draw(
             TOP => rgb(1.0, 0.62, 0.12),
             _ => rgb(0.2, 0.9, 1.0),
         };
-        for n in 0..t.level {
+        for n in 0..if b.range { 0 } else { t.level } {
             let off = (f32::from(n) - f32::from(t.level - 1) / 2.0) * 0.17;
             let mark = at + Vec3::new(off, 0.05, 0.47);
             canvas.bar(false, mark, 0.13, 0.085, 0.0, 1.0, LinearRgba::new(0.01, 0.01, 0.02, 0.8));
@@ -1536,6 +1561,9 @@ fn draw(
     for c in sim.creatures.iter().filter(|c| !c.under && c.inside <= 0.0 && c.health > 0.0) {
         let spec = c.spec();
         canvas.there.insert(c.id, world(b.at(c.id, c.at), if spec.flies { HIGH } else { 0.12 }));
+        if b.range {
+            continue;
+        }
         let ground = height(map.cell(c.here));
         let at = b.at(c.id, c.at);
         // (sails throw a wide one)

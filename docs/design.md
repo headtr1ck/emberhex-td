@@ -174,8 +174,11 @@ The *archive* keeps every talk that was heard, and what the biologist found out 
 the second half of it only after enough of a kind were killed. All texts are in
 `crates/game/src/story.rs`. It has a sheet for each tower as well (`archive.rs`): all it can become, as a tree and to leaf
 through, with the numbers it has with the player's own mastery and research, what each was a step before, and what Reyes
-said at each step of mastery so far. What a sheet is about turns above it on a plate high above the field
-(`turntable.rs`): the one camera goes there, as it does for the rooms.
+said at each step of mastery so far. What a sheet is about turns above it on a plate far
+beside the field (`turntable.rs`): the one camera goes there, as it does for the rooms. A creature walks or flies on the
+spot. A tower is at work on a shooting range (`range.rs` in the rules): a small fight of its own, drawn by all that draws
+any other, so each of them aims, fires and loads there exactly as it does on the field. What it fires at is not to be
+seen: marks far outside of the picture. The fight behind the menus is put away meanwhile, and goes on afterwards.
 
 **Powers** are what the player does with their own hand, each with a time to charge: the *orbital
 lance* (level 3), the *stasis field* (8), the *ember surge* (14) and the *aegis* round the reactor

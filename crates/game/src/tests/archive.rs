@@ -1,7 +1,7 @@
-use bevy::prelude::KeyCode;
+use bevy::prelude::{AnimationPlayer, Children, KeyCode};
 use game3_sim::kinds::{ENEMIES, Enemy, TOWERS, Tower};
 use game3_sim::levels::{LEVELS, unlocked};
-use game3_sim::sim::{BREEDS, Breed};
+use game3_sim::sim::{BREEDS, Breed, Event};
 
 use super::field::{at_level, send};
 use super::game::*;
@@ -13,11 +13,12 @@ use crate::story::{NOTES, enough, lore};
 use crate::talk;
 use crate::turntable::{Exhibit, Turntable};
 use crate::ui::{Act, Screen, Shelf};
+use crate::view::CreatureView;
 
 impl Game {
     /// What turns in the archive, how far it has turned, and which of its parts are seen.
     fn turns(&mut self) -> (Option<Exhibit>, f32, Vec<bevy::prelude::Entity>) {
-        Turntable::told(self.app.world_mut())
+        Turntable::told(self.app.world())
     }
 }
 
@@ -229,4 +230,53 @@ fn what_is_looked_at_turns_by_itself_and_with_the_finger() {
     assert_eq!(g.screen(), Screen::Archive);
     assert!(g.place(Act::ShowEnemy(Enemy::Mender)).unwrap().distance(was) < 1.0);
     assert_eq!(g.turns().0, None);
+}
+
+#[test]
+fn a_tower_is_at_work_there_and_the_fight_behind_the_menus_waits() {
+    let mut g = archive(&veteran(20));
+    g.until("the fight", |g| g.app.world().get_resource::<Battle>().is_some_and(|b| b.sim.ticks > 0));
+    g.tap(Act::Shelf(Shelf::Towers));
+    let fight = |g: &Game| (g.get::<Battle>().number, g.get::<Battle>().sim.towers.len());
+    let seen = |g: &mut Game| g.app.world_mut().query::<&CreatureView>().iter(g.app.world()).count();
+    let was = (fight(&g), seen(&mut g));
+    g.tap(Act::ShowTower(Tower::Pulse));
+    g.until("the model", |g| g.get::<Battle>().range && !g.turns().2.is_empty());
+    // it fires, and nobody is seen that it fires at
+    g.until("a shot", |g| g.get::<Battle>().events.iter().any(|e| matches!(e, Event::Fired { .. })));
+    g.seconds(1.0);
+    assert!(g.get::<Battle>().sim.creatures.len() == 3 && seen(&mut g) == was.1);
+    g.key(KeyCode::Escape);
+    g.frames(2);
+    assert!(!g.get::<Battle>().range);
+    // (it goes on at once, so somebody may have come or died already)
+    assert!(fight(&g) == was.0 && seen(&mut g).abs_diff(was.1) < 4);
+    let ticks = g.get::<Battle>().sim.ticks;
+    g.seconds(0.5);
+    assert!(g.get::<Battle>().sim.ticks > ticks, "the fight doesn't go on");
+}
+
+#[test]
+fn a_creature_moves_there() {
+    let mut g = archive(&veteran(LEVELS.len()));
+    g.tap(Act::Shelf(Shelf::Creatures));
+    for e in [Enemy::Crawler, Enemy::Manta] {
+        g.find(Act::ShowEnemy(e));
+        let moves = |g: &mut Game| {
+            let world = g.app.world();
+            let mut all = vec![Turntable::made(world)?];
+            while let Some(e) = all.pop() {
+                if let Some((_, a)) = world.get::<AnimationPlayer>(e).and_then(|p| p.playing_animations().next()) {
+                    return Some(a.elapsed());
+                }
+                all.extend(world.get::<Children>(e).into_iter().flatten().copied());
+            }
+            None
+        };
+        g.until("its walk", |g| moves(g).is_some());
+        let was = moves(&mut g);
+        g.seconds(0.4);
+        assert!(moves(&mut g) > was, "{e:?} stands still");
+        g.tap(Act::Close);
+    }
 }

@@ -31,6 +31,8 @@ pub struct Battle {
     pub loadout: Vec<Tower>,
     /// Plays by itself, behind the menu.
     pub demo: Option<Bot>,
+    /// It is the shooting range of the archive: also a fight that plays by itself, but of a single tower (see `turntable.rs`).
+    pub range: bool,
     /// How fast time runs: slower while a power is aimed.
     pub pace: f32,
     /// Cinders it brought, once it is over.
@@ -63,6 +65,33 @@ pub struct Begin {
 }
 
 impl Battle {
+    pub fn new(number: u32, sim: Sim, level: usize, loadout: Vec<Tower>, demo: Option<Bot>) -> Self {
+        Self {
+            number,
+            sim,
+            level,
+            paused: false,
+            speed: 1,
+            loadout,
+            demo,
+            range: false,
+            pace: 1.0,
+            cinders: 0,
+            cores: 0,
+            part: 0.0,
+            before: HashMap::new(),
+            events: vec![],
+            over: 0.0,
+            counted: false,
+            boss: None,
+            hurt: 0.0,
+            record: None,
+        }
+    }
+    /// One tower that fires at marks nobody sees.
+    pub fn range(number: u32, sim: Sim) -> Self {
+        Self { range: true, ..Self::new(number, sim, 0, vec![], Some(Bot::new(&[]))) }
+    }
     pub fn sector(&self) -> usize {
         Level::sector(self.level)
     }
@@ -104,26 +133,8 @@ fn begin(
     let demo = begin.demo.then(|| show(&mut sim, begin.level, &begin.loadout));
     board::lay(&mut commands, &mut meshes, (&mut materials, &mut stones), &assets, &sim.setup.map, Level::sector(begin.level));
     *number += 1;
-    commands.insert_resource(Battle {
-        number: *number,
-        sim,
-        level: begin.level,
-        paused: false,
-        speed: 1,
-        loadout: begin.loadout.clone(),
-        demo,
-        pace: 1.0,
-        cinders: 0,
-        cores: 0,
-        part: 0.0,
-        before: HashMap::new(),
-        events: vec![],
-        over: 0.0,
-        counted: false,
-        boss: None,
-        hurt: 0.0,
-        record: begin.endless.then(|| progress.held(begin.level)),
-    });
+    let record = begin.endless.then(|| progress.held(begin.level));
+    commands.insert_resource(Battle { record, ..Battle::new(*number, sim, begin.level, begin.loadout.clone(), demo) });
 }
 
 /// Makes a mission the fight behind the menu, and gives who builds there.
@@ -206,7 +217,7 @@ fn advance(battle: Option<ResMut<Battle>>, station: Res<Station>, table: Res<Tur
     let b = &mut *battle;
     b.events.clear();
     // nobody looks at the field from inside the station, or from the archive
-    if station.show.is_some() || table.show.is_some() {
+    if station.show.is_some() || (table.show.is_some() && !b.range) {
         return;
     }
     let dt = time.delta_secs().min(0.1);
@@ -233,7 +244,7 @@ fn advance(battle: Option<ResMut<Battle>>, station: Res<Station>, table: Res<Tur
                 b.sim.creatures.iter().map(|c| (c.id, (c.at, c.way))).chain(b.sim.drones.iter().map(|d| (d.id, (d.at, d.way)))).collect();
         }
         b.sim.step();
-        if let Some(bot) = &mut b.demo {
+        if let Some(bot) = b.demo.as_mut().filter(|_| !b.range) {
             entertain(&mut b.sim, bot);
         }
     }
