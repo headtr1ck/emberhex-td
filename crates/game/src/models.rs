@@ -8,26 +8,17 @@ use bevy::prelude::*;
 use bevy::world_serialization::WorldAsset;
 use game3_sim::kinds::{ENEMIES, Enemy, TOWERS};
 
-const OTHERS: [&str; 10] = ["drone", "mine", "mine_shock", "mine_cryo", "reactor", "cave", "nest", "rift", "alphas", "cores"];
+const OTHERS: [&str; 10] = ["drone", "mine", "mine_shock", "mine_cryo", "reactor", "cave", "nest", "rift", "alphas", "core"];
 /// What is left of the creatures: only meshes, see `shells.rs`.
 const SHELLS: &str = "shells";
 
 /// The signs of the interface: all in `assets/ui` but what belongs to the field.
-pub const SIGNS: [&str; 41] = [
+pub const SIGNS: [&str; 32] = [
     "aegis",
     "back",
     "book",
     "cinder",
-    "core_brood",
-    "core_burrower",
-    "core_crawler",
-    "core_magmite",
-    "core_manta",
-    "core_mender",
-    "core_shellback",
-    "core_skitterer",
-    "core_spore",
-    "core_swarmling",
+    "core",
     "cross",
     "ember",
     "fast",

@@ -35,7 +35,7 @@ pub struct Battle {
     /// Cinders it brought, once it is over.
     pub cinders: u32,
     /// The cores found so far.
-    pub cores: Vec<Enemy>,
+    pub cores: u32,
     /// How much of the next step has gone by.
     pub part: f32,
     /// Where creatures and drones were a step ago.
@@ -113,7 +113,7 @@ fn begin(
         demo,
         pace: 1.0,
         cinders: 0,
-        cores: vec![],
+        cores: 0,
         part: 0.0,
         before: HashMap::new(),
         events: vec![],
@@ -274,7 +274,7 @@ fn count(mut commands: Commands, battle: Option<ResMut<Battle>>, mut progress: R
     if !found.is_empty() {
         found.iter().for_each(|e| progress.cores.find(*e));
         progress.save();
-        b.cores.extend(found);
+        b.cores += found.len() as u32;
     }
     let held = b.sim.held() as u32;
     if b.record.is_some() && held > progress.held(b.level) {

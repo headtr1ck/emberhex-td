@@ -47,7 +47,7 @@ fn a_core_is_saved_at_once_and_the_waves_at_the_end() {
     send_with_core(&mut g, &[(Enemy::Shellback, 1)], Enemy::Shellback);
     g.until("it is there", |g| g.get::<Battle>().sim.creatures.iter().any(|c| c.shiny()));
     kill_all(&mut g, Harm::Shot, false);
-    g.until("the core", |g| !g.get::<Battle>().cores.is_empty());
+    g.until("the core", |g| g.get::<Battle>().cores > 0);
     assert_eq!((g.saved().cores.found[1], g.saved().cores.dry[1], g.saved().cores.dry[0]), (1, 0, 90));
     lose(&mut g);
     let held = g.get::<Battle>().sim.held() as u32;
@@ -110,6 +110,10 @@ fn two_cores_at_once_have_a_counter_each() {
     g.until("both shells", |g| count::<Shell>(g) == 2);
     kill_all(&mut g, Harm::Blast, false);
     g.until("both counters", |g| count::<Counter>(g) == 2);
+    // one is counted after the other
+    g.seconds(3.2);
+    let shown: Vec<String> = g.words().split_whitespace().map(String::from).collect();
+    assert!(["1", "2"].iter().all(|n| shown.iter().any(|w| w == n)), "{shown:?}");
     let world = g.app.world_mut();
     let tops: Vec<Val> = world.query_filtered::<&Node, With<Counter>>().iter(world).map(|n| n.top).collect();
     assert_ne!(tops[0], tops[1]);
@@ -142,13 +146,13 @@ fn a_burrower_says_that_it_has_one() {
 }
 
 #[test]
-fn the_end_lists_the_cores() {
+fn the_end_counts_the_cores() {
     let mut g = Game::with(&veteran(20));
     at_level(&mut g, 20, &[Tower::Pulse]);
-    g.change::<Battle>().cores = vec![Enemy::Manta, Enemy::Manta, Enemy::Brood];
+    g.change::<Battle>().cores = 3;
     win(&mut g);
     let words = g.words();
-    assert!(words.contains("Cores found") && words.contains("+2") && words.contains("+1"), "{words}");
+    assert!(words.contains("+3 cores"), "{words}");
 }
 
 #[test]
@@ -163,6 +167,6 @@ fn nobody_wins_before_the_last_core_is_counted() {
     kill_all(&mut g, Harm::Shot, false);
     g.until("the core", |g| count::<Core>(g) == 1);
     g.until("the end", |g| g.get::<Battle>().counted);
-    assert!(g.words().contains("A core found") || count::<Counter>(&mut g) == 1);
+    assert!(g.words().contains("+1 core") || count::<Counter>(&mut g) == 1);
     assert_eq!(g.saved().cores.found[0], 1);
 }

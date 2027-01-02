@@ -1,5 +1,5 @@
-//! Cores: a few creatures have one in them, and research into their kind is bought with it. Who has one is
-//! settled before a mission begins, outside of the rules: they only get to know it (`Setup::carriers`).
+//! Cores: a few creatures have one in them, and research is bought with it. It doesn't matter whose it was. Who has one
+//! is settled before a mission begins, outside of the rules: they only get to know it (`Setup::carriers`).
 
 use serde::{Deserialize, Serialize};
 
@@ -8,7 +8,8 @@ use crate::levels::Luck;
 use crate::perks::{Perks, RANKS, RESEARCH};
 use crate::sim::Wave;
 
-/// Whose cores each subject of research takes, in the order of `RESEARCH`.
+/// The creature each subject of research is about, in the order of `RESEARCH`: one has to have met it. They are also those
+/// that may have a core.
 pub const SUBJECTS: [Enemy; RESEARCH.len()] = [
     Enemy::Crawler,
     Enemy::Shellback,
@@ -22,8 +23,8 @@ pub const SUBJECTS: [Enemy; RESEARCH.len()] = [
     Enemy::Burrower,
 ];
 
-/// All the cores one subject takes to its end.
-pub const ALL: u32 = (RANKS as u32) * (RANKS as u32 + 1) / 2;
+/// All the cores that research takes to its end.
+pub const ALL: u32 = RESEARCH.len() as u32 * (RANKS as u32) * (RANKS as u32 + 1) / 2;
 
 /// A shiny has so many times the health of its kind.
 pub const TOUGH: f32 = 2.0;
@@ -31,8 +32,6 @@ pub const TOUGH: f32 = 2.0;
 /// After any core so many waves have to be held before there is another one: so starting over and over
 /// brings nothing.
 const REST: u32 = 5;
-/// Who has given none for so many waves has its turn as soon as it comes.
-const LONG: u32 = 200;
 /// A burrower has to grow for so many waves.
 const GROWS: u32 = 70;
 /// How often a level brings none at all, and how often a second one.
@@ -46,13 +45,13 @@ pub fn subject(enemy: Enemy) -> Option<usize> {
     SUBJECTS.iter().position(|s| *s == enemy)
 }
 
-/// The cores a player has found, for each subject.
+/// The cores a player has found.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Cores {
-    /// How many in all, also those that were spent.
+    /// How many each creature gave, also those that were spent.
     pub found: [u32; SUBJECTS.len()],
-    /// How many waves were held since the last one.
+    /// How many waves were held since the last one of each.
     pub dry: [u32; SUBJECTS.len()],
 }
 
@@ -67,9 +66,13 @@ impl Cores {
     pub fn held(&mut self, waves: u32) {
         self.dry.iter_mut().for_each(|d| *d += waves);
     }
+    /// All that were ever found.
+    pub fn all(&self) -> u32 {
+        self.found.iter().sum()
+    }
     /// What is left to spend.
-    pub fn free(&self, which: usize, perks: &Perks) -> u32 {
-        self.found[which].saturating_sub(perks.spent(which))
+    pub fn free(&self, perks: &Perks) -> u32 {
+        self.all().saturating_sub(perks.spent())
     }
     /// The same number as long as nothing has changed: a mission begun again is the same again.
     pub fn chance(&self, level: usize) -> u32 {
@@ -78,8 +81,8 @@ impl Cores {
 }
 
 /// Who has a core in a mission: in which wave (from 0), and of which kind. `own` waves belong to the level, all
-/// after them to an endless mission. In a level there are two at most, and mostly one; who has given none for
-/// long comes first. A burrower counts as well, but isn't a shiny.
+/// after them to an endless mission. In a level there are two at most, and mostly one; the longer a
+/// kind has given none, the likelier it is its turn. A burrower counts as well, but isn't a shiny.
 pub fn carriers(waves: &[Wave], own: usize, cores: &Cores, chance: u32) -> Vec<(usize, Enemy)> {
     let mut luck = Luck(chance);
     // (the first numbers of two that are close are close as well)
@@ -110,10 +113,8 @@ pub fn carriers(waves: &[Wave], own: usize, cores: &Cores, chance: u32) -> Vec<(
                 .map(|i| (i, (from.max(1)..until).filter(|w| comes(*w, SUBJECTS[i])).collect()))
                 .filter(|k: &(usize, Vec<usize>)| !k.1.is_empty())
                 .collect();
-            // (those that nobody needs any more come only where there are no others)
-            let weight = |i: usize| if cores.found[i] < ALL { (dry[i] as f32 + 1.0).powi(2) } else { 0.001 };
-            let turn = kinds.iter().filter(|k| cores.found[k.0] < ALL && dry[k.0] >= LONG).max_by_key(|k| dry[k.0]);
-            if turn.is_none() && lucky < NONE {
+            let weight = |i: usize| (dry[i] as f32 + 1.0).powi(2);
+            if lucky < NONE {
                 break;
             }
             let mut at = luck.next() * kinds.iter().map(|k| weight(k.0)).sum::<f32>();
@@ -121,7 +122,7 @@ pub fn carriers(waves: &[Wave], own: usize, cores: &Cores, chance: u32) -> Vec<(
                 at -= weight(k.0);
                 at < 0.0
             });
-            let Some((i, when)) = turn.or(drawn).or(kinds.last()) else { break };
+            let Some((i, when)) = drawn.or(kinds.last()) else { break };
             here.push((when[(luck.next() * when.len() as f32) as usize], SUBJECTS[*i]));
             dry[*i] = 0;
         }

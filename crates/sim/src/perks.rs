@@ -1,4 +1,4 @@
-//! Research: small, lasting improvements bought with cores (see `cores.rs`).
+//! Research: small, lasting improvements bought with cores (see `cores.rs`), in any order one likes.
 
 use serde::{Deserialize, Serialize};
 
@@ -15,7 +15,7 @@ pub const RESEARCH: [(&str, &str); 10] = [
     ("Fabrication", "-2% price of towers and upgrades"),
 ];
 
-/// Each can be taken this many times. The first costs one core of its creature, the next two, and so on.
+/// Each can be taken this many times. The first costs one core, the next two, and so on.
 pub const RANKS: u8 = 5;
 
 /// A tower can be mastered this far.
@@ -47,9 +47,9 @@ impl Perks {
     pub fn power(&self, power: crate::powers::Power) -> u8 {
         self.powers[power as usize]
     }
-    /// The cores that went into a subject.
-    pub fn spent(&self, which: usize) -> u32 {
-        (1..=u32::from(self.ranks[which])).sum()
+    /// The cores that went into all research.
+    pub fn spent(&self) -> u32 {
+        self.ranks.iter().map(|r| (1..=u32::from(*r)).sum::<u32>()).sum()
     }
     /// The price of the next rank, unless it is at its highest.
     pub fn price(&self, which: usize) -> Option<u32> {

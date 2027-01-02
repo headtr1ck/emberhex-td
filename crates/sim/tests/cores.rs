@@ -147,18 +147,16 @@ fn the_first_mission_has_none_and_starting_over_brings_nothing() {
 }
 
 #[test]
-fn nobody_waits_for_ever() {
-    // with the worst of luck: whoever has given none for long has its turn as soon as it comes
+fn whoever_has_given_none_for_long_is_likely_to_come() {
     for (i, kind) in SUBJECTS.iter().enumerate() {
         let mut cores = Cores { dry: [30; 10], ..Cores::default() };
-        cores.dry[i] = 250;
+        cores.dry[i] = 400;
         let n = (0..LEVELS.len())
             .find(|n| LEVELS[*n].waves(*n).iter().skip(1).any(|w| w.0.iter().any(|g| g.enemy == *kind && g.alpha == 1.0)))
             .unwrap();
-        for seed in 0..50 {
-            let all = carriers(&LEVELS[n].waves(n), LEVELS[n].waves, &cores, seed * 104_729);
-            assert!(all.iter().any(|c| c.1 == *kind), "{kind:?} doesn't come in level {n}: {all:?}");
-        }
+        let comes = |seed: u32| carriers(&LEVELS[n].waves(n), LEVELS[n].waves, &cores, seed * 104_729).iter().any(|c| c.1 == *kind);
+        let often = (0..50).filter(|s| comes(*s)).count();
+        assert!(often >= 40, "{kind:?} comes only {often} times of 50 in level {n}");
     }
 }
 
@@ -186,23 +184,25 @@ fn a_long_endless_mission_brings_one_now_and_then() {
 fn a_playthrough_brings_about_half_of_all() {
     let all: Vec<Cores> = (0..40).map(|p| playthrough(p * 7919)).collect();
     for cores in &all {
-        let sum: u32 = cores.found.iter().sum();
-        assert!((55..=78).contains(&sum), "{sum}: {cores:?}");
-        // each of them has something, and none has all
-        assert!(cores.found.iter().all(|f| (2..ALL).contains(f)), "{cores:?}");
+        assert!((55..=78).contains(&cores.all()), "{cores:?}");
+        // it isn't always the same ones that shimmer
+        assert!(cores.found.iter().all(|f| (2..16).contains(f)), "{cores:?}");
     }
-    let mean = all.iter().map(|c| c.found.iter().sum::<u32>()).sum::<u32>() / all.len() as u32;
+    let mean = all.iter().map(Cores::all).sum::<u32>() / all.len() as u32;
     assert!((60..=75).contains(&mean), "{mean}");
 }
 
 #[test]
-fn ranks_are_paid_with_the_cores_of_their_own_creature() {
+fn it_does_not_matter_whose_core_it_was() {
     let mut cores = Cores::default();
     (0..7).for_each(|_| cores.find(Enemy::Manta));
-    cores.find(Enemy::Titan);
+    cores.find(Enemy::Crawler);
+    cores.find(Enemy::Titan); // (it has none)
     let mut perks = Perks::default();
-    perks.ranks[4] = 3;
-    assert_eq!((cores.free(4, &perks), cores.free(0, &perks)), (1, 0));
+    assert_eq!((cores.all(), cores.free(&perks)), (8, 8));
+    perks.ranks[0] = 3;
+    perks.ranks[9] = 1;
+    assert_eq!((perks.spent(), cores.free(&perks)), (7, 1));
     perks.ranks = [RANKS; 10];
-    assert_eq!((perks.spent(4), cores.free(4, &perks)), (ALL, 0));
+    assert_eq!((perks.spent(), cores.free(&perks)), (ALL, 0));
 }

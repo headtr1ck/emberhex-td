@@ -1,7 +1,6 @@
 //! What is said in the rooms of the station: about what lies on the bench, about what is new, and about how things are.
 
-use game3_sim::cores::SUBJECTS;
-use game3_sim::kinds::{Enemy, Tower};
+use game3_sim::kinds::Tower;
 use game3_sim::levels::{PER_SECTOR, reward};
 use game3_sim::perks::{MASTERY, RANKS, THIRD};
 use game3_sim::powers::{POWER_RANKS, POWERS, Power};
@@ -100,7 +99,7 @@ pub fn greeting(bench: Bench, progress: &Progress) -> String {
     let news = match bench {
         Bench::Towers => newest_tower(won).map(|t| format!("New on the bench: the {}. {}", t.spec().name, about_tower(t))),
         Bench::Powers => newest_power(won).map(|p| format!("Something new on the table. {}", about_power(p))),
-        Bench::Research => (progress.cores.found.iter().sum::<u32>() < 3).then(|| about_cores(won).into()),
+        Bench::Research => (progress.cores.all() < 3).then(|| about_cores(won).into()),
     };
     news.unwrap_or_else(|| time(bench, won).into())
 }
@@ -165,10 +164,12 @@ pub const UNMET: &str = "I have an empty drawer for that one, and a label withou
 fn about_cores(won: usize) -> &'static str {
     match won {
         ..14 => {
-            "Now and then one of them shimmers. It has a core, one clear piece of ember. Bring me those, and I'll learn how its kind is made."
+            "Now and then one of them shimmers. It has a core, one clear piece of ember. Bring me those, and tell me what I should look into."
         }
-        14..18 => "The cores hum, Keeper. It's the pattern I hear in all ember, only whole. With a few of each kind I begin to follow.",
-        _ => "A core is a whole life in one piece. I don't burn these. I read them, and then I know their kind a little better.",
+        14..18 => {
+            "The cores hum, Keeper. It's the pattern I hear in all ember, only whole. And it doesn't matter whose it was. They all hum the same."
+        }
+        _ => "A core is a whole life in one piece. I don't burn these. I read them, and what I ask them is up to you.",
     }
 }
 
@@ -225,13 +226,12 @@ pub fn raised(rank: u8) -> &'static str {
     }
 }
 
-pub fn too_dear(bench: Bench, which: usize) -> &'static str {
+pub fn too_dear(bench: Bench) -> &'static str {
     match bench {
         Bench::Towers => "Can't be done with what's in the drawer, Keeper. Bring me more cinders.",
-        Bench::Research if SUBJECTS[which] == Enemy::Burrower => {
-            "For that I need its core, and it has to grow for a while before there is one in it. You will not overlook it."
+        Bench::Research => {
+            "That takes more cores than I have here. Look out for one of them that shimmers, and mind that it doesn't get past you."
         }
-        Bench::Research => "I can't read what I don't have. Look out for one of them that shimmers, and mind that it doesn't get past you.",
         Bench::Powers => "There are not enough stars for that. I have looked out of the window as well. Those do not count.",
     }
 }

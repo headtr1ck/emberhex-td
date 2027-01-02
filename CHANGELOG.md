@@ -7,7 +7,16 @@ that of its release.
 
 ### Changed
 
+- **You decide what the bio lab looks into.** There is only one kind of core now, and any core pays for any research. All
+  that you have found goes into one drawer, and what you have researched stays. Take it back as often as you like.
+- **The Burrower has a fifth less health,** and the waves of level 16 are an eighth weaker from the fifth on.
+  (Levels 19 and 37, which the Burrower ends, have slightly stronger waves for that.)
 - **A new icon:** a gun and a Titan before the crystals they fight for, in a hexagon. Also in one colour, for themed icons.
+
+### Fixed
+
+- The boxes beside the camera stay clear of the round corners of the screen.
+- Whoever leaves the game when a mission is over doesn't find a pause menu over its end any more.
 
 ## 0.3.5 - 2027-01-01
 

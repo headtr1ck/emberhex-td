@@ -265,7 +265,7 @@ fn act(
                 nav.screen = Screen::Battle;
             }
             Act::Buy(i) => match progress.perks.price(i) {
-                Some(p) if p <= progress.free_cores(i) => {
+                Some(p) if p <= progress.free_cores() => {
                     progress.perks.ranks[i] += 1;
                     progress.save();
                     sounds.play("upgrade");
@@ -274,7 +274,7 @@ fn act(
                 }
                 _ => {
                     sounds.play("refuse");
-                    voice.say(talk::too_dear(Bench::Research, i));
+                    voice.say(talk::too_dear(Bench::Research));
                 }
             },
             Act::Refund => {
@@ -330,7 +330,7 @@ fn act(
                 progress.save();
                 sounds.play(if done { "upgrade" } else { "refuse" });
                 station.cheer = done;
-                let dear = talk::too_dear(Bench::Towers, 0);
+                let dear = talk::too_dear(Bench::Towers);
                 voice.say(if done { talk::mastered(progress.perks.mastered(t)) } else { dear });
             }
             Act::Raise(p) => {
@@ -338,7 +338,7 @@ fn act(
                 progress.save();
                 sounds.play(if done { "upgrade" } else { "refuse" });
                 station.cheer = done;
-                let dear = talk::too_dear(Bench::Powers, 0);
+                let dear = talk::too_dear(Bench::Powers);
                 voice.say(if done { talk::raised(progress.perks.power(p) + 1) } else { dear });
             }
             Act::ShowTower(t) => nav.detail = Some(Detail::Tower(t)),

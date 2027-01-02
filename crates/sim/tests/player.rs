@@ -232,7 +232,7 @@ fn the_strongest_are_worth_the_most_research() {
     assert!(perks.range() > 1.0 && perks.hold() > 1.0 && perks.ember() > 1.0);
     assert_eq!((perks.ember_at_start(), perks.integrity()), (75, 5));
     assert_eq!((perks.price_of(100), plain.price_of(100)), (90, 100));
-    assert_eq!((plain.spent(0), perks.spent(0)), (0, 15));
+    assert_eq!((plain.spent(), perks.spent()), (0, 150));
     assert_eq!((plain.price(0), Perks { ranks: [2; 10], ..plain.clone() }.price(0), perks.price(0)), (Some(1), Some(3), None));
     let sim = Sim::new(setup(0, perks));
     assert_eq!((sim.integrity, sim.ember), (INTEGRITY + 5, LEVELS[0].ember + 75));

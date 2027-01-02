@@ -40,13 +40,7 @@ fn main() {
     let mut sums: Vec<u32> = all.iter().map(|p| p.0.found.iter().sum()).collect();
     sums.sort_unstable();
     let at = |part: f32| sums[((sums.len() - 1) as f32 * part) as usize];
-    println!(
-        "cores:   {} for one player in the middle, {} to {} for nine of ten, {} are to be spent",
-        at(0.5),
-        at(0.05),
-        at(0.95),
-        ALL * 10
-    );
+    println!("cores:   {} for one player in the middle, {} to {} for nine of ten, {} are to be spent", at(0.5), at(0.05), at(0.95), ALL);
     for (i, who) in SUBJECTS.iter().enumerate() {
         let mut own: Vec<u32> = all.iter().map(|p| p.0.found[i]).collect();
         own.sort_unstable();

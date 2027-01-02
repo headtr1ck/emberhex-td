@@ -1,7 +1,6 @@
 //! What is written round the field: ember, waves, what comes next, and how it ended.
 
 use bevy::prelude::*;
-use game3_sim::cores::SUBJECTS;
 use game3_sim::kinds::{EVERYWHERE, Ending, Enemy, HARMS, Reach, Stats, TOP, Tower, path};
 use game3_sim::levels::{LEVELS, Level, reward};
 use game3_sim::powers::POWERS;
@@ -627,29 +626,10 @@ fn end(
                         r.spawn(art.strong(format!("+{} cinders", b.cinders), 19.0, CINDER));
                     });
                 }
-                if !b.cores.is_empty() {
-                    let what = if b.cores.len() == 1 { "A core found" } else { "Cores found" };
-                    p.spawn((art.strong(what, 16.0, CORE), TextLayout::justify(Justify::Center)));
-                    // each kind once, and how many of it
-                    let wrap = Node { justify_content: JustifyContent::Center, flex_wrap: FlexWrap::Wrap, row_gap: px(6), ..row(8.0) };
-                    p.spawn((wrap, Pickable::IGNORE)).with_children(|r| {
-                        for who in SUBJECTS {
-                            let n = b.cores.iter().filter(|c| **c == who).count();
-                            if n == 0 {
-                                continue;
-                            }
-                            let node = Node {
-                                padding: UiRect { left: px(6), right: px(10), top: px(3), bottom: px(3) },
-                                border: UiRect::all(px(1)),
-                                border_radius: cut(9.0),
-                                ..row(5.0)
-                            };
-                            r.spawn((node, BackgroundColor(RAISED), BorderColor::all(CORE.with_alpha(0.6)))).with_children(|c| {
-                                c.spawn(art.portrait(who.spec().id, 36.0, Color::WHITE));
-                                c.spawn(Coin::core(who).picture(&art, 28.0, true));
-                                c.spawn(art.strong(format!("+{n}"), 17.0, CORE));
-                            });
-                        }
+                if b.cores > 0 {
+                    p.spawn((Node { justify_content: JustifyContent::Center, ..row(6.0) }, Pickable::IGNORE)).with_children(|r| {
+                        r.spawn(Coin::core().picture(&art, 26.0, true));
+                        r.spawn(art.strong(format!("+{} core{}", b.cores, if b.cores == 1 { "" } else { "s" }), 19.0, CORE));
                     });
                 }
                 if let Some(s) = POWERS.into_iter().find(|s| first && s.spec().after == b.level + 1) {

@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use game3_sim::cores::{ALL, Cores, SUBJECTS};
 use game3_sim::kinds::{TOWERS, Tower};
 use game3_sim::levels::{LEVELS, unlocked};
-use game3_sim::perks::{MASTERY, MASTERY_PRICE, RANKS};
+use game3_sim::perks::{MASTERY, MASTERY_PRICE, RANKS, RESEARCH};
 use game3_sim::powers::{POWER_RANKS, POWERS, Power};
 
 use super::game::*;
@@ -17,31 +17,39 @@ fn at_bench(progress: &Progress, bench: Bench) -> Game {
     g
 }
 
-/// So many cores of each creature, and all levels won that it takes to have met them.
+/// So many cores, and all levels won that it takes to have met every creature.
 fn collector(cores: u32) -> Progress {
-    Progress { cores: Cores { found: [cores; 10], ..default() }, ..veteran(LEVELS.len()) }
+    Progress { cores: some(cores), ..veteran(LEVELS.len()) }
+}
+
+/// Found in all kinds of creatures.
+fn some(cores: u32) -> Cores {
+    Cores { found: std::array::from_fn(|i| (cores + 9 - i as u32) / 10), ..default() }
 }
 
 #[test]
-fn research_takes_the_cores_of_its_own_creature_and_can_be_taken_back() {
-    let mut progress = collector(0);
-    progress.cores.found[1] = 11;
-    progress.cores.found[9] = 2;
-    let mut g = at_bench(&progress, Bench::Research);
-    // eleven cores: one, two, three and four of them, and then five are too many
+fn cores_go_into_whatever_research_one_likes_and_can_be_taken_back() {
+    let mut g = at_bench(&collector(13), Bench::Research);
+    // one, two, three and four of them, and then five are too many
     g.tap(Act::Choose(1));
     (0..5).for_each(|_| g.tap(Act::Buy(1)));
-    assert_eq!((g.saved().perks.ranks[1], g.saved().free_cores(1)), (4, 1));
+    assert_eq!((g.saved().perks.ranks[1], g.saved().free_cores()), (4, 3));
     assert!(g.words().contains("10 cores"), "{}", g.words());
     g.tap(Act::Choose(9));
-    g.tap(Act::Buy(9));
-    assert_eq!((g.saved().perks.ranks[9], g.saved().free_cores(9)), (1, 1));
+    (0..3).for_each(|_| g.tap(Act::Buy(9)));
+    assert_eq!((g.saved().perks.ranks[9], g.saved().free_cores()), (2, 0));
     g.tap(Act::Choose(0));
     g.tap(Act::Buy(0));
-    assert_eq!(g.saved().perks.ranks[0], 0, "those of others don't help");
+    assert_eq!(g.saved().perks.ranks[0], 0, "none are left");
     g.tap(Act::Refund);
-    assert_eq!(g.saved().perks.ranks, [0; 10]);
-    assert_eq!((g.saved().free_cores(1), g.saved().free_cores(9)), (11, 2));
+    assert_eq!((g.saved().perks.ranks, g.saved().free_cores()), ([0; 10], 13));
+}
+
+#[test]
+fn all_research_is_called_by_its_name() {
+    let mut g = at_bench(&collector(0), Bench::Research);
+    let words = g.words();
+    assert!(RESEARCH.iter().all(|r| words.contains(r.0)), "{words}");
 }
 
 #[test]
@@ -67,8 +75,7 @@ fn a_creature_not_met_yet_cannot_be_touched() {
 
 #[test]
 fn each_room_shows_only_what_counts_there() {
-    let mut progress = Progress { cinders: 7321, ..collector(0) };
-    progress.cores.found[0] = 17;
+    let progress = Progress { cinders: 7321, ..collector(17) };
     let mut g = at_bench(&progress, Bench::Towers);
     let counts = |g: &mut Game| ["7321", "210", "17"].map(|n| g.words().split_whitespace().any(|w| w == n));
     assert_eq!(counts(&mut g), [true, false, false], "{}", g.words());
@@ -162,10 +169,9 @@ fn it_is_known_whether_something_can_be_bought() {
     assert!(!Progress { stars: vec![3], ..nothing.clone() }.can_buy(), "stars are for powers, and there are none yet");
     assert!(Progress { stars: vec![3; 4], ..nothing.clone() }.can_buy(), "the lance is there");
     assert!(Progress { cinders: MASTERY_PRICE[0], ..nothing.clone() }.can_buy(), "cinders buy mastery");
-    let cores = |which: usize| Cores { found: std::array::from_fn(|i| u32::from(i == which)), ..default() };
     let met = Progress { seen: [SUBJECTS[0].spec().id.to_string()].into(), ..nothing.clone() };
-    assert!(Progress { cores: cores(0), ..met }.can_buy(), "a core buys research");
-    assert!(!Progress { cores: cores(9), ..nothing.clone() }.can_buy(), "nobody has met a burrower");
+    assert!(Progress { cores: some(1), ..met }.can_buy(), "a core buys research");
+    assert!(!Progress { cores: some(1), ..nothing.clone() }.can_buy(), "nobody was met yet");
     let mut all = Progress { cinders: 100_000, ..collector(ALL) };
     all.perks.ranks = [RANKS; 10];
     all.perks.mastery = [MASTERY; 13];

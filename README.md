@@ -26,7 +26,7 @@ heal, burst, burrow or get up again.
   upgraded, aimed or sold.
 - **Six towers a mission,** chosen from those you have, and four powers for when they aren't enough.
   Cinders buy mastery of your towers, stars make powers stronger, and the cores of creatures that
-  shimmer buy research into their kind. All of it lasts.
+  shimmer buy the research you choose. All of it lasts.
 - **No hurry.** One star for holding out, one for a reactor that lost nothing, and one for doing that
   with few towers. No clock, and nothing to be had for haste.
 - **A story,** told in short talks before some of the levels, and an archive to read more.

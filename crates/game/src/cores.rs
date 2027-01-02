@@ -7,7 +7,6 @@ use std::f32::consts::{PI, TAU};
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::gltf::{Gltf, GltfMesh};
 use bevy::prelude::*;
-use game3_sim::cores::subject;
 use game3_sim::hex::Hex;
 use game3_sim::kinds::Enemy;
 use game3_sim::sim::Event;
@@ -24,19 +23,8 @@ use crate::sound::Sounds;
 use crate::ui::*;
 use crate::view::HIGH;
 
-/// What the heart of each jewel glows in, in the order of the subjects (and in tools/models/cores.py).
-const HEARTS: [[f32; 3]; 10] = [
-    [1.0, 0.52, 0.16],
-    [0.45, 0.50, 1.0],
-    [0.25, 1.0, 0.50],
-    [1.0, 0.80, 0.25],
-    [0.10, 0.80, 1.0],
-    [1.0, 0.40, 0.18],
-    [0.85, 1.0, 0.30],
-    [1.0, 0.16, 0.07],
-    [1.0, 0.30, 0.70],
-    [0.65, 0.30, 1.0],
-];
+/// What its heart glows in (so it is in tools/models/core.py).
+const HEART: LinearRgba = LinearRgba::rgb(1.0, 0.52, 0.16);
 
 /// When what happens, in seconds from when it leaves the body.
 const OPENS: f32 = 0.85;
@@ -120,12 +108,14 @@ fn news(
         }
     }
     let Some(b) = battle.filter(|b| b.demo.is_none()) else { return };
+    // (those that come down at once are counted one after the other)
+    let mut more = b.events.iter().filter(|e| matches!(e, Event::Core { .. })).count() as u32;
     let mut slots: Vec<usize> = flying.iter().map(|c| c.slot).collect();
     for event in &b.events {
         match event {
             Event::Shines(kind) => {
                 sounds.play("shiny");
-                let first = progress.cores.found.iter().sum::<u32>() == 0;
+                let first = progress.cores.all() == 0;
                 word.0 = Some(if first {
                     ("This one shimmers: it has a core in it. Don't let it get away.".into(), 7.0)
                 } else {
@@ -134,19 +124,18 @@ fn news(
             }
             Event::Leaked { core: true, .. } => word.0 = Some(("It got away, and its core with it. There will be others.".into(), 4.0)),
             Event::Core { enemy, at, .. } => {
-                let Some(which) = subject(*enemy) else { continue };
+                more -= 1;
                 word.0 = None;
                 let spec = enemy.spec();
                 let slot = (0..).find(|s| !slots.contains(s)).unwrap_or(0);
                 slots.push(slot);
                 let low = height(b.sim.setup.map.cell(Hex::at(*at))).max(0.0) + 0.15;
                 let from = world(*at, if spec.flies { HIGH } else { low });
-                let jewel = models.file("cores").and_then(|f| files.get(f)?.named_meshes.get(spec.id));
+                let jewel = models.file("core").and_then(|f| files.get(f)?.named_meshes.get("core"));
                 let jewel = jewel.and_then(|m| parts.get(m)?.primitives.first()).map(|p| p.mesh.clone());
-                let [r, g, bl] = HEARTS[which];
-                let heart = pearls.add(Pearl { heart: LinearRgba::new(r, g, bl, 1.0) });
+                let heart = pearls.add(Pearl { heart: HEART });
                 let core = commands.spawn((OnField, Transform::from_translation(from).with_scale(Vec3::ZERO), NoFrustumCulling)).id();
-                let counter = counter(&mut commands, &art, core, *enemy, progress.free_cores(which), slot);
+                let counter = counter(&mut commands, &art, core, *enemy, progress.free_cores().saturating_sub(more), slot);
                 // (a boss takes its time to die)
                 let age = if spec.boss { -BOSS_DIES } else { -0.12 };
                 commands.entity(core).insert((Core { kind: *enemy, from, age, slot, counter }, MeshMaterial3d(heart)));
@@ -159,7 +148,7 @@ fn news(
     }
 }
 
-/// The picture of the creature, its core, and how many of those there are to spend. It waits outside.
+/// The picture of the creature, its core, and how many there are to spend. It waits outside.
 fn counter(commands: &mut Commands, art: &Art, core: Entity, kind: Enemy, count: u32, slot: usize) -> Entity {
     let node = Node {
         position_type: PositionType::Absolute,
@@ -179,7 +168,7 @@ fn counter(commands: &mut Commands, art: &Art, core: Entity, kind: Enemy, count:
     ));
     panel.with_children(|p| {
         p.spawn(art.portrait(kind.spec().id, 42.0, Color::WHITE));
-        p.spawn((Jewel(core), Coin::core(kind).picture(art, 32.0, false)));
+        p.spawn((Jewel(core), Coin::core().picture(art, 32.0, false)));
         p.spawn((Node { width: px(28), justify_content: JustifyContent::Center, ..default() }, Pickable::IGNORE)).with_children(|n| {
             n.spawn((Number(core, count), art.strong(count.saturating_sub(1).to_string(), 22.0, CORE)));
         });
@@ -207,8 +196,6 @@ fn flies(
         core.age += time.delta_secs().min(0.1);
         let t = core.age;
         let passes = |when: f32| before < when && t >= when;
-        let heart = HEARTS[subject(core.kind).unwrap_or(0)];
-        let heart = LinearRgba::rgb(heart[0], heart[1], heart[2]);
 
         // where it hovers, and the place on the glass before the field where the counter is
         let hover = core.from + Vec3::Y * if core.kind.spec().flies { 0.5 } else { 1.0 };
@@ -241,7 +228,7 @@ fn flies(
             let back = canvas.behind(at, 0.35);
             let wide = place.scale.x;
             canvas.lying(|c| {
-                c.spot(true, back, wide * (1.0 + 0.5 * shines), heart * (0.5 * seen));
+                c.spot(true, back, wide * (1.0 + 0.5 * shines), HEART * (0.5 * seen));
                 c.spot(true, back, wide * (0.8 + 0.7 * shines), hue * (0.35 * seen + 0.45 * shines));
             });
             // the light it leaves the body on
@@ -257,7 +244,7 @@ fn flies(
                 let trail = |i: usize| {
                     let back = 1.0 - i as f32 / 14.0;
                     let f = (fly - 0.28 * back * (fly * (1.0 - fly) * 4.0).min(1.0)).max(0.0);
-                    (way(f), (size + (small - size) * f) * 0.55 * (1.0 - back), hue.mix(&heart, 0.4) * (1.3 * (1.0 - back)))
+                    (way(f), (size + (small - size) * f) * 0.55 * (1.0 - back), hue.mix(&HEART, 0.4) * (1.3 * (1.0 - back)))
                 };
                 canvas.glow(14, trail);
             }
@@ -276,7 +263,7 @@ fn flies(
         }
         if passes(LANDS) {
             sounds.play("core_in");
-            fx.show(0.5, move |c, part| c.spot(true, goal, small * (2.5 + 2.0 * part), heart * (1.0 - part).powi(2)));
+            fx.show(0.5, move |c, part| c.spot(true, goal, small * (2.5 + 2.0 * part), HEART * (1.0 - part).powi(2)));
         }
 
         // its counter slides in, is glad, and slides out

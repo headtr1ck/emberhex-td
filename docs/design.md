@@ -188,17 +188,23 @@ third final form). All of it comes to 10,400 cinders, and winning every level on
 
 **Stars** buy further ranks of the powers in the command cockpit, for 5, 10 and 20 each: 140 for all, of 210.
 
-**Cores** buy research in the bio lab: ten small improvements in five steps each, and each belongs to a creature and
-takes cores of that creature only, 1, 2, 3, 4 and 5, or 150 in all. A core is ember that has grown together into one
-piece in somebody alive. Now and then a *shiny* comes that has one in it: one of ten kinds, with twice the health of its
-kind, in a shell like mother-of-pearl. If it gets past the reactor, that core is missed, nothing else. Winning every
-level once brings about 65 cores, 4 to 9 of each kind; the rest is for those who play on, endless missions or levels
-again. What was spent on research and powers can be taken back at any time. Every level can be won without any of it.
+**Cores** buy research in the bio lab: ten small improvements in five steps each, for 1, 2, 3, 4 and 5 cores, or 150 in
+all. Any core pays for any research, and all can be taken back at any time, so what to look into is the player's to
+decide. (At first each subject took the cores of its own creature only. Then there was nothing to decide.) Each subject is
+still about a creature, and is there once that one was met. A core is ember that has grown together into one piece in
+somebody alive. Now and then a *shiny* comes that has one in it: one of ten kinds, with twice the health of its kind, in a
+shell like mother-of-pearl. If it gets past the reactor, its core is missed, nothing else. Winning every level once brings
+about 64 cores, enough for four subjects to their end; the rest is for those who play on, endless missions or levels
+again. Every level can be won without any of it.
+
+A choice should count, but not decide. Ten levels with 48 random teams each, in good places, and all cores so far spent in
+one order or another: spread evenly they win 68 of 100 games, with guns, prices and ember first 71, with range first 77,
+and with blasts first, whether they have mortars or not, 48.
 
 Who has a core is settled before a mission begins (`crates/sim/src/cores.rs`), from the level, what the player has
 found, and how many waves they held since each kind last had one; the rules only get to know it. A level has one mostly,
-two at most, and none in one of four. The longer a kind had none, the likelier it is its turn, and after 200 waves it
-surely is, as soon as it comes. One that got away stays due. A mission begun again is the same again, and after a core
+two at most, and none in one of four. The longer a kind had none, the likelier it is its turn, so that it isn't always the
+same ones that shimmer. A mission begun again is the same again, and after a core
 five waves have to be held before there is another, so nobody gains by starting over. The Burrower is a boss and no
 shiny: it has to grow for 70 waves before there is a core in it again, or the twenty levels it comes in would bring more
 than it is good for. The bots play without any cores, so levels are as hard as before. `income` plays the whole

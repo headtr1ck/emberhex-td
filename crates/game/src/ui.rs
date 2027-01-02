@@ -148,8 +148,8 @@ impl Coin {
     pub fn cinder() -> Self {
         Self { icon: "cinder".into(), tint: CINDER, ink: CINDER }
     }
-    pub fn core(of: Enemy) -> Self {
-        Self { icon: format!("core_{}", of.spec().id), tint: Color::WHITE, ink: CORE }
+    pub fn core() -> Self {
+        Self { icon: "core".into(), tint: Color::WHITE, ink: CORE }
     }
     pub fn picture(&self, art: &Art, size: f32, can: bool) -> impl Bundle + use<> {
         art.picture(&self.icon, size, if can { self.tint } else { self.tint.with_alpha(0.35) })
@@ -268,7 +268,7 @@ const CLEAR: f32 = 5.0;
 pub const BOX: f32 = 46.0;
 pub const SIDE: f32 = 10.0;
 const PAIR: f32 = 158.0;
-/// How round the corners of a box are.
+/// How round the corners of a box are, and how far they move away from the sides at most.
 const ROUND: f32 = 12.0;
 const ASIDE: f32 = 8.0;
 /// What Android tells of the corners of the screen is the circle that comes closest to them. In truth they are rounder.

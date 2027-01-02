@@ -10,7 +10,7 @@
 //! that tower had done it, or `kill lance`, `until COL ROW` waits until one is at a hex, `weak` leaves none of them any
 //! health, `strike COL ROW N` the lance's fireball in its Nth shape, `look COL ROW FAR DOWN` looks at a hex
 //! from close by (so many degrees down, or as usual), `skip N` lets N seconds of the game go by at once, `fired` waits until a tower fires
-//! `room N` opens the workshop in one of its three rooms, `cores N` gives N cores of each creature, `shiny KIND` makes one
+//! `room N` opens the workshop in one of its three rooms, `cores N` gives N cores, `shiny KIND` makes one
 //! of that kind (its name) shimmer, the nearest to where one looks or the first, or sends one if there is none,
 //! and `bursts` for a blast, `nearly N` until one has only N seconds left to its next shot, `hold N` lets nobody move for so long,
 //! `fps` prints how fast it runs, and with `GAME3_FAST` how long the graphics chip needs for each step.
@@ -29,7 +29,6 @@ use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::window::{PrimaryWindow, WindowEvent};
 use game3_sim::bot::Bot;
-use game3_sim::cores::SUBJECTS;
 use game3_sim::hex::{Hex, Pos};
 use game3_sim::kinds::{ENEMIES, Enemy, HARMS, Harm, Tower, choice};
 use game3_sim::perks::THIRD;
@@ -192,7 +191,8 @@ fn play(
             nav.dirty = true;
         }
         "cores" => {
-            progress.cores.found = [number(1) as u32; SUBJECTS.len()];
+            progress.cores.found = default();
+            progress.cores.found[0] = number(1) as u32;
             nav.dirty = true;
         }
         "shiny" => {

@@ -154,12 +154,10 @@ What the pieces are made of stands twice, in the script for the portraits and in
 
 ## Cores
 
-`cores.glb`, made by `cores.py`, holds ten jewels, a mesh for each creature that research is about, named like it. They
-stand upright, are seen from the front, and reach about 0.5 from their middle. Each is cut as its creature is built (a
-shield in steps, a drill, wings, a large one with six small ones round it), so that they differ without their colour. The
-file holds neither colours nor textures: each facet has a normal of its own, and `pearl.wesl` gives it its tone by that.
-The same script makes their pictures, `assets/ui/core_ID.png`. The colour of each heart stands twice, in the script and in
-`crates/game/src/cores.rs`.
+`core.glb`, made by `core.py`, holds the jewel that is left of those that shimmer, the same of all of them. It stands
+upright, is seen from the front, and reaches about 0.5 from its middle. The file holds neither colours nor textures: each
+facet has a normal of its own, and `pearl.wesl` gives it its tone by that. The same script makes its picture,
+`assets/ui/core.png`. The colour of its heart stands twice, in the script and in `crates/game/src/cores.rs`.
 
 ## The station
 

@@ -112,10 +112,8 @@ impl Progress {
 
     /// What can't have been paid for is taken back: so it was with everything from before there were cores.
     fn settle(&mut self) {
-        for i in 0..self.perks.ranks.len() {
-            if self.perks.spent(i) > self.cores.found[i] {
-                self.perks.ranks[i] = 0;
-            }
+        if self.perks.spent() > self.cores.all() {
+            self.perks.ranks = default();
         }
         if self.spent_stars() > self.all_stars() {
             self.perks.powers = default();
@@ -158,8 +156,8 @@ impl Progress {
     pub fn spent_stars(&self) -> u32 {
         self.perks.powers.iter().flat_map(|more| (1..=*more).filter_map(Power::price)).sum()
     }
-    pub fn free_cores(&self, subject: usize) -> u32 {
-        self.cores.free(subject, &self.perks)
+    pub fn free_cores(&self) -> u32 {
+        self.cores.free(&self.perks)
     }
     pub fn towers(&self) -> Vec<Tower> {
         TOWERS.into_iter().filter(|t| unlocked(*t, self.won())).collect()
