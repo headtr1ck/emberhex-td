@@ -10,6 +10,7 @@ use game3_sim::sim::{BREEDS, Breed};
 use game3_sim::strengths::{ADVISED, FEW};
 
 use crate::battle::{Battle, Begin, demo_level};
+use crate::better;
 use crate::board::BIOMES;
 use crate::debug::Compare;
 use crate::device::Shaders;
@@ -270,7 +271,7 @@ fn act(
                     progress.save();
                     sounds.play("upgrade");
                     station.cheer = true;
-                    voice.say(talk::studied(progress.perks.ranks[i]));
+                    voice.say(better::studied(i, progress.perks.ranks[i], progress.won()));
                 }
                 _ => {
                     sounds.play("refuse");
@@ -331,7 +332,7 @@ fn act(
                 sounds.play(if done { "upgrade" } else { "refuse" });
                 station.cheer = done;
                 let dear = talk::too_dear(Bench::Towers);
-                voice.say(if done { talk::mastered(progress.perks.mastered(t)) } else { dear });
+                voice.say(if done { better::mastered(t, progress.perks.mastered(t)) } else { dear });
             }
             Act::Raise(p) => {
                 let done = progress.raise(p);
@@ -339,7 +340,7 @@ fn act(
                 sounds.play(if done { "upgrade" } else { "refuse" });
                 station.cheer = done;
                 let dear = talk::too_dear(Bench::Powers);
-                voice.say(if done { talk::raised(progress.perks.power(p) + 1) } else { dear });
+                voice.say(if done { better::raised(p, progress.perks.power(p) + 1) } else { dear });
             }
             Act::ShowTower(t) => nav.detail = Some(Detail::Tower(t)),
             Act::ShowEnemy(e) => nav.detail = Some(Detail::Enemy(e)),

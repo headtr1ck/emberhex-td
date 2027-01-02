@@ -5,11 +5,12 @@ use bevy::prelude::*;
 use game3_sim::cores::SUBJECTS;
 use game3_sim::kinds::{ENEMIES, TOWERS, Tower};
 use game3_sim::levels::{LEVELS, unlocked};
-use game3_sim::perks::{MASTERY, RANKS, RESEARCH};
+use game3_sim::perks::{MASTERY, RANKS, RESEARCH, THIRD};
 use game3_sim::powers::{POWER_RANKS, POWERS, Power};
 
 use super::game::*;
 use crate::battle::Battle;
+use crate::better;
 use crate::save::Progress;
 use crate::station::{self, Mouth, Station, Thing};
 use crate::story::{NOTES, Voice, Who};
@@ -165,9 +166,6 @@ fn everybody_has_words_for_everything() {
             assert!(all.iter().any(|r| *r != all[0]));
         }
     }
-    assert!((1..=MASTERY).all(|r| talk::mastered(r).len() > 10));
-    assert!((1..=RANKS).all(|r| talk::studied(r).len() > 10));
-    assert!((2..=POWER_RANKS).all(|r| talk::raised(r).len() > 10));
     assert!(talk::not_yet(Power::Aegis).contains("21"));
     assert_eq!(talk::newest_power(POWERS[1].spec().after), Some(POWERS[1]));
     let everything = veteran(LEVELS.len());
@@ -175,6 +173,38 @@ fn everybody_has_words_for_everything() {
     assert_eq!(on.len(), RESEARCH.len(), "another one for each subject");
     assert!(SUBJECTS.iter().enumerate().all(|(i, e)| Bench::Research.shows(i, &everything) == Some(Thing::Dead(*e))));
     assert!(ENEMIES.iter().all(|e| everything.met(*e)));
+}
+
+#[test]
+fn each_step_has_a_line_of_its_own() {
+    let reyes: Vec<_> = TOWERS.into_iter().flat_map(|t| (1..=MASTERY).map(move |r| better::mastered(t, r))).collect();
+    let nwosu: Vec<_> = (0..RESEARCH.len()).flat_map(|i| (1..=RANKS).map(move |r| better::studied(i, r, LEVELS.len()))).collect();
+    let tally: Vec<_> = POWERS.into_iter().flat_map(|p| (2..=POWER_RANKS).map(move |r| better::raised(p, r))).collect();
+    let all: Vec<_> = [reyes, nwosu, tally.clone()].concat();
+    assert_eq!(all.iter().collect::<std::collections::HashSet<_>>().len(), 13 * 5 + 10 * 5 + 4 * 3);
+    assert!(all.iter().all(|l| (20..=130).contains(&l.chars().count())), "three lines are all there is room for");
+    // the third step brings a new form, and it is called by its name
+    for t in TOWERS {
+        let form = t.spec().forms[2].0;
+        assert!(better::mastered(t, THIRD).contains(form), "{form}");
+    }
+    assert!(tally.iter().all(|l| !l.contains('\'')), "Tally never shortens a word");
+    // what ember is, nobody knows before the story tells
+    let end = |won| better::studied(0, RANKS, won);
+    assert!(end(17) == better::studied(9, RANKS, 17) && end(18) != end(17));
+}
+
+#[test]
+fn whoever_makes_something_better_hears_about_it() {
+    let mut g = Game::with(&Progress { cinders: 1000, ..veteran(12) });
+    g.tap(Act::Go(Screen::Workshop));
+    g.tap(Act::Choose(place(Tower::Mortar)));
+    for rank in 1..=2 {
+        g.tap(Act::Master(Tower::Mortar));
+        g.until("the end of it", |g| !g.get::<Voice>().speaks());
+        g.frame();
+        assert!(g.words().contains(better::mastered(Tower::Mortar, rank)), "{}", g.words());
+    }
 }
 
 #[test]

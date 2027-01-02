@@ -213,8 +213,9 @@ campaign for a thousand players and prints what there is to earn beside what all
 The **workshop** is three rooms with somebody in each: Reyes' tech lab and Dr. Nwosu's bio lab on the ship, and the
 command cockpit of the station, where Tally is. What is chosen lies before them: the tower as it looks at the level that
 fits its mastery, one of the dead for each subject of research (none that nobody has met), a power as a picture of light. They say a word about
-it, are glad when something works, tell what is new when one comes in, and more when touched (`talk.rs`; nothing is said
-before its time in the story). The talks between the levels show the same people from close by; the Hive and what lies
+it, tell what is new when one comes in, and more when touched (`talk.rs`; nothing is said before its time in the story). Each
+step of each tower, subject and power has a line of its own (`better.rs`), 127 of them; the steps of one thing, read one
+after the other, are a small story. The talks between the levels show the same people from close by; the Hive and what lies
 below speak through Tally. How rooms and people are made: `docs/models.md`.
 
 ## Balance

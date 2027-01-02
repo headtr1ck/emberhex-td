@@ -5,6 +5,11 @@ that of its release.
 
 ## Unreleased
 
+### Added
+
+- Whenever you improve something in the workshop, Reyes, Dr. Nwosu or Tally has something to say about just that step:
+  127 new lines, a small story for each tower, each subject of research and each power.
+
 ### Changed
 
 - The boxes at the top of a fight are sorted anew: ember and reactor on the left of the camera, wave and pause on the

@@ -5,6 +5,7 @@
 
 mod aim;
 mod battle;
+mod better;
 mod bloom;
 mod board;
 mod breech;

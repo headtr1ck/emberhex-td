@@ -1,9 +1,9 @@
 //! What is said in the rooms of the station: about what lies on the bench, about what is new, and about how things are.
+//! (What they say when something was made better: `better.rs`.)
 
 use game3_sim::kinds::Tower;
 use game3_sim::levels::{PER_SECTOR, reward};
-use game3_sim::perks::{MASTERY, RANKS, THIRD};
-use game3_sim::powers::{POWER_RANKS, POWERS, Power};
+use game3_sim::powers::{POWERS, Power};
 
 use crate::save::Progress;
 use crate::workshop::Bench;
@@ -146,17 +146,6 @@ pub fn about_tower(t: Tower) -> &'static str {
 /// About one that isn't there yet.
 pub const UNKNOWN: &str = "Only drawings so far. Win us some more ground, and I'll find the parts for it.";
 
-/// After a step of mastery: what has changed on the bench.
-pub fn mastered(rank: u8) -> &'static str {
-    match rank {
-        THIRD => "There. That's a whole new way to build it. It was hiding in the drawings all along.",
-        MASTERY => "That's it. I couldn't make it any better if you gave me another moon.",
-        1 => "Hear that? That's how a bearing should sound.",
-        2 => "Better barrel, better mount. And I've got two screws left over, which is about right.",
-        _ => "Look at that. If it could purr, it would.",
-    }
-}
-
 /// About a creature nobody has met yet.
 pub const UNMET: &str = "I have an empty drawer for that one, and a label without a name. Somebody will have to meet it first.";
 
@@ -188,19 +177,10 @@ pub fn about_research(research: usize) -> &'static str {
     ][research]
 }
 
-pub fn studied(rank: u8) -> &'static str {
-    match rank {
-        RANKS => "That is all it can teach us. I'll send it back down tonight, to where the others will find it.",
-        1 => "Good. I'll write it down, and then we both know something nobody knew this morning.",
-        2 => "Yes, that fits. It fits rather well. Look here, under the lens.",
-        _ => "I thought so. I've sent it to Reyes, who will swear at first and then build it.",
-    }
-}
-
 pub fn returned(bench: Bench) -> &'static str {
     match bench {
         Bench::Powers => "All stars are back in their places. You may change your mind as often as you like. I do it nine times a second.",
-        _ => "All of it back in the drawer, then. No harm done. In here, changing your mind is called method.",
+        _ => "Then we begin again, on an empty page. No harm done. In here, changing your mind is called method.",
     }
 }
 
@@ -216,14 +196,6 @@ pub fn about_power(p: Power) -> &'static str {
 /// Before it is there.
 pub fn not_yet(p: Power) -> String {
     format!("This one is not ready. Ask me again when level {} is behind us. I will be here. I am always here.", p.spec().after)
-}
-
-pub fn raised(rank: u8) -> &'static str {
-    match rank {
-        POWER_RANKS => "Maximum. I have checked whether there is a number after that. There is not.",
-        2 => "Improved. I have informed the ship. The ship said: noted. We are both very excited.",
-        _ => "Done. The curve on my screen went up, and I watched it twice.",
-    }
 }
 
 pub fn too_dear(bench: Bench) -> &'static str {
