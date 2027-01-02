@@ -5,6 +5,8 @@ that of its release.
 
 ## Unreleased
 
+## 0.3.6 - 2027-01-02
+
 ### Changed
 
 - **You decide what the bio lab looks into.** There is only one kind of core now, and any core pays for any research. All
