@@ -1,3 +1,4 @@
+use bevy::window::AppLifecycle;
 use game3_sim::hex::Hex;
 use game3_sim::kinds::{Enemy, TOWERS, Tower};
 use game3_sim::map::Cell;
@@ -87,6 +88,17 @@ fn a_level_is_lost_by_doing_nothing_and_can_be_begun_again() {
     g.tap(Act::Again);
     g.until("another try", |g| g.get::<Battle>().number > number);
     assert_eq!(g.get::<Battle>().sim.phase, Phase::Before);
+}
+
+#[test]
+fn whoever_leaves_when_it_is_over_finds_no_pause() {
+    let mut g = Game::with(&veteran(3));
+    at_level(&mut g, 3, &[Tower::Pulse]);
+    win(&mut g);
+    g.app.world_mut().write_message(AppLifecycle::WillSuspend);
+    g.frames(3);
+    assert!(!g.get::<Battle>().paused);
+    assert!(g.words().contains("HELD") && !g.words().contains("PAUSED"), "{}", g.words());
 }
 
 #[test]

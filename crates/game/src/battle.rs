@@ -310,12 +310,13 @@ pub fn demo_level(n: usize) -> usize {
     n % LEVELS.len()
 }
 
-/// Whoever comes back finds the fight as they left it.
+/// Whoever comes back finds the fight as they left it. (One that is over needs no pause: its end is on the screen.)
 fn rest(mut life: MessageReader<AppLifecycle>, battle: Option<ResMut<Battle>>) {
     let away = life.read().any(|l| matches!(l, AppLifecycle::WillSuspend | AppLifecycle::Suspended));
     if let Some(mut b) = battle
         && away
         && b.demo.is_none()
+        && !matches!(b.sim.phase, Phase::Won | Phase::Lost)
     {
         b.paused = true;
     }
