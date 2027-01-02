@@ -282,7 +282,7 @@ impl Enemy {
                 id: "burrower",
                 name: "The Burrower",
                 about: "Dives under your guns. Nothing can touch it while it is underground.",
-                health: 2100.0,
+                health: 1680.0,
                 speed: 0.5,
                 armour: 5.0,
                 slowed: 0.5,
