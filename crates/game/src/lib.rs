@@ -4,6 +4,7 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
 mod aim;
+mod archive;
 mod battle;
 mod better;
 mod bloom;
@@ -39,6 +40,7 @@ mod strike;
 mod talk;
 #[cfg(test)]
 mod tests;
+mod turntable;
 mod ui;
 mod view;
 mod workshop;
@@ -125,7 +127,7 @@ fn app(engine: PluginGroupBuilder) -> App {
             menus::plugin,
             hologram::plugin,
             pearl::plugin,
-            station::plugin,
+            (station::plugin, turntable::plugin),
             story::plugin,
             battle::plugin,
             view::plugin,

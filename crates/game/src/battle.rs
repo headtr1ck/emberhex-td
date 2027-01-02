@@ -18,6 +18,7 @@ use crate::effects::Effects;
 use crate::save::Progress;
 use crate::sound::Sounds;
 use crate::station::Station;
+use crate::turntable::Turntable;
 
 #[derive(Resource)]
 pub struct Battle {
@@ -199,13 +200,13 @@ pub(crate) fn entertain(sim: &mut Sim, bot: &mut Bot) {
     }
 }
 
-fn advance(battle: Option<ResMut<Battle>>, station: Res<Station>, time: Res<Time>) {
+fn advance(battle: Option<ResMut<Battle>>, station: Res<Station>, table: Res<Turntable>, time: Res<Time>) {
     let _part = crate::debug::part("rules");
     let Some(mut battle) = battle else { return };
     let b = &mut *battle;
     b.events.clear();
-    // nobody looks at the field from inside the station
-    if station.show.is_some() {
+    // nobody looks at the field from inside the station, or from the archive
+    if station.show.is_some() || table.show.is_some() {
         return;
     }
     let dt = time.delta_secs().min(0.1);

@@ -81,7 +81,10 @@ pub enum Act {
     Skip,
     /// A talk from the archive.
     Replay(usize),
-    Shelf(bool),
+    Shelf(Shelf),
+    /// A tower in the archive, at a level and in a form, or the one that comes so many after it.
+    Page(u8, u8),
+    Flip(i8),
     ShowTower(Tower),
     ShowEnemy(Enemy),
     Close,
@@ -93,6 +96,15 @@ pub enum Act {
     Again,
     Leave,
     Next,
+}
+
+/// What the archive keeps.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shelf {
+    #[default]
+    Story,
+    Creatures,
+    Towers,
 }
 
 #[derive(Resource, Default)]

@@ -9,6 +9,11 @@ that of its release.
 
 - Whenever you improve something in the workshop, Reyes, Dr. Nwosu or Tally has something to say about just that step:
   127 new lines, a small story for each tower, each subject of research and each power.
+- **Towers in the archive.** Each tower that was found has a sheet with its numbers, as good as you have made it, and
+  with Reyes' notes: what was said at each step of mastery can be read again there. Leaf through its levels, forms and
+  endings with the arrows, or touch one in its family tree.
+- Whatever you look at in the archive, creature or tower, turns in front of you. Draw it with your finger to see it from
+  another side.
 
 ### Changed
 

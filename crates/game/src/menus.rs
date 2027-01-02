@@ -2,26 +2,26 @@
 
 use bevy::prelude::*;
 use game3_sim::hex::Hex;
-use game3_sim::kinds::{ENEMIES, Enemy, Tower};
+use game3_sim::kinds::{Enemy, Tower};
 use game3_sim::levels::{LEVELS, Level, PER_SECTOR, SECTORS};
 use game3_sim::map::{COLS, Cell, ROWS};
 use game3_sim::maps;
-use game3_sim::sim::{BREEDS, Breed};
 use game3_sim::strengths::{ADVISED, FEW};
 
+use crate::archive;
 use crate::battle::{Battle, Begin, demo_level};
 use crate::better;
 use crate::board::BIOMES;
 use crate::debug::Compare;
 use crate::device::Shaders;
-use crate::dress;
-use crate::hud::{self, Hud, traits, wide};
+use crate::hud::{self, Hud, wide};
 use crate::models::Models;
 use crate::save::Progress;
 use crate::sound::Sounds;
 use crate::station::{Show, Station, Thing};
 use crate::story::{self, Voice, Who};
 use crate::talk;
+use crate::turntable::{Exhibit, Turntable};
 use crate::ui::*;
 use crate::workshop::{self, Bench};
 
@@ -39,8 +39,12 @@ pub struct Nav {
     note: usize,
     line: usize,
     after: Screen,
-    /// Whether the archive shows the talks, or else the creatures.
-    talks: bool,
+    /// What the archive shows, the level and the form of the tower that is looked at there, and how far its list was
+    /// drawn up before.
+    shelf: Shelf,
+    page: (u8, u8),
+    looks: bool,
+    kept: Vec2,
     /// Drawn anew when set.
     pub dirty: bool,
     drawn: Option<Screen>,
@@ -78,7 +82,10 @@ impl Default for Nav {
             note: 0,
             line: 0,
             after: Screen::Menu,
-            talks: true,
+            shelf: Shelf::Story,
+            page: (1, 0),
+            looks: false,
+            kept: Vec2::ZERO,
             dirty: true,
             drawn: None,
             top: false,
@@ -342,7 +349,7 @@ fn act(
                 let dear = talk::too_dear(Bench::Powers);
                 voice.say(if done { better::raised(p, progress.perks.power(p) + 1) } else { dear });
             }
-            Act::ShowTower(t) => nav.detail = Some(Detail::Tower(t)),
+            Act::ShowTower(t) => (nav.detail, nav.page) = (Some(Detail::Tower(t)), (1, 0)),
             Act::ShowEnemy(e) => nav.detail = Some(Detail::Enemy(e)),
             Act::Close => nav.detail = None,
             Act::Call => {
@@ -383,9 +390,15 @@ fn act(
                 }
             }
             Act::Replay(note) => (nav.screen, nav.note, nav.line, nav.after) = (Screen::Story, note, 0, Screen::Archive),
-            Act::Shelf(talks) => {
-                nav.talks = talks;
+            Act::Shelf(shelf) => {
+                nav.shelf = shelf;
                 nav.top = true;
+            }
+            Act::Page(level, form) => nav.page = (level, form),
+            Act::Flip(by) => {
+                if let Some(Detail::Tower(t)) = nav.detail {
+                    nav.page = archive::flip(t, nav.page, by);
+                }
             }
             Act::Next if nav.level + 1 == LEVELS.len() => {
                 let note = story::before(LEVELS.len()).unwrap_or(0);
@@ -422,7 +435,7 @@ impl Nav {
 fn visit(
     nav: Res<Nav>,
     progress: Res<Progress>,
-    mut station: ResMut<Station>,
+    (mut station, mut table): (ResMut<Station>, ResMut<Turntable>),
     mut voice: ResMut<Voice>,
     mut last: Local<Option<(usize, usize)>>,
 ) {
@@ -451,6 +464,13 @@ fn visit(
     };
     if station.show != want {
         station.show = want;
+    }
+    let want = nav.detail.filter(|_| nav.screen == Screen::Archive).map(|d| match d {
+        Detail::Tower(t) => Exhibit::Tower(t, nav.page.0, nav.page.1),
+        Detail::Enemy(e) => Exhibit::Creature(e),
+    });
+    if table.show != want {
+        table.show = want;
     }
 }
 
@@ -499,7 +519,18 @@ fn draw(
     if same && nav.screen == Screen::Battle {
         return;
     }
-    let at = if same && !std::mem::take(&mut nav.top) { lists.iter().next().map_or(Vec2::ZERO, |s| s.0) } else { Vec2::ZERO };
+    // (a list is where it was after somebody was looked at)
+    let here = lists.iter().next().map_or(Vec2::ZERO, |s| s.0);
+    let looks = nav.screen == Screen::Archive && nav.detail.is_some();
+    let at = match (std::mem::replace(&mut nav.looks, looks), looks) {
+        _ if std::mem::take(&mut nav.top) || !same => Vec2::ZERO,
+        (false, true) => {
+            nav.kept = here;
+            Vec2::ZERO
+        }
+        (true, false) => nav.kept,
+        _ => here,
+    };
     nav.drawn = Some(nav.screen);
     roots.iter().for_each(|e| commands.entity(e).try_despawn());
     if nav.screen == Screen::Battle {
@@ -518,6 +549,7 @@ fn draw(
         Screen::Loading => NIGHT,
         // there is a room to look at
         Screen::Workshop | Screen::Story => Color::NONE,
+        Screen::Archive if looks => Color::NONE,
         _ => Color::srgba(0.025, 0.02, 0.06, 0.93),
     };
     commands.spawn((Root, whole, BackgroundColor(veil))).with_children(|root| {
@@ -540,22 +572,31 @@ fn draw(
             Screen::Levels => levels(p, &art, &progress, &nav),
             Screen::Briefing => briefing(p, &art, &progress, &nav, at),
             Screen::Workshop => workshop::draw(p, &art, &progress, nav.bench, nav.chosen[nav.bench as usize], &voice),
-            Screen::Archive => archive(p, &art, &progress, nav.talks, at),
+            Screen::Archive => match nav.detail {
+                Some(Detail::Tower(t)) => archive::tower(p, &art, &progress, t, nav.page, at),
+                Some(Detail::Enemy(e)) => archive::creature(p, &art, &progress, e, at),
+                None => archive::shelves(p, &art, &progress, nav.shelf, at),
+            },
             Screen::Story => story::draw(p, &art, &voice, nav.note, nav.line),
             Screen::Graphics => graphics(p, &art, &progress, at),
             Screen::Advanced => advanced(p, &art, &progress, at),
             Screen::Settings => settings(p, &art, &progress, at, behind_settings(battle.as_deref())),
             Screen::Battle => {}
         });
-        if let Some(d) = nav.detail {
+        if let Some(d) = nav.detail.filter(|_| !looks) {
             detail(root, &art, &progress, d);
         }
     });
 }
 
 pub fn title(p: &mut ChildSpawnerCommands, art: &Art, back: Screen, text: &str, purse: Option<(Coin, String)>) {
+    header(p, art, Act::Go(back), text, purse);
+}
+
+/// What a page is called, and the way back from it.
+pub fn header(p: &mut ChildSpawnerCommands, art: &Art, back: Act, text: &str, purse: Option<(Coin, String)>) {
     p.spawn((Node { height: px(48), ..row(12.0) }, Pickable::IGNORE)).with_children(|r| {
-        r.spawn(button(Act::Go(back), Kind::Plain, middle(Node { width: px(48), height: px(44), ..default() }))).with_children(|b| {
+        r.spawn(button(back, Kind::Plain, middle(Node { width: px(48), height: px(44), ..default() }))).with_children(|b| {
             b.spawn(art.picture("back", 24.0, INK));
         });
         r.spawn((art.strong(text, 24.0, INK), Node { flex_grow: 1.0, ..default() }));
@@ -900,81 +941,6 @@ fn map(p: &mut ChildSpawnerCommands, art: &Art, which: usize, sector: usize) {
     });
 }
 
-fn archive(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, talks: bool, at: Vec2) {
-    title(p, art, Screen::Menu, "ARCHIVE", None);
-    tabs(p, art, [(Act::Shelf(true), "STORY", talks), (Act::Shelf(false), "CREATURES", !talks)]);
-    if talks {
-        list(p, at, 8.0).with_children(|l| {
-            let mut order: Vec<usize> = (0..story::NOTES.len()).filter(|n| story::known(*n, progress)).collect();
-            order.sort_by_key(|n| story::NOTES[*n].before);
-            if order.is_empty() {
-                l.spawn(art.text("What is said over the radio is kept here.", 16.0, DIM));
-            }
-            for n in order {
-                let note = &story::NOTES[n];
-                let node = fixed(Node { height: px(54), padding: UiRect::horizontal(px(16)), ..row(12.0) });
-                l.spawn(button(Act::Replay(n), Kind::Plain, node)).with_children(|b| {
-                    let (mark, colour) = match note.before {
-                        0 => ("-".into(), DIM),
-                        b if b <= LEVELS.len() => (b.to_string(), sector_colour(Level::sector(b - 1))),
-                        _ => ("*".into(), GOLD),
-                    };
-                    b.spawn((art.strong(mark, 17.0, colour), Node { width: px(26), ..default() }));
-                    b.spawn((Node { flex_grow: 1.0, ..default() }, art.strong(note.title, 18.0, INK)));
-                    if !progress.heard.contains(&n) {
-                        b.spawn(art.strong("NEW", 13.0, GOLD));
-                    }
-                });
-            }
-        });
-        return;
-    }
-    list(p, at, 0.0).with_children(|l| {
-        let grid = fixed(Node { flex_wrap: FlexWrap::Wrap, row_gap: px(10), justify_content: JustifyContent::Center, ..row(10.0) });
-        let met = ENEMIES.into_iter().filter(|e| progress.met(*e)).count();
-        l.spawn((
-            art.text(format!("{met} of {} met. Touch one to read about it.", ENEMIES.len()), 15.0, DIM),
-            Node { margin: UiRect::bottom(px(8)), ..default() },
-        ));
-        l.spawn((grid, Pickable::IGNORE)).with_children(|g| {
-            for e in ENEMIES {
-                let node = Node { width: px(116), height: px(134), ..column(2.0) };
-                if !progress.met(e) {
-                    // only an outline, and nothing to be had by touching it
-                    let node = Node { border: UiRect::all(px(1)), ..node };
-                    g.spawn((middle(node), BorderColor::all(EDGE.with_alpha(0.4)), Pickable::IGNORE)).with_children(|b| {
-                        b.spawn(art.portrait(e.spec().id, 88.0, Color::srgba(0.0, 0.0, 0.0, 0.95)));
-                        b.spawn((art.strong("Not met yet", 14.0, FAINT), TextLayout::justify(Justify::Center)));
-                    });
-                    continue;
-                }
-                g.spawn(button(Act::ShowEnemy(e), Kind::Plain, middle(node))).with_children(|b| {
-                    b.spawn(art.portrait(e.spec().id, 88.0, Color::WHITE));
-                    b.spawn((art.strong(e.spec().name, 14.0, INK), TextLayout::justify(Justify::Center)));
-                });
-            }
-        });
-        l.spawn((art.strong("WHO LEADS THEM", 15.0, BAD), Node { margin: UiRect::vertical(px(8)), ..default() }));
-        for b in BREEDS {
-            let known = progress.met_leader(b);
-            let node = fixed(Node { padding: UiRect::all(px(10)), margin: UiRect::bottom(px(8)), ..row(12.0) });
-            l.spawn((panel(node), Pickable::IGNORE)).with_children(|r| {
-                let kind = if b == Breed::Drifter { Enemy::Spore } else { Enemy::Crawler };
-                let colour = if known { Color::WHITE } else { Color::srgba(0.0, 0.0, 0.0, 0.95) };
-                r.spawn(art.portrait(&dress::portrait(kind, Some(b)), 88.0, colour));
-                r.spawn((Node { flex_grow: 1.0, flex_basis: px(0), ..column(3.0) }, Pickable::IGNORE)).with_children(|c| {
-                    let (name, about) = b.told();
-                    c.spawn(art.strong(if known { name } else { "Not met yet" }, 17.0, if known { INK } else { FAINT }));
-                    if known {
-                        c.spawn(art.text(format!("{about}."), 14.0, DIM));
-                        c.spawn(art.text(story::leads(b), 14.0, INK));
-                    }
-                });
-            });
-        }
-    });
-}
-
 fn detail(root: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, what: Detail) {
     let whole = || Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
     // what closes it lies behind it, not round it: else a button on it would close it too
@@ -983,53 +949,20 @@ fn detail(root: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, what:
         r.spawn(solid(Node { width: px(366), padding: UiRect::all(px(16)), ..column(8.0) })).with_children(|p| {
             match what {
                 Detail::Tower(t) => workshop::tower(p, art, progress, t),
-                Detail::Enemy(e) => creature(p, art, progress, e),
+                Detail::Enemy(e) => {
+                    let s = e.spec();
+                    p.spawn((row(12.0), Pickable::IGNORE)).with_children(|r| {
+                        r.spawn(art.portrait(s.id, 116.0, Color::WHITE));
+                        r.spawn((Node { flex_grow: 1.0, flex_basis: px(0), ..column(4.0) }, Pickable::IGNORE)).with_children(|c| {
+                            c.spawn(art.strong(s.name, 22.0, INK));
+                            c.spawn(art.text(s.about, 15.0, DIM));
+                        });
+                    });
+                    archive::known(p, art, progress, e);
+                }
             }
             wide(p, art, Act::Close, Kind::Plain, "CLOSE");
         });
-    });
-}
-
-fn creature(p: &mut ChildSpawnerCommands, art: &Art, progress: &Progress, e: Enemy) {
-    let s = e.spec();
-    let killed = progress.kills(e);
-    let (seen, found) = story::lore(e);
-    p.spawn((row(12.0), Pickable::IGNORE)).with_children(|r| {
-        r.spawn(art.portrait(s.id, 116.0, Color::WHITE));
-        r.spawn((Node { flex_grow: 1.0, flex_basis: px(0), ..column(4.0) }, Pickable::IGNORE)).with_children(|c| {
-            c.spawn(art.strong(s.name, 22.0, INK));
-            c.spawn(art.text(s.about, 15.0, DIM));
-        });
-    });
-    for (name, value) in [
-        ("Health", format!("{:.0}", s.health)),
-        ("Speed", format!("{:.1} hexes/s", s.speed)),
-        ("Ember", s.ember.to_string()),
-        ("Costs the reactor", s.bite.to_string()),
-        ("Killed by you", killed.to_string()),
-    ] {
-        p.spawn((Node { justify_content: JustifyContent::SpaceBetween, ..row(8.0) }, Pickable::IGNORE)).with_children(|r| {
-            r.spawn(art.text(name, 15.0, DIM));
-            r.spawn(art.strong(value, 15.0, INK));
-        });
-    }
-    p.spawn((Node { flex_wrap: FlexWrap::Wrap, row_gap: px(6), ..row(6.0) }, Pickable::IGNORE)).with_children(|r| {
-        for (text, colour) in traits(e) {
-            let node = Node { padding: UiRect::axes(px(9), px(3)), border: UiRect::all(px(1)), border_radius: cut(7.0), ..default() };
-            r.spawn((node, BorderColor::all(colour), Pickable::IGNORE)).with_children(|c| {
-                c.spawn(art.text(text, 14.0, colour));
-            });
-        }
-    });
-    let node = Node { padding: UiRect::top(px(6)), border: UiRect::top(px(1)), ..column(5.0) };
-    p.spawn((node, BorderColor::all(EDGE), Pickable::IGNORE)).with_children(|c| {
-        c.spawn(art.strong("DR. NWOSU'S NOTES", 13.0, GOOD));
-        c.spawn(art.text(seen, 15.0, INK));
-        if killed >= story::enough(e) {
-            c.spawn(art.text(found, 15.0, INK));
-        } else {
-            c.spawn(art.text(format!("More when {} of them are dead ({killed} so far).", story::enough(e)), 14.0, FAINT));
-        }
     });
 }
 

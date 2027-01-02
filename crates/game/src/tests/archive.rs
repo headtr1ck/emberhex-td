@@ -1,14 +1,25 @@
 use bevy::prelude::KeyCode;
-use game3_sim::kinds::{ENEMIES, Enemy, Tower};
-use game3_sim::levels::LEVELS;
+use game3_sim::kinds::{ENEMIES, Enemy, TOWERS, Tower};
+use game3_sim::levels::{LEVELS, unlocked};
 use game3_sim::sim::{BREEDS, Breed};
 
 use super::field::{at_level, send};
 use super::game::*;
+use crate::archive::{flip, pages};
 use crate::battle::Battle;
+use crate::better;
 use crate::save::Progress;
 use crate::story::{NOTES, enough, lore};
-use crate::ui::{Act, Screen};
+use crate::talk;
+use crate::turntable::{Exhibit, Turntable};
+use crate::ui::{Act, Screen, Shelf};
+
+impl Game {
+    /// What turns in the archive, how far it has turned, and which of its parts are seen.
+    fn turns(&mut self) -> (Option<Exhibit>, f32, Vec<bevy::prelude::Entity>) {
+        Turntable::told(self.app.world_mut())
+    }
+}
 
 fn archive(progress: &Progress) -> Game {
     let mut g = Game::with(progress);
@@ -56,7 +67,7 @@ fn every_creature_can_be_read_about() {
     progress.kills.insert(Enemy::Crawler.spec().id.into(), enough(Enemy::Crawler));
     progress.kills.insert(Enemy::Hollow.spec().id.into(), enough(Enemy::Hollow));
     let mut g = archive(&progress);
-    g.tap(Act::Shelf(false));
+    g.tap(Act::Shelf(Shelf::Creatures));
     assert!(g.words().contains(&format!("{0} of {0} met", ENEMIES.len())), "{}", g.words());
     for e in ENEMIES {
         g.find(Act::ShowEnemy(e));
@@ -64,14 +75,15 @@ fn every_creature_can_be_read_about() {
         let (seen, found) = lore(e);
         assert!(words.contains(e.spec().about) && words.contains(seen), "{words}");
         assert_eq!(words.contains(found), matches!(e, Enemy::Crawler | Enemy::Hollow), "{words}");
-        g.press("CLOSE");
+        assert_eq!(g.turns().0, Some(Exhibit::Creature(e)));
+        g.tap(Act::Close);
     }
 }
 
 #[test]
 fn whoever_was_not_met_has_no_name() {
     let mut g = archive(&veteran(1));
-    g.tap(Act::Shelf(false));
+    g.tap(Act::Shelf(Shelf::Creatures));
     assert!(g.words().contains("Not met yet"), "{}", g.words());
     assert!(!g.words().contains(Enemy::Titan.spec().name), "{}", g.words());
 }
@@ -80,7 +92,7 @@ fn whoever_was_not_met_has_no_name() {
 fn only_who_was_met_can_be_touched() {
     let progress = veteran(4);
     let mut g = archive(&progress);
-    g.tap(Act::Shelf(false));
+    g.tap(Act::Shelf(Shelf::Creatures));
     let met = ENEMIES.map(|e| progress.met(e));
     assert!(met.contains(&true) && met.contains(&false));
     assert_eq!(ENEMIES.map(|e| g.place(Act::ShowEnemy(e)).is_some()), met);
@@ -116,7 +128,7 @@ fn whoever_comes_out_of_the_hive_is_met_even_if_it_gets_away() {
 fn the_sorts_of_alphas_are_told_of_once_they_were_met() {
     let told = |won: usize| {
         let mut g = archive(&veteran(won));
-        g.tap(Act::Shelf(false));
+        g.tap(Act::Shelf(Shelf::Creatures));
         let words = g.words();
         BREEDS.map(|b| words.lines().any(|l| l == b.told().0) && words.contains(crate::story::leads(b)))
     };
@@ -139,4 +151,82 @@ fn a_list_is_drawn_with_the_finger_and_turned_with_the_wheel() {
     assert!(height(&mut g) < drawn - 50.0);
     g.wheel(100.0);
     assert!((height(&mut g) - was).abs() < 1.0, "it stops at its top");
+}
+
+#[test]
+fn only_a_tower_that_was_found_can_be_looked_at() {
+    let mut g = archive(&veteran(4));
+    g.tap(Act::Shelf(Shelf::Towers));
+    let found = TOWERS.map(|t| unlocked(t, 4));
+    assert!(found.contains(&true) && found.contains(&false));
+    assert_eq!(TOWERS.map(|t| g.place(Act::ShowTower(t)).is_some()), found);
+    assert!(g.words().contains("Not found yet"), "{}", g.words());
+}
+
+#[test]
+fn every_tower_can_be_leafed_through() {
+    let mut g = archive(&veteran(LEVELS.len()));
+    g.tap(Act::Shelf(Shelf::Towers));
+    for t in TOWERS {
+        let all = pages(t);
+        let ends: usize = t.spec().ends.iter().map(|e| e.len()).sum();
+        assert_eq!(all.len(), 6 + ends);
+        g.find(Act::ShowTower(t));
+        let mut looks = vec![];
+        for (n, &(level, form)) in all.iter().enumerate() {
+            g.until("its model", |g| g.turns().0 == Some(Exhibit::Tower(t, level, form)) && !g.turns().2.is_empty() || level == 1);
+            let words = g.words();
+            let (name, about) = match t.ending(level, form) {
+                Some(e) => e.told(),
+                None if level == 4 => t.spec().forms[form as usize],
+                None => (t.spec().name, t.spec().about),
+            };
+            assert!(words.contains(name) && words.contains(about) && words.contains(&format!("LEVEL {level}")), "{words}");
+            looks.push(g.turns().2);
+            assert_eq!(flip(t, all[(n + 1) % all.len()], -1), (level, form));
+            g.tap(Act::Flip(1));
+        }
+        assert!((1..looks.len()).all(|n| !looks[..n].contains(&looks[n])), "{t:?} looks the same twice: {looks:?}");
+        // and round again to the first, or straight to any of them
+        g.tap(Act::Page(4, 1));
+        assert!(g.words().contains(t.spec().forms[1].1));
+        g.tap(Act::Close);
+    }
+}
+
+#[test]
+fn a_tower_is_as_good_there_as_its_player_has_made_it() {
+    let mut progress = veteran(20);
+    progress.perks.mastery[Tower::Pulse as usize] = 2;
+    let mut g = archive(&progress);
+    g.tap(Act::Shelf(Shelf::Towers));
+    g.tap(Act::ShowTower(Tower::Pulse));
+    let words = g.words();
+    assert!(words.contains("8.6") && words.contains(talk::about_tower(Tower::Pulse)), "{words}");
+    assert!(words.contains(better::mastered(Tower::Pulse, 2)) && !words.contains(better::mastered(Tower::Pulse, 3)), "{words}");
+    g.tap(Act::Page(4, 2));
+    assert!(g.words().contains("from mastery 3 on"), "{}", g.words());
+}
+
+#[test]
+fn what_is_looked_at_turns_by_itself_and_with_the_finger() {
+    let mut g = archive(&veteran(20));
+    g.tap(Act::Shelf(Shelf::Creatures));
+    g.drag((200.0, 700.0).into(), (200.0, 500.0).into());
+    let was = g.place(Act::ShowEnemy(Enemy::Mender)).unwrap();
+    g.tap(Act::ShowEnemy(Enemy::Mender));
+    g.until("the model", |g| g.turns().0.is_some());
+    let first = g.turns().1;
+    g.seconds(1.0);
+    let second = g.turns().1;
+    assert!((0.3..0.7).contains(&(second - first)), "{first} {second}");
+    g.drag((150.0, 250.0).into(), (250.0, 250.0).into());
+    // (it may be round once by then)
+    let drawn = (g.turns().1 - second).rem_euclid(std::f32::consts::TAU);
+    assert!((1.0..4.0).contains(&drawn), "{second} and then {drawn}");
+    // the list is where it was, and nothing is left up there
+    g.key(KeyCode::Escape);
+    assert_eq!(g.screen(), Screen::Archive);
+    assert!(g.place(Act::ShowEnemy(Enemy::Mender)).unwrap().distance(was) < 1.0);
+    assert_eq!(g.turns().0, None);
 }

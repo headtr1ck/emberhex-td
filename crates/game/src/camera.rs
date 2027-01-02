@@ -22,6 +22,7 @@ use crate::debug::Trial;
 use crate::effects::Effects;
 use crate::save::Progress;
 use crate::station::{self, Station};
+use crate::turntable::{self, Turntable};
 use crate::ui::{NIGHT, Notch};
 
 const FOV: f32 = 26.0;
@@ -144,25 +145,31 @@ fn detail(
 
 fn mood(
     battle: Option<Res<Battle>>,
-    station: Res<Station>,
-    mut last: Local<Option<(usize, bool)>>,
+    (station, table): (Res<Station>, Res<Turntable>),
+    mut last: Local<Option<(usize, bool, bool)>>,
     mut clear: ResMut<ClearColor>,
     mut ambient: ResMut<GlobalAmbientLight>,
     mut key: Single<&mut DirectionalLight, With<Key>>,
     mut fill: Single<&mut DirectionalLight, (With<Fill>, Without<Key>)>,
 ) {
     let Some(b) = battle else { return };
-    let inside = station.show.is_some();
-    if *last == Some((b.sector(), inside)) {
+    let (inside, shown) = (station.show.is_some(), table.show.is_some());
+    if *last == Some((b.sector(), inside, shown)) {
         return;
     }
-    *last = Some((b.sector(), inside));
+    *last = Some((b.sector(), inside, shown));
     // the sun of the field doesn't shine into the rooms: they have lamps
     (key.illuminance, fill.illuminance) = if inside { (0.0, 0.0) } else { (KEY, FILL) };
     if inside {
         clear.0 = NIGHT;
         ambient.color = Color::srgb(0.80, 0.88, 1.0);
         ambient.brightness = 140.0;
+        return;
+    }
+    if shown {
+        // plain light, so that one sees what it is made of
+        (clear.0, ambient.color, ambient.brightness) = (NIGHT, Color::srgb(0.80, 0.86, 1.0), 420.0);
+        (key.color, fill.color) = (Color::srgb(1.0, 0.95, 0.88), Color::srgb(0.55, 0.70, 1.0));
         return;
     }
     let m = &BIOMES[b.sector()];
@@ -230,11 +237,13 @@ fn place(
     (scale, notch): (Res<UiScale>, Res<Notch>),
     camera: Single<(&mut Transform, &mut Projection, &mut Tonemapping), With<Camera3d>>,
     (station, sets, places): (Res<Station>, Query<&station::Set>, Query<&GlobalTransform, Without<Camera3d>>),
+    table: Res<Turntable>,
     mut fx: ResMut<Effects>,
     progress: Res<Progress>,
     time: Res<Time>,
     near: Option<Res<Near>>,
     mut last: Local<(u32, Vec3)>,
+    mut lens: Local<f32>,
 ) {
     let size = Vec2::new(window.width(), window.height());
     if size.x < 1.0 || size.y < 1.0 {
@@ -246,10 +255,18 @@ fn place(
     let want = if inside.is_some() { Tonemapping::Linear } else { Tonemapping::AcesFitted };
     if *tones != want {
         *tones = want;
-        let (fov, near) = if inside.is_some() { (station::FOV, 0.05) } else { (FOV, 1.0) };
-        *eye = Projection::from(PerspectiveProjection { fov: fov.to_radians(), near, far: 200.0, ..default() });
     }
-    if let Some(at) = inside {
+    let shown = table.eye(size, scale.0, notch.menu).filter(|_| inside.is_none());
+    let (fov, close) = match () {
+        () if inside.is_some() => (station::FOV, 0.05),
+        () if shown.is_some() => (turntable::FOV, 0.1),
+        () => (FOV, 1.0),
+    };
+    if *lens != fov {
+        *lens = fov;
+        *eye = Projection::from(PerspectiveProjection { fov: fov.to_radians(), near: close, far: 200.0, ..default() });
+    }
+    if let Some(at) = inside.or(shown) {
         *camera = at;
         return;
     }

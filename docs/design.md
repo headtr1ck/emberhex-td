@@ -172,7 +172,10 @@ it. In short: ember is what the creatures' dead remember, laid down in layers as
 that once ate its sun. We burnt the lid. From the sixth sector on people and Hive fight side by side.
 The *archive* keeps every talk that was heard, and what the biologist found out about each creature,
 the second half of it only after enough of a kind were killed. All texts are in
-`crates/game/src/story.rs`.
+`crates/game/src/story.rs`. It has a sheet for each tower as well (`archive.rs`): all it can become, as a tree and to leaf
+through, with the numbers it has with the player's own mastery and research, what each was a step before, and what Reyes
+said at each step of mastery so far. What a sheet is about turns above it on a plate high above the field
+(`turntable.rs`): the one camera goes there, as it does for the rooms.
 
 **Powers** are what the player does with their own hand, each with a time to charge: the *orbital
 lance* (level 3), the *stasis field* (8), the *ember surge* (14) and the *aegis* round the reactor

@@ -234,6 +234,13 @@ fn turn(from: f32, to: f32, most: f32) -> f32 {
     from + d.clamp(-most, most)
 }
 
+/// Whether a part is one of those that are called so. (`spin_level_2` and so on hang on `spin`, but `form_1_spin` is one.)
+pub(crate) fn is(name: &str, word: &str) -> bool {
+    let whole = Step::part(name) != Step::Always;
+    let own = if whole { name } else { name.trim_end_matches(|c: char| c == '_' || c.is_ascii_digit()) };
+    own.strip_suffix(word).is_some_and(|before| before.is_empty() || before.ends_with('_'))
+}
+
 fn find_parts(
     ready: On<WorldInstanceReady>,
     children: Query<&Children>,
@@ -279,12 +286,10 @@ fn find_parts(
             // the real ones fly
             parts.steps.push((e, Step::Never));
         }
-        // (spin_level_2 and so on hang on spin, but form_1_spin is one)
-        let own = if last { name } else { name.trim_end_matches(|c: char| c == '_' || c.is_ascii_digit()) };
-        if own == "spin" || own.ends_with("_spin") {
+        if is(name, "spin") {
             parts.spins.push(e);
         }
-        if own == "fire" || own.ends_with("_fire") {
+        if is(name, "fire") {
             parts.fires.push(e);
         }
     }
