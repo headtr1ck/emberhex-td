@@ -102,13 +102,15 @@ pub fn spawn(commands: &mut Commands, art: &Art, notch: &Notch, powers: &[u8; 4]
                     }
                 };
                 let line = Node { justify_content: JustifyContent::SpaceBetween, ..row(6.0) };
-                top.spawn((Node { height: px(BOX), ..line.clone() }, Pickable::IGNORE)).with_children(|bar| {
+                let beside = UiRect::horizontal(px(notch.aside));
+                top.spawn((Node { height: px(BOX), padding: beside, ..line.clone() }, Pickable::IGNORE)).with_children(|bar| {
                     let Some((from, to)) = notch.gap else {
                         ours(bar);
                         return rest(bar);
                     };
                     // two on each side of the camera
-                    bar.spawn((Node { width: px(from - SIDE), flex_shrink: 0.0, ..line.clone() }, Pickable::IGNORE)).with_children(ours);
+                    bar.spawn((Node { width: px(from - SIDE - notch.aside), flex_shrink: 0.0, ..line.clone() }, Pickable::IGNORE))
+                        .with_children(ours);
                     let right = Node { flex_grow: 1.0, flex_basis: px(0), margin: UiRect::left(px(to - from - 6.0)), ..line };
                     bar.spawn((right, Pickable::IGNORE)).with_children(rest);
                 });

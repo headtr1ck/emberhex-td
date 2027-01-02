@@ -206,4 +206,11 @@ fn beside_a_small_hole_there_are_two_boxes_on_each_side() {
     assert_eq!(boxes.len(), 3, "{boxes:?}");
     assert!(boxes.iter().all(|b| b.intersect(hole).is_empty() && b.min.x >= 8.0 && b.max.x < 412.0), "{boxes:?}");
     assert_eq!(boxes.iter().filter(|b| b.max.x < 190.0).count(), 2, "{boxes:?}");
+    // the corners of the screen are a bit rounder than Android says, and still take nothing off them
+    let (most, least) = (48.0 * 1.15, 12.0 * one);
+    for b in &boxes {
+        let aside = b.min.x.min(412.0 - b.max.x) + least;
+        let off = Vec2::new(most - aside, most - b.min.y - least).max(Vec2::ZERO);
+        assert!(off.length() + least < most, "{b:?}");
+    }
 }

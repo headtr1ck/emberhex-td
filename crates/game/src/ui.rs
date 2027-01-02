@@ -248,6 +248,8 @@ pub struct Notch {
     pub field: f32,
     /// From where to where nothing is to be then, from the left.
     pub gap: Option<(f32, f32)>,
+    /// So much further from the sides the boxes beside it are, for the round corners of the screen.
+    pub aside: f32,
 }
 
 /// What is at the top of the screen, so far from its edge: by its own place, or by the space it leaves.
@@ -268,6 +270,9 @@ pub const SIDE: f32 = 10.0;
 const PAIR: f32 = 158.0;
 /// How round the corners of a box are.
 const ROUND: f32 = 12.0;
+const ASIDE: f32 = 8.0;
+/// What Android tells of the corners of the screen is the circle that comes closest to them. In truth they are rounder.
+const ROUNDER: f32 = 1.25;
 
 /// The hole of the camera: its left, upper, right and lower edge, and how round the corners of the screen are, all in
 /// pixels of the screen. `PlayActivity.java` asks Android for it before the game begins.
@@ -282,13 +287,15 @@ impl Notch {
         let below = (bottom + CLEAR - HIGHEST).max(0.0);
         let (from, to) = (left - CLEAR, right + CLEAR);
         if from - SIDE < PAIR || wide - to - SIDE < PAIR {
-            return Self { menu: below, field: below, gap: None };
+            return Self { menu: below, field: below, gap: None, aside: 0.0 };
         }
-        // beside the hole, but so low that the round corner of the screen takes nothing off that of a box
-        let (r, aside) = (corner - ROUND, corner - ROUND - SIDE);
-        let round = if aside > 0.0 { r - (r * r - aside * aside).max(0.0).sqrt() + 2.0 } else { 0.0 };
+        // beside the hole, but so far from the sides and so low that the round corner of the screen takes nothing off a box
+        let r = corner * ROUNDER - ROUND;
+        let aside = (from.min(wide - to) - SIDE - PAIR).min(ASIDE).min((r - SIDE).max(0.0));
+        let over = r - SIDE - aside;
+        let round = if over > 0.0 { r - (r * r - over * over).max(0.0).sqrt() + 2.0 } else { 0.0 };
         let at = round.max((top + bottom - BOX) / 2.0).max(4.0);
-        Self { menu: below, field: at.min(HIGHEST + below) - HIGHEST, gap: Some((from, to)) }
+        Self { menu: below, field: at.min(HIGHEST + below) - HIGHEST, gap: Some((from, to)), aside }
     }
 }
 
