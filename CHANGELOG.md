@@ -5,6 +5,11 @@ that of its release.
 
 ## Unreleased
 
+### Changed
+
+- The boxes at the top of a fight are sorted anew: ember and reactor on the left of the camera, wave and pause on the
+  right, so that there is a wide one and a narrow one on each side.
+
 ## 0.3.6 - 2027-01-02
 
 ### Changed

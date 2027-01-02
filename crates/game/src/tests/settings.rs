@@ -206,6 +206,10 @@ fn beside_a_small_hole_there_are_two_boxes_on_each_side() {
     assert_eq!(boxes.len(), 3, "{boxes:?}");
     assert!(boxes.iter().all(|b| b.intersect(hole).is_empty() && b.min.x >= 8.0 && b.max.x < 412.0), "{boxes:?}");
     assert_eq!(boxes.iter().filter(|b| b.max.x < 190.0).count(), 2, "{boxes:?}");
+    // a wide one and a narrow one on the left, and the wide one beside the pause button
+    let mut wide: Vec<(f32, f32)> = boxes.iter().map(|b| (b.min.x, b.width())).collect();
+    wide.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert!(wide[0].1 > wide[1].1 && wide[2].1 > 52.0 * one, "{wide:?}");
     // the corners of the screen are a bit rounder than Android says, and still take nothing off them
     let (most, least) = (48.0 * 1.15, 12.0 * one);
     for b in &boxes {

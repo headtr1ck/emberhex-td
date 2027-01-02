@@ -68,8 +68,9 @@ pub fn spawn(commands: &mut Commands, art: &Art, notch: &Notch, powers: &[u8; 4]
                 let slim = notch.gap.is_some();
                 let chip = |bar: &mut ChildSpawnerCommands, icon: &str, colour: Color, what: Shows, name: &str, wide: f32| {
                     let node = if slim {
-                        // as wide as there is room
-                        Node { height: px(BOX), flex_grow: 1.0, padding: UiRect::horizontal(px(7)), ..row(5.0) }
+                        // as wide as there is room, but the reactor's stays where it is when the ember gets a digit more
+                        let grow = if what == Shows::Integrity { 0.0 } else { 1.0 };
+                        Node { height: px(BOX), flex_grow: grow, padding: UiRect::horizontal(px(7)), ..row(5.0) }
                     } else {
                         Node { height: px(BOX), width: px(wide), padding: UiRect::horizontal(px(10)), ..row(7.0) }
                     };
@@ -86,12 +87,13 @@ pub fn spawn(commands: &mut Commands, art: &Art, notch: &Notch, powers: &[u8; 4]
                         });
                     });
                 };
+                // a wide one and a narrow one each
                 let ours = |bar: &mut ChildSpawnerCommands| {
                     chip(bar, "ember", THEIRS, Shows::Ember, "ember", 104.0);
-                    chip(bar, "wave", DIM, Shows::Wave, "wave", 102.0);
+                    chip(bar, "shield", OURS, Shows::Integrity, "reactor", 90.0);
                 };
                 let rest = |bar: &mut ChildSpawnerCommands| {
-                    chip(bar, "shield", OURS, Shows::Integrity, "reactor", 90.0);
+                    chip(bar, "wave", DIM, Shows::Wave, "wave", 102.0);
                     let node = Node { width: px(52), height: px(BOX), flex_shrink: 0.0, ..default() };
                     let mut pause = bar.spawn(button(Act::Pause, Kind::Plain, middle(node)));
                     pause.with_child(art.picture("pause", 22.0, INK));
